@@ -1,0 +1,77 @@
+# ==============================================================================
+# Cloudflare Workers & Pages Configuration
+# Flipbook SaaS Platform (Heyzine Clone)
+# ==============================================================================
+
+name = "flipbook-platform"
+main = "workers/edge-router.ts"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Cloudflare Workers Static Assets (Frontend Vite SPA Build)
+[assets]
+directory = "./frontend/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+# Cloudflare Pages deployment output directory
+pages_build_output_dir = "frontend/dist"
+
+# ==============================================================================
+# Cloudflare R2 Object Storage (Free Tier S3-compatible storage)
+# - 10 GB Storage / month free
+# - 10,000,000 Read Operations / month free
+# - 1,000,000 Write Operations / month free
+# - $0.00 Egress Fees
+# ==============================================================================
+[[r2_buckets]]
+binding = "FLIPBOOK_BUCKET"
+bucket_name = "flipbook-storage"
+preview_bucket_name = "flipbook-storage-preview"
+
+# ==============================================================================
+# Environment Variables (Default / Local Development)
+# ==============================================================================
+[vars]
+ENVIRONMENT = "production"
+API_BACKEND_URL = "https://api.flipbook.app"
+SPA_ORIGIN = "https://flipbook.app"
+R2_PUBLIC_URL = "https://pub-xxxxxxxxxxxxxxxx.r2.dev"
+DEFAULT_OG_IMAGE = "https://flipbook.app/og-cover.png"
+SITE_NAME = "Heyzine Flipbook Maker"
+
+# ==============================================================================
+# Production Environment
+# ==============================================================================
+[env.production]
+name = "flipbook-platform-prod"
+
+[env.production.vars]
+ENVIRONMENT = "production"
+API_BACKEND_URL = "https://api.flipbook.app"
+SPA_ORIGIN = "https://flipbook.app"
+R2_PUBLIC_URL = "https://pub-xxxxxxxxxxxxxxxx.r2.dev"
+DEFAULT_OG_IMAGE = "https://flipbook.app/og-cover.png"
+SITE_NAME = "Heyzine Flipbook Maker"
+
+[[env.production.r2_buckets]]
+binding = "FLIPBOOK_BUCKET"
+bucket_name = "flipbook-storage-prod"
+
+# ==============================================================================
+# Staging / Preview Environment
+# ==============================================================================
+[env.staging]
+name = "flipbook-platform-staging"
+
+[env.staging.vars]
+ENVIRONMENT = "staging"
+API_BACKEND_URL = "https://staging-api.flipbook.app"
+SPA_ORIGIN = "https://staging.flipbook.app"
+R2_PUBLIC_URL = "https://staging-pub.r2.dev"
+DEFAULT_OG_IMAGE = "https://staging.flipbook.app/og-cover.png"
+SITE_NAME = "Heyzine Flipbook Maker (Staging)"
+
+[[env.staging.r2_buckets]]
+binding = "FLIPBOOK_BUCKET"
+bucket_name = "flipbook-storage-staging"

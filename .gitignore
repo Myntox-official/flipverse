@@ -1,0 +1,13 @@
+node_modules
+node_modules/
+dist/
+.archify/
+.env
+.env.local
+.env.*.local
+frontend/.env
+server/.env
+worker-pdf/.env
+server/uploads/
+server/data/
+.DS_Store

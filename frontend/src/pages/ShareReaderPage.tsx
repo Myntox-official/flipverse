@@ -1,0 +1,437 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BookOpen,
+  Clock,
+  Lock,
+  Mail,
+  ShieldAlert,
+  ShieldCheck,
+  User,
+  X
+} from 'lucide-react';
+import { BrandLogo } from '../components/ui/BrandLogo';
+import { Button } from '../components/ui/Button';
+import { FlipbookViewer } from '../components/FlipbookViewer/FlipbookViewer';
+import { TurnstileWidget } from '../components/Common/TurnstileWidget';
+import { useRbacContext } from '../features/auth';
+import { rbacApi, type ResolveShareResponse } from '../services/rbacApi';
+import { api } from '../services/api';
+import type { LeadFormConfig } from '../types';
+
+export interface ShareReaderPageProps {
+  token: string;
+  onGoHome: () => void;
+  onRequireLogin: (returnToPath: string) => void;
+}
+
+export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
+  token,
+  onGoHome,
+  onRequireLogin
+}) => {
+  const { isSignedIn, role } = useRbacContext();
+  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<ResolveShareResponse | null>(null);
+  const [passcode, setPasscode] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+
+  const [leadGateOpen, setLeadGateOpen] = useState(false);
+  const [leadSubmitted, setLeadSubmitted] = useState(false);
+  const [leadEmail, setLeadEmail] = useState('');
+  const [leadName, setLeadName] = useState('');
+  const [leadSubmitting, setLeadSubmitting] = useState(false);
+  const [leadError, setLeadError] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const leadGateTriggered = useRef(false);
+
+  const loadShare = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await rbacApi.resolveShareToken(token);
+      setState(res);
+    } catch (err: unknown) {
+      setState({
+        ok: false,
+        code: 'NOT_FOUND',
+        error: err instanceof Error ? err.message : 'Unable to load shared publication'
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadShare();
+  }, [loadShare, isSignedIn]);
+
+  useEffect(() => {
+    if (leadGateTriggered.current || leadSubmitted) return;
+    const lfc = state?.ok ? state.flipbook?.leadFormConfig : undefined;
+    if (!lfc?.enabled) return;
+    if ((lfc.triggerPage ?? 1) <= 1) {
+      leadGateTriggered.current = true;
+      setLeadGateOpen(true);
+    }
+  }, [state, leadSubmitted]);
+
+  const handlePageChange = useCallback((page: number) => {
+    setCurrentPage(page);
+    if (leadGateTriggered.current || leadSubmitted) return;
+    const lfc = state?.flipbook?.leadFormConfig;
+    if (!lfc?.enabled) return;
+    const triggerPage = lfc.triggerPage ?? 1;
+    if (page >= triggerPage) {
+      leadGateTriggered.current = true;
+      setLeadGateOpen(true);
+    }
+  }, [state, leadSubmitted]);
+
+  const handleLeadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!leadEmail.trim() || leadSubmitting) return;
+    setLeadSubmitting(true);
+    setLeadError(null);
+    try {
+      await api.submitSharedLead(token, {
+        email: leadEmail.trim(),
+        fullName: leadName.trim() || undefined,
+        pageNumber: currentPage,
+      });
+      setLeadSubmitted(true);
+      setLeadGateOpen(false);
+    } catch (err: unknown) {
+      setLeadError(err instanceof Error ? err.message : 'Submission failed. Please try again.');
+    } finally {
+      setLeadSubmitting(false);
+    }
+  };
+
+  const handleLeadSkip = () => {
+    const lfc = state?.flipbook?.leadFormConfig;
+    if (lfc?.allowSkip) {
+      setLeadGateOpen(false);
+      setLeadSubmitted(true);
+    }
+  };
+
+  const handlePasscodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passcode.trim() || unlocking) return;
+    setUnlocking(true);
+    setUnlockError(null);
+    try {
+      const res = await rbacApi.verifySharePasscode(token, passcode);
+      if (res.ok && res.flipbook) {
+        setState(res);
+        setPasscode('');
+      } else {
+        setUnlockError(res.error || 'Incorrect passcode. Please try again.');
+      }
+    } catch (err: unknown) {
+      setUnlockError(err instanceof Error ? err.message : 'Verification failed. Please try again.');
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#EDF1F5] flex flex-col items-center justify-center p-6">
+        <div className="w-11 h-11 border-4 border-[#0145F2] border-t-transparent rounded-full animate-spin mb-4" />
+        <p className="text-sm font-medium text-[#5A657D]">Opening publication...</p>
+      </div>
+    );
+  }
+
+  if (state?.ok && state.flipbook) {
+    const perms = state.permissions || {
+      allowDownload: state.flipbook.allowDownload ?? true,
+      allowPrint: state.flipbook.allowPrint ?? true,
+      allowAiAssistant: state.flipbook.allowAiAssistant ?? true
+    };
+
+    const effectiveFlipbook = {
+      ...state.flipbook,
+      allowDownload: perms.allowDownload,
+      allowPrint: perms.allowPrint,
+      allowAiAssistant: perms.allowAiAssistant,
+      settings: {
+        ...state.flipbook.settings,
+        navigation: {
+          ...state.flipbook.settings.navigation,
+          allowDownload: perms.allowDownload,
+          allowPrint: perms.allowPrint
+        }
+      }
+    };
+
+    return (
+      <div className="h-screen w-screen flex flex-col bg-[#EDF1F5] overflow-hidden">
+        <header className="h-14 shrink-0 bg-[#FFFFFF] border-b border-[#DCE3EC] px-4 sm:px-6 flex items-center justify-between">
+          <div className="flex items-center gap-3 min-w-0">
+            <BrandLogo size="sm" onClick={onGoHome} />
+            <div className="h-5 w-px bg-[#DCE3EC] hidden sm:block" />
+            <div className="min-w-0">
+              <h1 className="text-sm font-bold text-[#0A1128] truncate">
+                {effectiveFlipbook.title}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#E0E8FF] text-[#0145F2]">
+              <BookOpen className="w-3.5 h-3.5" />
+              {state.shareLink?.requireLogin ? 'Verified Reader' : 'Direct Shared Read'}
+            </span>
+            {isSignedIn && role && (
+              <span className="hidden md:inline-flex px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-[#EDF1F5] border border-[#DCE3EC] text-[#5A657D]">
+                {role}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onGoHome}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#EDF1F5] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Flipverse
+            </button>
+          </div>
+        </header>
+
+        <div className="flex-1 min-h-0 relative">
+          <FlipbookViewer
+            flipbook={effectiveFlipbook}
+            readerMode="shared"
+            shareToken={token}
+            allowAiAssistant={perms.allowAiAssistant}
+            onPageChange={handlePageChange}
+          />
+
+          {leadGateOpen && (
+            <div className="absolute inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+              <div className="bg-white rounded-lg border border-[#DCE3EC] shadow-2xl w-full max-w-sm p-6 space-y-5">
+                <div className="flex items-start justify-between">
+                  <div className="space-y-1">
+                    <h2 className="text-lg font-bold text-[#0A1128]">
+                      {state.flipbook?.leadFormConfig?.title ?? 'Continue Reading'}
+                    </h2>
+                    <p className="text-xs text-[#5A657D]">
+                      {state.flipbook?.leadFormConfig?.description ?? 'Enter your details to keep reading.'}
+                    </p>
+                  </div>
+                  {state.flipbook?.leadFormConfig?.allowSkip && (
+                    <button
+                      type="button"
+                      onClick={handleLeadSkip}
+                      aria-label="Skip"
+                      className="p-1 rounded text-[#5A657D] hover:text-[#0A1128]"
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+
+                <form onSubmit={e => void handleLeadSubmit(e)} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#5A657D] mb-1" htmlFor="lead-name">
+                      Full Name
+                    </label>
+                    <div className="relative">
+                      <User size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#5A657D] pointer-events-none" />
+                      <input
+                        id="lead-name"
+                        type="text"
+                        value={leadName}
+                        onChange={e => setLeadName(e.target.value)}
+                        placeholder="Your name"
+                        className="w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-[#DCE3EC] text-[#0A1128] placeholder-[#DCE3EC] focus:outline-none focus:border-[#0145F2] focus:ring-2 focus:ring-[#E0E8FF]"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#5A657D] mb-1" htmlFor="lead-email">
+                      Email <span className="text-red-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#5A657D] pointer-events-none" />
+                      <input
+                        id="lead-email"
+                        type="email"
+                        required
+                        value={leadEmail}
+                        onChange={e => setLeadEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        className="w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-[#DCE3EC] text-[#0A1128] placeholder-[#DCE3EC] focus:outline-none focus:border-[#0145F2] focus:ring-2 focus:ring-[#E0E8FF]"
+                      />
+                    </div>
+                  </div>
+
+                  {leadError && (
+                    <p className="text-xs text-red-500">{leadError}</p>
+                  )}
+
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="md"
+                    className="w-full"
+                    isLoading={leadSubmitting}
+                    disabled={!leadEmail.trim() || leadSubmitting}
+                  >
+                    {state.flipbook?.leadFormConfig?.submitButtonLabel ?? 'Continue Reading'}
+                  </Button>
+
+                  {state.flipbook?.leadFormConfig?.allowSkip && (
+                    <button
+                      type="button"
+                      onClick={handleLeadSkip}
+                      className="w-full text-xs text-[#5A657D] hover:text-[#0A1128] text-center py-1"
+                    >
+                      Skip for now
+                    </button>
+                  )}
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (state?.code === 'PASSCODE_REQUIRED' || state?.requirePasscode) {
+    return (
+      <div className="min-h-screen bg-[#EDF1F5] flex flex-col">
+        <header className="h-16 bg-[#FFFFFF] border-b border-[#DCE3EC] px-6 flex items-center justify-between">
+          <BrandLogo size="sm" onClick={onGoHome} />
+          <button
+            type="button"
+            onClick={onGoHome}
+            className="text-xs font-semibold text-[#5A657D] hover:text-[#0145F2] transition"
+          >
+            Back to Flipverse
+          </button>
+        </header>
+        <div className="flex-1 flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-[#FFFFFF] rounded-lg border border-[#DCE3EC] shadow-card p-8 text-center space-y-5">
+            <div className="w-14 h-14 rounded-lg bg-[#E0E8FF] border border-[#0145F2]/15 text-[#0145F2] flex items-center justify-center mx-auto">
+              <Lock className="w-7 h-7" />
+            </div>
+            <div className="space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#E0E8FF] text-[#0145F2]">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                No Account Required
+              </span>
+              <h2 className="text-xl font-extrabold text-[#0A1128]">
+                {state.title || 'Passcode Protected Publication'}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#5A657D]">
+                Enter the passcode shared by the publisher to read this ebook directly.
+              </p>
+            </div>
+            <form onSubmit={handlePasscodeSubmit} className="space-y-3.5 text-left">
+              <input
+                type="password"
+                value={passcode}
+                onChange={(e) => setPasscode(e.target.value)}
+                placeholder="Enter publication passcode..."
+                autoFocus
+                className="w-full px-4 py-3 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg text-sm text-[#0A1128] focus:outline-none focus:border-[#0145F2] focus:ring-4 focus:ring-[#E0E8FF]"
+              />
+              <TurnstileWidget onVerify={setTurnstileToken} />
+              {unlockError && (
+                <p className="text-xs font-medium text-red-600" data-turnstile={turnstileToken ? '1' : '0'}>
+                  {unlockError}
+                </p>
+              )}
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                className="w-full"
+                isLoading={unlocking}
+                disabled={!passcode.trim() || unlocking}
+              >
+                Unlock &amp; Read Now
+              </Button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (state?.code === 'LOGIN_REQUIRED' || state?.requireLogin) {
+    const returnToPath = `/s/${encodeURIComponent(token)}`;
+    return (
+      <div className="min-h-screen bg-[#EDF1F5] flex flex-col">
+        <header className="h-16 bg-[#FFFFFF] border-b border-[#DCE3EC] px-6 flex items-center justify-between">
+          <BrandLogo size="sm" onClick={onGoHome} />
+        </header>
+        <div className="flex-1 flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-[#FFFFFF] rounded-lg border border-[#DCE3EC] shadow-card p-8 text-center space-y-5">
+            <div className="w-14 h-14 rounded-lg bg-[#E0E8FF] border border-[#0145F2]/15 text-[#0145F2] flex items-center justify-center mx-auto">
+              <BookOpen className="w-7 h-7" />
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-2xl font-extrabold text-[#0A1128]">
+                {state.title || 'Member Sign In Required'}
+              </h2>
+              <p className="text-xs sm:text-sm text-[#5A657D] leading-relaxed">
+                This publication is shared with authorized readers only. Sign in and we&apos;ll bring you straight back to read it.
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="md"
+              className="w-full"
+              onClick={() => onRequireLogin(returnToPath)}
+            >
+              Sign In to Read
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const isExpiredOrRevoked = state?.code === 'EXPIRED' || state?.code === 'REVOKED' || state?.code === 'VIEW_LIMIT_REACHED';
+  const Icon = isExpiredOrRevoked ? Clock : state?.code === 'ACCESS_DENIED' || state?.code === 'FORBIDDEN' ? ShieldAlert : AlertTriangle;
+
+  return (
+    <div className="min-h-screen bg-[#EDF1F5] flex flex-col">
+      <header className="h-16 bg-[#FFFFFF] border-b border-[#DCE3EC] px-6 flex items-center justify-between">
+        <BrandLogo size="sm" onClick={onGoHome} />
+      </header>
+      <div className="flex-1 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-[#FFFFFF] rounded-lg border border-[#DCE3EC] shadow-card p-8 text-center space-y-5">
+          <div className="w-14 h-14 rounded-lg bg-[#EDF1F5] border border-[#DCE3EC] text-[#0145F2] flex items-center justify-center mx-auto">
+            <Icon className="w-7 h-7" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-xl font-extrabold text-[#0A1128]">
+              {state?.code === 'REVOKED'
+                ? 'Share Link Revoked'
+                : state?.code === 'EXPIRED'
+                  ? 'Share Link Expired'
+                  : state?.code === 'ACCESS_DENIED'
+                    ? 'Reader Access Restricted'
+                    : 'Publication Unavailable'}
+            </h2>
+            <p className="text-xs sm:text-sm text-[#5A657D] leading-relaxed">
+              {state?.error || 'This link is no longer active or you do not have permission to view it.'}
+            </p>
+          </div>
+          <Button variant="outline" size="md" onClick={onGoHome}>
+            Return to Flipverse
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+};

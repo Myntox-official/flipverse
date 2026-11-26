@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "sequence",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/abby/Flipbook/.archify/sequence-flipverse-billing-share-20261126-234800/candidate.json",
+    "sha256": "95db4899efb2c90dc15d8acc593532227b11cf2c227875998443b781986d322a",
+    "bytes": 3301
+  },
+  "artifact": {
+    "path": "/Users/abby/Flipbook/docs/diagrams/flipverse-billing-share.html",
+    "sha256": "32292c6a560cb1337493cd17ef347ca859a7f31727921310eff13a41b7b646ad",
+    "bytes": 935459
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-billing-share.finalize.json",
+    "summaryReceipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-billing-share.finalize-summary.json",
+    "browserCheckReceipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-billing-share.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.2",
+    "availableVersion": "3.3.2",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-26T18:18:52.583Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 1729,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

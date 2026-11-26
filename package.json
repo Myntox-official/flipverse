@@ -1,0 +1,13 @@
+{
+  "name": "flipbook-saas-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Heyzine-inspired 3D Flipbook Digital Publishing SaaS Platform",
+  "scripts": {
+    "build": "npm --prefix server run build && npm --prefix frontend run build",
+    "start": "npm --prefix server start",
+    "dev:server": "npm --prefix server run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "test": "npm --prefix server test && npm --prefix frontend test"
+  }
+}

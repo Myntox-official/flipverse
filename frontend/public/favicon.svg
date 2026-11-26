@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" fill="none">
+  <defs>
+    <linearGradient id="fv-bg" x1="4" y1="2" x2="40" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B5CFF" />
+      <stop offset="100%" stop-color="#0145F2" />
+    </linearGradient>
+    <linearGradient id="fv-leaf" x1="22" y1="9" x2="34" y2="33" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#D6E2FF" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="40" height="40" rx="10" fill="url(#fv-bg)" />
+  <path d="M22 13.5L33 11.2C34.1 11 35 11.8 35 12.9V30.4C35 31.4 34.3 32.2 33.3 32.4L22 34.6V13.5Z" fill="#002CA3" fill-opacity="0.55" />
+  <path d="M9 12.6C9 11.5 9.9 10.7 11 10.9L21.2 13V34.6L10.7 32.5C9.7 32.3 9 31.4 9 30.4V12.6Z" fill="#FFFFFF" />
+  <path d="M12.5 16.5L18.2 17.6M12.5 21.5L17 22.4" stroke="#0145F2" stroke-width="2.1" stroke-linecap="round" />
+  <path d="M22 13C25.9 9.7 30.2 9.4 33.2 11.2L31.4 28.4C28.4 27.3 25.1 28.6 22 31.8V13Z" fill="url(#fv-leaf)" />
+  <path d="M28.2 9.9C30.1 10 31.8 10.4 33.2 11.2L30.1 15.6L28.2 9.9Z" fill="#0037C8" />
+</svg>

@@ -1,0 +1,177 @@
+import React from 'react';
+import { BookOpen, Check, Edit3, Eye, Lock, MoreHorizontal, Share2, Trash2 } from 'lucide-react';
+import type { Flipbook } from '../../types';
+import { getVisibilityMeta } from './FlipbookGrid';
+
+export interface FlipbookTableProps {
+  flipbooks: Flipbook[];
+  canManage: (fb: Flipbook) => boolean;
+  canDelete?: (fb: Flipbook) => boolean;
+  canShare?: (fb: Flipbook) => boolean;
+  selectionMode?: boolean;
+  selectedIds?: Set<string>;
+  onToggleSelect?: (id: string) => void;
+  onOpenMenu: (fb: Flipbook) => void;
+  onOpenReader: (fb: Flipbook) => void;
+  onEdit: (fb: Flipbook) => void;
+  onShare: (fb: Flipbook) => void;
+  onDelete: (fb: Flipbook) => void;
+}
+
+export const FlipbookTable: React.FC<FlipbookTableProps> = ({
+  flipbooks,
+  canManage,
+  canDelete,
+  canShare,
+  selectionMode = false,
+  selectedIds,
+  onToggleSelect,
+  onOpenMenu,
+  onOpenReader,
+  onEdit,
+  onShare,
+  onDelete
+}) => {
+  return (
+    <div className="bg-[#FFFFFF] rounded-lg border border-slate-200/80 shadow-[0_8px_24px_rgb(15,23,42,0.04)] overflow-x-auto">
+      <table className="w-full text-left text-xs text-[#0F172A] min-w-[720px]">
+        <thead className="bg-[#EDF1F5] border-b border-slate-200/80 text-[#64748B] font-bold uppercase tracking-wider text-[11px]">
+          <tr>
+            {selectionMode && <th className="w-10 px-4 py-3.5" />}
+            <th className="sticky left-0 z-10 bg-[#EDF1F5] px-5 py-3.5 border-r border-slate-200/70">Publication</th>
+            <th className="px-4 py-3.5">Status</th>
+            <th className="px-4 py-3.5">Pages</th>
+            <th className="px-4 py-3.5">Views</th>
+            <th className="px-4 py-3.5">Updated</th>
+            <th className="px-5 py-3.5 text-right">Actions</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-200/75">
+          {flipbooks.map((fb) => {
+            const meta = getVisibilityMeta(fb);
+            const VisIcon = meta.icon;
+            const coverUrl = fb.thumbnailUrl || fb.pages[0]?.imageUrl;
+            const editable = canManage(fb);
+            const deletable = canDelete ? canDelete(fb) : editable;
+            const shareable = canShare ? canShare(fb) : editable;
+            const isSelected = Boolean(selectedIds?.has(fb.id));
+            const viewsCount = fb.viewsCount ?? fb.views ?? 0;
+
+            return (
+              <tr key={fb.id} className="group hover:bg-[#E0E8FF]/25 transition">
+                {selectionMode && (
+                  <td className="px-4 py-3.5">
+                    <button
+                      type="button"
+                      onClick={() => onToggleSelect?.(fb.id)}
+                      aria-label={`Select ${fb.title}`}
+                      className={`w-5 h-5 rounded-lg border flex items-center justify-center transition ${
+                        isSelected
+                          ? 'bg-[#0145F2] border-[#0145F2] text-[#FFFFFF]'
+                          : 'bg-[#FFFFFF] border-[#DCE3EC] text-transparent hover:border-[#0145F2]'
+                      }`}
+                    >
+                      <Check className="w-3 h-3" />
+                    </button>
+                  </td>
+                )}
+                <td className="sticky left-0 z-10 bg-[#FFFFFF] group-hover:bg-[#F5F8FF] px-5 py-3.5 border-r border-[#DCE3EC]/60">
+                  <div className="flex items-center gap-3">
+                    {coverUrl ? (
+                      <img
+                        src={coverUrl}
+                        alt=""
+                        className="w-10 h-13 object-cover rounded-lg border border-[#DCE3EC] shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-13 rounded-lg bg-[#E0E8FF] text-[#0145F2] flex items-center justify-center shrink-0">
+                        <BookOpen className="w-4 h-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenMenu(fb)}
+                        title={fb.title}
+                        className="font-bold text-sm text-[#0A1128] hover:text-[#0145F2] text-left truncate max-w-[200px] sm:max-w-[240px] block"
+                      >
+                        {fb.title}
+                      </button>
+                      <div className="text-[11px] text-[#5A657D] truncate max-w-[200px] sm:max-w-[260px]">
+                        {fb.description || 'Interactive 3D flipbook publication.'}
+                      </div>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-4 py-3.5">
+                  <div className="inline-flex items-center gap-1.5">
+                    <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-lg inline-flex items-center gap-1 ${meta.chipClass}`}>
+                      <VisIcon className="w-3 h-3" />
+                      {meta.label}
+                    </span>
+                    {meta.hasPasscode && <Lock className="w-3 h-3 text-[#0A1128]" />}
+                  </div>
+                </td>
+                <td className="px-4 py-3.5 font-semibold">{fb.pages.length}</td>
+                <td className="px-4 py-3.5 font-bold">{viewsCount.toLocaleString()}</td>
+                <td className="px-4 py-3.5 text-[#5A657D]">{new Date(fb.updatedAt).toLocaleDateString()}</td>
+                <td className="px-5 py-3.5 text-right">
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onOpenReader(fb)}
+                      title="Preview"
+                      className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-1.5 inline-flex items-center justify-center rounded-lg text-[#0145F2] hover:bg-[#E0E8FF] transition"
+                    >
+                      <Eye className="w-4 h-4" />
+                    </button>
+                    {editable && (
+                      <button
+                        type="button"
+                        onClick={() => onEdit(fb)}
+                        title="Open Editor"
+                        className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#0145F2] hover:bg-[#E0E8FF] transition"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onShare(fb)}
+                      title={shareable ? 'Share & QR' : 'Sharing locked on current plan'}
+                      className={`p-1.5 rounded-lg transition ${
+                        shareable
+                          ? 'text-[#5A657D] hover:text-[#0145F2] hover:bg-[#E0E8FF]'
+                          : 'text-[#5A657D]/60 cursor-not-allowed'
+                      }`}
+                    >
+                      {shareable ? <Share2 className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                    </button>
+                    {deletable && (
+                      <button
+                        type="button"
+                        onClick={() => onDelete(fb)}
+                        title="Delete"
+                        className="p-1.5 rounded-lg text-[#DC2626] hover:bg-[#FEF2F2] transition"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onOpenMenu(fb)}
+                      title="More actions"
+                      className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#0145F2] hover:bg-[#E0E8FF] transition"
+                    >
+                      <MoreHorizontal className="w-4 h-4" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+};

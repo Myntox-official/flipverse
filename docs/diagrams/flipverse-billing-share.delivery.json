@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "ab6f7e54-44aa-4a51-aa35-2e5cb31d3130",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "/Users/abby/Flipbook/.archify/sequence-flipverse-billing-share-20261126-234800/candidate.json",
+  "output": "/Users/abby/Flipbook/docs/diagrams/flipverse-billing-share.html",
+  "specification": {
+    "sha256": "95db4899efb2c90dc15d8acc593532227b11cf2c227875998443b781986d322a",
+    "bytes": 3301
+  },
+  "artifact": {
+    "sha256": "32292c6a560cb1337493cd17ef347ca859a7f31727921310eff13a41b7b646ad",
+    "bytes": 935459
+  }
+}
