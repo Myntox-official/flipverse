@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "3e13ece8-5792-49d3-bdde-d91e713e0db0",
+  "status": "current",
+  "command": "deliver",
+  "type": "tree",
+  "input": "/Users/abby/Flipbook/.archify/tree-flipverse-repo-20261127-000500/candidate.json",
+  "output": "/Users/abby/Flipbook/docs/diagrams/flipverse-repo-tree.html",
+  "specification": {
+    "sha256": "ca22f41c4d82a112ade786efb73ad87f0b6006946ad1b9bcf916e19d2bd6ff51",
+    "bytes": 4236
+  },
+  "artifact": {
+    "sha256": "12f833e3b90272bc5c45e518bf837f244d7c9b109bd1064e7a2881fd985e80fe",
+    "bytes": 955992
+  }
+}

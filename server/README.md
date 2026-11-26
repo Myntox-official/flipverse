@@ -1,8 +1,18 @@
+<div align="center">
+  <img src="../docs/assets/flipverse-logo.svg" alt="Flipverse" width="320" />
+</div>
+
 # Flipverse Backend API (`flipbook-saas-server`)
 
-The REST API, RBAC policy engine, Razorpay subscription orchestrator, and webhook processor for **Flipverse**, built on **Node.js**, **Express 4**, **TypeScript**, **Zod**, **Clerk JWKS verification**, and **Supabase PostgreSQL**.
+The Express REST API (`67` TypeScript modules exposing `114` route handlers), RBAC policy engine, Razorpay subscription orchestrator, and webhook processor for **Flipverse**, powered by **Node.js**, **Express 4.21**, **TypeScript 5.6**, **Zod 4**, **Clerk JWKS verification**, and **Supabase PostgreSQL**.
 
 ---
+
+## Middleware & Route Architecture
+
+![Flipverse Backend API & Middleware Architecture](../docs/diagrams/flipverse-backend-api.svg)
+
+*Interactive viewer: [Backend API Architecture (Archify)](../docs/diagrams/flipverse-backend-api.html) · [Billing & Share Sequence (Archify)](../docs/diagrams/flipverse-billing-share.html)*
 
 ## Request, Billing & Share Flow
 
@@ -66,10 +76,15 @@ npm start        # Run production bundle (dist/server.js)
 npm test         # Execute all 6 test suites sequentially
 ```
 
-Included suites under `server/test/`:
-1. `verify.ts` — Database & telemetry verification
-2. `e2e.test.ts` — Flipbook CRUD, password protection, duplication, analytics & leads
-3. `security.test.ts` — Security boundary assertions
+Included suites (`npm test`, `6 / 6` workspace suites passing):
+1. `verify.ts` — Database connectivity & telemetry sanity checks
+2. `e2e.test.ts` — Flipbook CRUD, password protection, duplication, analytics & lead capture
+3. `security.test.ts` — Security boundary & header assertions
 4. `rbac_security_suite.test.ts` — Clerk webhook provisioning, JWT tampering, quota gates & role matrix
-5. `phase1_2_3.test.ts` — Schema, share access, and architecture checks
+5. `phase1_2_3.test.ts` — Schema, share access & architectural invariant checks
 6. `org_rbac_invites.test.ts` — Multi-tenant organization governance & single-admin constraints
+
+Additional standalone module suites verified under `NODE_ENV=test` (`403` total assertions across `11` test files):
+- `razorpay_billing.test.ts` — Razorpay Subscriptions & RBAC integration checks (**PASS**)
+- `aiService.test.ts` — Publication summary & grounded Q&A (**PASS**, `5 / 5` cases)
+- `r2.test.ts` — Cloudflare R2 S3 SigV4 signing & local fallback (**PASS**, all 4 phases)

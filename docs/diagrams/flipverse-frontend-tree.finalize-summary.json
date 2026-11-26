@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "tree",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/abby/Flipbook/.archify/tree-flipverse-frontend-20261127-000500/candidate.json",
+    "sha256": "427bf0cb73d39a106171087e30e2ecfd9f04132696121c2dd830a084faf3d187",
+    "bytes": 3237
+  },
+  "artifact": {
+    "path": "/Users/abby/Flipbook/docs/diagrams/flipverse-frontend-tree.html",
+    "sha256": "027ba6ea6daed8da181c61b99e2be616686381897ad0f0609d0f5a78c9cfdcce",
+    "bytes": 944830
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-frontend-tree.finalize.json",
+    "summaryReceipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-frontend-tree.finalize-summary.json",
+    "browserCheckReceipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-frontend-tree.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.2",
+    "availableVersion": "3.3.2",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-26T18:18:52.583Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 1596,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

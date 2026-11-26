@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "tree",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/abby/Flipbook/.archify/tree-flipverse-repo-20261127-000500/candidate.json",
+    "sha256": "ca22f41c4d82a112ade786efb73ad87f0b6006946ad1b9bcf916e19d2bd6ff51",
+    "bytes": 4236
+  },
+  "artifact": {
+    "path": "/Users/abby/Flipbook/docs/diagrams/flipverse-repo-tree.html",
+    "sha256": "12f833e3b90272bc5c45e518bf837f244d7c9b109bd1064e7a2881fd985e80fe",
+    "bytes": 955992
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-repo-tree.finalize.json",
+    "summaryReceipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-repo-tree.finalize-summary.json",
+    "browserCheckReceipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-repo-tree.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.2",
+    "availableVersion": "3.3.2",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-26T18:18:52.583Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2104,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

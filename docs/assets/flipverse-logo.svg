@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 72" width="360" height="72" fill="none" role="img" aria-label="Flipverse Logo">
+  <defs>
+    <linearGradient id="fv-bg" x1="18" y1="14" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1B5CFF" />
+      <stop offset="100%" stop-color="#0145F2" />
+    </linearGradient>
+    <linearGradient id="fv-leaf" x1="36" y1="21" x2="48" y2="45" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#D6E2FF" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="358" height="70" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5" />
+  <g transform="translate(16, 14)">
+    <rect x="2" y="2" width="40" height="40" rx="10" fill="url(#fv-bg)" />
+    <rect x="2.75" y="2.75" width="38.5" height="38.5" rx="9.25" stroke="#FFFFFF" stroke-opacity="0.2" stroke-width="1.5" />
+    <path d="M22 13.5L33 11.2C34.1 11 35 11.8 35 12.9V30.4C35 31.4 34.3 32.2 33.3 32.4L22 34.6V13.5Z" fill="#002CA3" fill-opacity="0.55" />
+    <path d="M9 12.6C9 11.5 9.9 10.7 11 10.9L21.2 13V34.6L10.7 32.5C9.7 32.3 9 31.4 9 30.4V12.6Z" fill="#FFFFFF" />
+    <path d="M12.5 16.5L18.2 17.6M12.5 21.5L17 22.4" stroke="#0145F2" stroke-width="2.1" stroke-linecap="round" />
+    <path d="M22 13C25.9 9.7 30.2 9.4 33.2 11.2L31.4 28.4C28.4 27.3 25.1 28.6 22 31.8V13Z" fill="url(#fv-leaf)" />
+    <path d="M28.2 9.9C30.1 10 31.8 10.4 33.2 11.2L30.1 15.6L28.2 9.9Z" fill="#0037C8" />
+  </g>
+  <text x="72" y="42" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.03em">
+    <tspan fill="#0F172A">Flip</tspan><tspan fill="#0145F2">verse</tspan>
+  </text>
+  <text x="206" y="40" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif" font-size="11.5" font-weight="600" fill="#64748B">3D Publishing SaaS</text>
+</svg>

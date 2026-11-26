@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "20a0b5ba-4ed1-4bc1-8626-135ca6d62764",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/abby/Flipbook/.archify/architecture-flipverse-backend-20261127-000500/candidate.json",
+  "output": "/Users/abby/Flipbook/docs/diagrams/flipverse-backend-api.html",
+  "specification": {
+    "sha256": "b4b6f5a39fdfd7bbca01c45a06b0edd94618fc499cf22a5002c177b45f62dc1f",
+    "bytes": 4838
+  },
+  "artifact": {
+    "sha256": "a92c91efd8c9268b2f736c7dc2e3bd3f9c086d1eb3bde0dfae2eeae1f8492045",
+    "bytes": 949051
+  }
+}

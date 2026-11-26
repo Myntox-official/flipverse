@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "ffc5a698-393f-46ab-bf7f-654c3f4bb67a",
+  "status": "current",
+  "command": "deliver",
+  "type": "erd",
+  "input": "/Users/abby/Flipbook/.archify/erd-flipverse-schema-20261127-000500/candidate.json",
+  "output": "/Users/abby/Flipbook/docs/diagrams/flipverse-database-erd.html",
+  "specification": {
+    "sha256": "208bb2e9bcd18dfb2b55647ad196b7ba70b9562451eabfb36156760d7fb09e99",
+    "bytes": 10835
+  },
+  "artifact": {
+    "sha256": "ec384e09018db9f8a7035e5a6909e2fa3994dd3f799e74294c1dec5a4b838614",
+    "bytes": 999031
+  }
+}

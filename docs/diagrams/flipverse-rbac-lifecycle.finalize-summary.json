@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "lifecycle",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/abby/Flipbook/.archify/lifecycle-flipverse-billing-20261127-000500/candidate.json",
+    "sha256": "b9df23210e2778bcfef28d5eeda2accd74fdb477a532d879df642715dfcd4576",
+    "bytes": 4336
+  },
+  "artifact": {
+    "path": "/Users/abby/Flipbook/docs/diagrams/flipverse-rbac-lifecycle.html",
+    "sha256": "f9366b8b46d0342d53894368adf0056e3e2d05a985ca8332e5cf5ddd036af854",
+    "bytes": 941367
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-rbac-lifecycle.finalize.json",
+    "summaryReceipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-rbac-lifecycle.finalize-summary.json",
+    "browserCheckReceipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-rbac-lifecycle.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.2",
+    "availableVersion": "3.3.2",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-26T18:18:52.583Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2091,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

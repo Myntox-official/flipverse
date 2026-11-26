@@ -1,16 +1,28 @@
+<div align="center">
+  <img src="assets/flipverse-logo.svg" alt="Flipverse" width="320" />
+</div>
+
 # Flipverse Complete Technical Documentation
 
-This document serves as the complete architectural, database, security, billing, and operations reference for **Flipverse**.
+Authoritative architectural, schema, RBAC, Razorpay billing, testing, and operations specification for the **Flipverse** digital publishing platform.
 
 ---
 
-## 1. System Topology & Overview
+## 1. System Topology & Repository Overview
 
 ![Flipverse Platform System Architecture](diagrams/flipverse-architecture.svg)
 
+![Flipverse Repository Structure](diagrams/flipverse-repo-tree.svg)
+
 Interactive Archify viewers (pan/zoom, animated traces, inspector cards):
 - [System Architecture Interactive Viewer](diagrams/flipverse-architecture.html)
+- [Repository Structure Tree Viewer](diagrams/flipverse-repo-tree.html)
+- [Frontend SPA Tree Viewer](diagrams/flipverse-frontend-tree.html)
+- [Backend API Architecture Viewer](diagrams/flipverse-backend-api.html)
+- [PDF Ingestion & Edge Pipeline Viewer](diagrams/flipverse-pdf-pipeline.html)
+- [RBAC & Billing Lifecycle Viewer](diagrams/flipverse-rbac-lifecycle.html)
 - [Billing Upgrade & Share Access Sequence Viewer](diagrams/flipverse-billing-share.html)
+- [PostgreSQL Schema ERD Viewer](diagrams/flipverse-database-erd.html)
 
 ### Runtime Components
 
@@ -24,7 +36,9 @@ Interactive Archify viewers (pan/zoom, animated traces, inspector cards):
 
 ---
 
-## 2. Authentication, RBAC & PostgreSQL Constraints
+## 2. Authentication, RBAC & Billing Lifecycle
+
+![Flipverse SaaS Plan Entitlements & Razorpay Billing Lifecycle](diagrams/flipverse-rbac-lifecycle.svg)
 
 ### Roles & Plans
 Flipverse enforces exactly **3 plans** (`free`, `standard`, `enterprise`) and **3 platform/workspace roles** (`viewer`, `editor`, `admin`):
@@ -62,12 +76,14 @@ Defined in [017_rbac_plan_entitlements_overhaul.sql](../supabase/migrations/017_
 - Client components (`PricingPage`, `PricingModal`, `BillingPage`) pass only `{ plan, interval }` (`standard | enterprise`, `month | year`).
 - Server resolves allowlisted Razorpay Plan IDs from `RAZORPAY_PLAN_*` environment variables (`resolveRazorpayPlanId` in `server/src/config/plans.ts`).
 - `POST /api/billing/verify` verifies `razorpay_payment_id` + `razorpay_subscription_id` + `razorpay_signature` via `HMAC-SHA256` against `RAZORPAY_KEY_SECRET`.
-- `POST /api/webhooks/razorpay` validates `x-razorpay-signature` on the raw HTTP buffer against `RAZORPAY_WEBHOOK_SECRET`, deduplicates events via `webhook_events`, and executes `sync_razorpay_subscription_entitlement` atomically.
+- `POST /api/webhooks/razorpay` validates `x-razorpay-signature` on the raw HTTP buffer against `RAZORPAY_WEBHOOK_SECRET`, deduplicates events via `razorpay_webhook_events`, and executes `sync_razorpay_subscription_entitlement` atomically.
 - Payment failures (`halted` / `pending`) trigger read-only dunning UX (`BillingDunningBanner`) until payment recovery completes.
 
 ---
 
 ## 4. Supabase Schema & Migration Index
+
+![Flipverse PostgreSQL Data Model (Supabase)](diagrams/flipverse-database-erd.svg)
 
 | Migration | Scope |
 | :--- | :--- |
@@ -75,12 +91,14 @@ Defined in [017_rbac_plan_entitlements_overhaul.sql](../supabase/migrations/017_
 | `009`–`014` | Async `conversion_jobs` & manifests, multi-tenant organizations, `pgvector` `book_chunks`, analytics rollups, API keys/webhooks, idempotency indexes |
 | `017`–`018` | Complete 3-tier RBAC overhaul, `CHECK` constraints, `protect_profile_billing_columns` trigger, atomic quota RPCs (`enforce_and_record_ebook_generation`, `enforce_and_record_share`, `get_user_access_summary`, `create_enterprise_organization`) |
 | `019` | Editor Studio interactions, hotspots, lead forms, reader inputs, flipbook duplication RPC |
-| `020`–`021` | `subscriptions`, `payment_records`, `billing_status` checks, dynamic `public.plans` catalog table, `upsert_clerk_user`, `sync_razorpay_subscription_entitlement` |
+| `020`–`021` | `subscriptions`, `billing_payments`, `razorpay_webhook_events`, `billing_status` checks, dynamic `public.plans` catalog table, `upsert_clerk_user`, `sync_razorpay_subscription_entitlement` |
 | `022` | Explicit `service_role` `GRANT ALL` across `public` schema tables, sequences, and functions + `SELECT` on `public.plans` for `anon, authenticated` |
 
 ---
 
 ## 5. Edge Delivery & Worker Pipeline
+
+![Flipverse PDF Ingestion, Worker & Edge Delivery Pipeline](diagrams/flipverse-pdf-pipeline.svg)
 
 ### Cloudflare Edge Worker (`workers/edge-router.ts`)
 - Detects social crawlers (`WhatsApp`, `Twitterbot`, `LinkedInBot`, `Slackbot`, `Discordbot`, etc.) and injects book title, description, and cover metadata for rich OpenGraph unfurls.
@@ -117,3 +135,16 @@ When `WORKER_ENQUEUE_URL` / `REDIS_URL` are configured, `POST /api/uploads/presi
   ```
 - **`Free` / `Viewer` override confusion in DB edits:**
   Ensure `plan_tier`, `role`, and `billing_status` satisfy the PostgreSQL check constraints (`'standard'` requires `role IN ('viewer', 'editor')` and `billing_status = 'active'`).
+
+---
+
+## 8. Build, Verification & Codebase Telemetry
+
+Measured directly against the workspace source tree and clean production build/test executions:
+
+| Metric / Verification Gate | Result | Scope & Measured Details |
+| :--- | :--- | :--- |
+| **Application Footprint** | Verified | `112` frontend TS/TSX modules · `67` server TS modules · `114` Express route handlers · `16` SQL migrations (`001`–`022`) · `6` Edge Functions · `8` Archify diagrams |
+| **Production Build (`npm run build`)** | **PASS** (exit `0`) | Server `tsc` zero errors; Frontend `tsc && vite build` (`v8.3.8`) transforms `2831` modules in `706ms` (`index` `241.35 kB`, gzip `61.43 kB`) |
+| **Workspace Test Runner (`npm test`)** | **PASS** (`9 / 9` suites) | `6 / 6` server suites (`verify`, `e2e`, `security`, `rbac_security_suite`, `phase1_2_3`, `org_rbac_invites`) + `3 / 3` frontend suites (`home_utils`, `security`, `lazy_window`) |
+| **Standalone Module Suites** | **PASS** (`3` verified) | `razorpay_billing.test.ts`, `aiService.test.ts`, and `r2.test.ts` pass under `NODE_ENV=test` (`454` assertions across `14` total test files in `server/test` & `frontend/test`) |

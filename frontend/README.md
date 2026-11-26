@@ -1,6 +1,10 @@
+<div align="center">
+  <img src="../docs/assets/flipverse-logo.svg" alt="Flipverse" width="320" />
+</div>
+
 # Flipverse Frontend (`flipbook-saas-frontend`)
 
-The client application for **Flipverse**, built with **React 18**, **TypeScript**, **Vite 8**, **Tailwind CSS 3**, **Zustand**, **Framer Motion**, **Clerk Auth (`@clerk/react`)**, and **PDF.js (`pdfjs-dist`)**.
+The browser client for **Flipverse** (`112` TypeScript/React modules), built on **React 18**, **TypeScript 5.6**, **Vite 8.3**, **Tailwind CSS 3.4**, **Zustand 5**, **Framer Motion 14**, **Clerk (`@clerk/react`)**, and **PDF.js (`pdfjs-dist`)**.
 
 ---
 
@@ -15,37 +19,16 @@ The client application for **Flipverse**, built with **React 18**, **TypeScript*
 
 ---
 
-## Directory Structure
+## Frontend Module Structure
 
-```text
-frontend/src/
-├── App.tsx                        Client router state machine & Clerk/RBAC shell
-├── constants/routes.ts            Canonical URL paths (/pricing, /billing, /dashboard, /account, /s/:token)
-├── components/
-│   ├── Analytics/                 Publication telemetry charts & heatmap views
-│   ├── Billing/                   Subscription dunning banners (`BillingDunningBanner`)
-│   ├── Dashboard/                 Floating `WorkspaceSidebar`, `DashboardView`, `WorkspaceStatsBar`, `FlipbookGrid`, `FlipbookTable`, `CardActionMenu`
-│   ├── Editor/                    Split-view `EditorStudio` (themes, hotspots, branding)
-│   ├── FlipbookViewer/            Interactive 3D page-turn reader, thumbnails, search, audio synth
-│   ├── InteractiveBook/           Standalone 3D Physics Workbench (`InteractiveBookDemo`) & `PagePeelCorner`
-│   ├── Org/                       `OrgSwitcher`, `TeamMembersPanel`, `DeveloperPortalPanel`
-│   ├── Publishing/                `PublishModal` (QR code generator, `/s/:token` share links, passcode & lead gates)
-│   ├── SaaS/                      `PricingModal` (Razorpay checkout trigger)
-│   ├── flipbook/                  `FlipbookStage`, `UploadDropzone` (PDF-to-image conversion UI)
-│   ├── layout/                    `Navbar`, `Footer`, `SectionContainer`
-│   ├── motion/                    `ScrollReveal`, `StaggerReveal` (IntersectionObserver reveal engine)
-│   ├── ui/                        `BrandLogo`, `Badge`, `Button`, `Toggle`
-│   └── watermelon/                `card-split-accordian.tsx` split-card FAQ component
-├── features/
-│   ├── auth/                      `useRbacContext.tsx`, `useProfile.ts`, `AccountPrivacyPanel.tsx`, `ProtectedRoute.tsx`, `SignInPage.tsx`, `SignUpPage.tsx`, `AuthModal.tsx`
-│   └── home/                      `HomePage` & modular landing sections (`HeroSection`, `HeroInteractivePreview`, `LiveShowcase`, `FeaturesSection`, `HowItWorksSection`, `RoleBreakdownSection`, `PricingSection`, `FaqSection`, `CtaSection`)
-├── hooks/                         `useAccessControl`, `useRazorpayCheckout`, `useDebounce`
-├── lib/                           `supabase.ts` (Clerk token exchange + `service_role` guard), `env.ts`
-├── pages/                         `LandingPage`, `PricingPage`, `BillingPage`, `BillingSuccessPage`, `ShareReaderPage`
-├── services/                      `api.ts` (REST client), `rbacApi.ts` (`authFetch` + org header injection), `pdfService.ts`
-├── stores/                        Zustand `useEditorStore` (atomic `useShallow` selectors)
-└── types/                         Shared TypeScript interfaces (`Flipbook`, `AccessSnapshot`, `DynamicPlanRecord`)
-```
+![Flipverse Frontend Module Tree](../docs/diagrams/flipverse-frontend-tree.svg)
+
+*Interactive viewer: [Flipverse Frontend Module Tree (Archify)](../docs/diagrams/flipverse-frontend-tree.html)*
+
+- Entry & Routing: `src/App.tsx`, `src/constants/routes.ts`, `src/pages/` (`LandingPage`, `PricingPage`, `BillingPage`, `BillingSuccessPage`, `ShareReaderPage`)
+- Feature Domains: `src/features/auth/` (`useRbacContext.tsx`, `useProfile.ts`, `AccountPrivacyPanel.tsx`, `ProtectedRoute.tsx`, `SignInPage.tsx`, `SignUpPage.tsx`, `AuthModal.tsx`), `src/features/home/` (`HomePage`, `HeroInteractivePreview`, modular landing sections)
+- Workspace & 3D Studio Components: `src/components/Dashboard/` (`WorkspaceSidebar`, `DashboardView`, `WorkspaceStatsBar`, `FlipbookGrid`, `FlipbookTable`, `CardActionMenu`), `Editor/` (`EditorStudio`), `FlipbookViewer/`, `InteractiveBook/` (`InteractiveBookDemo`, `PagePeelCorner`), `Org/`, `Publishing/` (`PublishModal`), `SaaS/`, `layout/` (`Navbar`, `Footer`), `motion/` (`ScrollReveal`, `StaggerReveal`), `ui/` (`BrandLogo`)
+- State, Hooks & Guards: `src/hooks/` (`useAccessControl`, `useRazorpayCheckout`, `useDebounce`), `src/stores/` (`useEditorStore` with `useShallow`), `src/services/` (`api.ts`, `rbacApi.ts`, `pdfService.ts`), `src/lib/` (`env.ts`, `supabase.ts`)
 
 ---
 
@@ -81,3 +64,7 @@ frontend/src/
 - `VITE_RAZORPAY_KEY_ID` — Public Razorpay Checkout Key ID only. Secret keys must never be placed in frontend env files.
 - `VITE_TURNSTILE_SITE_KEY` — Public Cloudflare Turnstile CAPTCHA site key (optional).
 - `VITE_APP_ORIGIN` — Canonical app origin (`http://localhost:5173` in local dev).
+
+### Verified Build & Test Metrics
+- **Production Bundle (`npm --prefix frontend run build`):** `tsc` + Vite `v8.3.8` transforms `2831` modules in `706ms` (`dist/index.html` `2.32 kB`, CSS `77.27 kB`, core bundle `241.35 kB`, split vendor chunks).
+- **Test Suites (`npm --prefix frontend test`):** `3 / 3` suites passing (`51` assertions across `home_utils.test.ts`, `security.test.ts`, and `lazy_window.test.ts`).

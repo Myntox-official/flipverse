@@ -1,11 +1,48 @@
-# Flipverse — 3D Interactive Flipbook & Digital Publishing SaaS Platform
+<div align="center">
 
-Flipverse transforms static PDFs into tactile, GPU-accelerated **3D interactive flipbooks** featuring acoustic page curl synthesis, interactive page hotspots, zero-login `/s/:token` share links with QR codes, passcode and lead-capture gates, reader analytics, multi-tenant Enterprise organizations, and live **Razorpay Subscriptions** backed by **Clerk Auth** and **Supabase PostgreSQL**.
+<img src="docs/assets/flipverse-logo.svg" alt="Flipverse — 3D Interactive Publishing Platform" width="360" />
 
-- **Full Technical Handbook:** [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md)
-- **Frontend SPA Guide:** [frontend/README.md](frontend/README.md)
-- **Backend API & Billing Guide:** [server/README.md](server/README.md)
-- **Interactive System Diagrams (Archify):** [Architecture Viewer](docs/diagrams/flipverse-architecture.html) · [Billing & Share Sequence Viewer](docs/diagrams/flipverse-billing-share.html)
+<h3>GPU-Accelerated 3D Interactive Flipbooks &amp; Multi-Tenant Digital Publishing SaaS</h3>
+
+<p>
+  Convert static PDFs into tactile 3D publications with acoustic page-curl synthesis, interactive hotspots, zero-login <code>/s/:token</code> share rooms, enterprise organizations, and live <strong>Razorpay Subscriptions</strong> enforced by <strong>Clerk Auth</strong> and <strong>Supabase PostgreSQL</strong>.
+</p>
+
+<p>
+  <a href="docs/DOCUMENTATION.md"><strong>Technical Handbook</strong></a> ·
+  <a href="frontend/README.md">Frontend SPA</a> ·
+  <a href="server/README.md">Backend API</a> ·
+  <a href="#quality-build--test-metrics">Test &amp; Build Metrics</a>
+</p>
+
+<p>
+  <strong>Interactive Archify Diagrams:</strong>
+  <a href="docs/diagrams/flipverse-architecture.html">Architecture</a> ·
+  <a href="docs/diagrams/flipverse-pdf-pipeline.html">PDF Pipeline</a> ·
+  <a href="docs/diagrams/flipverse-rbac-lifecycle.html">RBAC Lifecycle</a> ·
+  <a href="docs/diagrams/flipverse-billing-share.html">Billing &amp; Share</a> ·
+  <a href="docs/diagrams/flipverse-database-erd.html">Database ERD</a> ·
+  <a href="docs/diagrams/flipverse-repo-tree.html">Repo Tree</a> ·
+  <a href="docs/diagrams/flipverse-frontend-tree.html">Frontend Tree</a> ·
+  <a href="docs/diagrams/flipverse-backend-api.html">Backend API</a>
+</p>
+
+</div>
+
+---
+
+## Platform Overview
+
+Flipverse is engineered as a full-stack multi-tenant publishing platform with strict cryptographic boundaries between browser rendering, REST API authorization, PostgreSQL Row-Level Security, and edge asset delivery.
+
+| Dimension | Production Specification |
+| :--- | :--- |
+| **Client Stack** | React 18, TypeScript 5.6, Vite 8.3, Tailwind CSS 3.4, Zustand 5, Framer Motion 14, PDF.js |
+| **API & Policy Engine** | Node.js, Express 4.21 (`114` HTTP endpoints), Zod 4 schema validation, Helmet 8, Express Rate Limit |
+| **Identity & Access** | Clerk `@clerk/react`, RS256 JWKS verification, Svix webhooks, 3-tier RBAC (`viewer`, `editor`, `admin`) |
+| **Persistence & AI** | Supabase PostgreSQL (`16` migrations `001`–`022`), RLS, `pgvector` (`book_chunks`), `6` Edge Functions |
+| **Payments** | Razorpay Subscriptions SDK (`^2.9.8`), Standard Checkout Modal, raw-body `HMAC-SHA256` webhooks |
+| **Edge & Async Media** | Cloudflare Workers (`workers/edge-router.ts`), Cloudflare R2, Turnstile, Redis 7 + BullMQ (`worker-pdf`) |
 
 ---
 
@@ -45,7 +82,9 @@ Flipverse transforms static PDFs into tactile, GPU-accelerated **3D interactive 
 
 ---
 
-## SaaS Plans, Quotas & RBAC Matrix
+## SaaS Plans, Quotas & RBAC Lifecycle
+
+![Flipverse SaaS Plan Entitlements & Razorpay Billing Lifecycle](docs/diagrams/flipverse-rbac-lifecycle.svg)
 
 Plans and roles are strictly enforced by PostgreSQL `CHECK` constraints (`users_plan_check`, `users_role_check`, `users_free_role_only_viewer`, `users_standard_no_admin`, `profiles_billing_status_check`) and server middleware:
 
@@ -57,38 +96,31 @@ Plans and roles are strictly enforced by PostgreSQL `CHECK` constraints (`users_
 
 ---
 
+## PDF Ingestion, Worker & Edge Delivery Pipeline
+
+![Flipverse PDF Ingestion, Worker & Edge Delivery Pipeline](docs/diagrams/flipverse-pdf-pipeline.svg)
+
+---
+
 ## Billing & Share Access Flow
 
 ![Flipverse Billing Upgrade & Share Access Sequence](docs/diagrams/flipverse-billing-share.svg)
 
 ---
 
+## PostgreSQL Data Model & Relations
+
+![Flipverse PostgreSQL Data Model (Supabase)](docs/diagrams/flipverse-database-erd.svg)
+
+---
+
 ## Repository Structure
 
-```text
-Flipbook/
-├── package.json                     Root workspace scripts (build, start, dev, test)
-├── docker-compose.yml               Local Redis 7 + Dockerized worker-pdf stack
-├── wrangler.toml                    Cloudflare Workers & R2 edge routing config
-├── frontend/                        React 18 + TypeScript + Vite 8 + Tailwind CSS 3 SPA
-│   ├── README.md                    Frontend documentation
-│   └── src/                         App, pages, components, features (auth, home), stores
-├── server/                          Node.js + Express + TypeScript REST API & webhooks
-│   ├── README.md                    Backend API documentation
-│   ├── src/                         Routes, services, repositories, middleware, config
-│   └── test/                        Unit, security, RBAC, billing, and E2E test suites
-├── workers/
-│   └── edge-router.ts               Cloudflare Worker (OG bot tags, embed CSP, R2 proxy)
-├── worker-pdf/
-│   └── src/worker.ts                BullMQ + Redis + Sharp async PDF rasterization worker
-├── supabase/
-│   └── migrations/                  PostgreSQL schema, RLS, RBAC & Razorpay migrations (001–022)
-└── docs/
-    ├── DOCUMENTATION.md             Complete technical handbook & operations manual
-    ├── ARCHITECTURE_AUDIT.md        Architecture audit notes
-    ├── SYSTEM_DESIGN.md             Target scaling design notes
-    └── diagrams/                    Verified Archify interactive HTML & static SVG diagrams
-```
+![Flipverse Repository Structure](docs/diagrams/flipverse-repo-tree.svg)
+
+- **Root:** `package.json` (workspace scripts), `docker-compose.yml` (Redis 7 + `worker-pdf`), `wrangler.toml` (Cloudflare Workers & R2)
+- **Apps:** [frontend/](frontend/README.md) (`React 18 + Vite 8 + Tailwind 3`) · [server/](server/README.md) (`Express 4 + TypeScript + Zod`)
+- **Workers & Infra:** [workers/edge-router.ts](workers/edge-router.ts) · [worker-pdf/](worker-pdf/src/worker.ts) · [supabase/migrations/](supabase/migrations) (`001`–`022`) · [docs/](docs/DOCUMENTATION.md)
 
 ---
 
@@ -134,8 +166,43 @@ npm start
 ```
 The compiled Express server serves the API and static `frontend/dist` bundle at **`http://localhost:3001`**.
 
-### 5. Run Test Suites
+### 5. Run Verification Suites
 ```bash
 npm test
 ```
-Executes all 6 server validation/RBAC/security/billing/organization suites and all 3 frontend utility/security suites.
+Executes the 9 core workspace suites sequentially (6 server API/RBAC/security/organization suites + 3 frontend utility/security suites).
+
+---
+
+## Quality, Build & Test Metrics
+
+All metrics below are directly measured against the repository build and automated verification runs:
+
+### Codebase Footprint
+
+| Subsystem | Verified Count | Scope |
+| :--- | :--- | :--- |
+| **Frontend Source** | `112` files (`.ts` / `.tsx`) | SPA routes, 3D reader/physics studio, floating workspace dashboard, billing & auth |
+| **Backend API Source** | `67` files (`.ts`) · `114` endpoints | Express routers, Clerk JWKS middleware, RBAC engine, Razorpay billing & webhooks |
+| **Database & Edge** | `16` SQL migrations (`001`–`022`) · `6` Edge functions | Schema, RLS, RBAC `CHECK` constraints, billing RPCs, `pgvector` RAG search |
+| **Archify Documentation** | `8` interactive HTML + `8` static SVGs | Verified via automated `validate`, `deliver`, `check`, and `browser-check` gates |
+| **Test Codebase** | `14` test files (`454` assertions total) | `11` backend suites (`403` assertions) + `3` frontend suites (`51` assertions) |
+
+### Production Build Telemetry (`npm run build`)
+
+| Target | Toolchain | Verified Result | Key Output Metrics |
+| :--- | :--- | :--- | :--- |
+| **Server API** | `tsc` | **Pass** (exit `0`) | Compiled ESM output emitted to `server/dist/` |
+| **Frontend SPA** | `tsc && vite build` (`v8.3.8`) | **Pass** (`706ms`) | `2831` modules transformed · `index.html` (`2.32 kB`) · core bundle `241.35 kB` (`61.43 kB` gzip) · chunked vendor splits (`vendor-pdf`, `vendor-clerk`, `vendor-supabase`, `vendor-motion`) |
+
+### Automated Test Execution Matrix
+
+| Command / Suite | Scope Covered | Latest Run Result |
+| :--- | :--- | :--- |
+| `npm test` (Server `6 / 6`) | `verify.ts`, `e2e.test.ts`, `security.test.ts`, `rbac_security_suite.test.ts`, `phase1_2_3.test.ts`, `org_rbac_invites.test.ts` | **PASS** — All `6 / 6` workspace suites exited `0` |
+| `npm test` (Frontend `3 / 3`) | `home_utils.test.ts`, `security.test.ts`, `lazy_window.test.ts` | **PASS** — All `3 / 3` suites exited `0` (XSS, URL & magic-byte checks, lazy page windowing) |
+| `server/test/razorpay_billing.test.ts` | Subscription checkout contracts, webhook signature checks & RBAC sync | **PASS** (standalone `NODE_ENV=test` run) |
+| `server/test/aiService.test.ts` | Context parsing, executive summaries & page-cited Q&A responses | **PASS** (`5 / 5` scenarios passed in standalone run) |
+| `server/test/r2.test.ts` | AWS SigV4 derivation, signed R2 PUT/GET/DELETE & local fallback | **PASS** (all 4 phases passed 100% in standalone run) |
+
+> **Environment Note:** Standalone module tests for Cloudflare Custom Domains (`customDomains.test.ts`) and Turnstile warning interception (`turnstile.test.ts`) require Cloudflare API credentials (`CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN`) or Turnstile logger configuration and are excluded from the default `npm test` script.

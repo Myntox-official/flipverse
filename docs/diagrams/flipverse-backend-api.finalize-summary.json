@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/abby/Flipbook/.archify/architecture-flipverse-backend-20261127-000500/candidate.json",
+    "sha256": "cd90cdcb4f72df0f350a30d1c2af98d90d6e16285a65e10c9b8f1029d6e8f262",
+    "bytes": 4427
+  },
+  "artifact": {
+    "path": "/Users/abby/Flipbook/docs/diagrams/flipverse-backend-api.html",
+    "sha256": "fc9b3cbeb52c6ef7bb9891e2a1a5b7dd5122ff944253c53b157f2e3c5a302c6c",
+    "bytes": 952122
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-backend-api.finalize.json",
+    "summaryReceipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-backend-api.finalize-summary.json",
+    "browserCheckReceipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-backend-api.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.2",
+    "availableVersion": "3.3.2",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-26T18:18:52.583Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 4994,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 1,
+      "routesOverSuggestedBends": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "sec_upload",
+            "from": "security_mw",
+            "to": "upload_routes",
+            "label": "/upload · /jobs",
+            "collectionIndex": 4,
+            "artifactIndex": 5
+          },
+          "right": {
+            "id": "auth_rzp",
+            "from": "auth_billing",
+            "to": "razorpay",
+            "label": "Subscribe &amp; Verify",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "point": [
+            435,
+            704
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "content_pg",
+            "from": "content_routes",
+            "to": "supabase_pg",
+            "label": "Books &amp; Links",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "bends": 4,
+          "stretch": 1.126
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "security_mw → upload_routes crosses auth_billing → razorpay: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "content_routes → supabase_pg needs 4 bends: move node content_routes or supabase_pg so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  },
+  "layoutReviewRecommendation": {
+    "action": "inspect-leading-space",
+    "evidence": {
+      "measured": true,
+      "emptyTopPx": 219,
+      "emptyTopRatio": 0.223,
+      "occupiedTop": 219,
+      "viewBoxTop": 0,
+      "canvasHeight": 980,
+      "typicalNodeHeight": 60,
+      "reviewSuggested": true
+    },
+    "reason": "Measured content, including routes and labels, leaves a large empty area above the diagram. This is a composition suggestion, not a failed gate.",
+    "repair": "Check whether that leading space is intentional. If not, reposition the connected scene nearer the canvas origin while retaining room for its actual boundaries, labels and return routes. Preserve all meaning and user-fixed geometry, then rerun finalize. No screenshot is required."
+  }
+}
