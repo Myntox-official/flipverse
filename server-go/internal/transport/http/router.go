@@ -204,5 +204,16 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 		http.ServeFile(w, req, filepath.Join(cfg.UploadsDir, filepath.FromSlash(rel)))
 	})
 
+	rootHandler := func(w http.ResponseWriter, req *http.Request) {
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
+			"service": "flipverse-api",
+			"status":  "ok",
+			"health":  "/healthz",
+			"ready":   "/readyz",
+		})
+	}
+	r.Get("/", rootHandler)
+	r.Head("/", rootHandler)
+
 	return r
 }
