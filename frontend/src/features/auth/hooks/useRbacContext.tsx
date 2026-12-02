@@ -119,7 +119,11 @@ export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role: userRole || 'viewer',
         planTier: plan,
         isSuspended,
-        ebooksGeneratedCount: accessSnapshot?.user.ebooksGeneratedCount ?? profile.ebooksGeneratedCount
+        ebooksGeneratedCount: accessSnapshot?.user.ebooksGeneratedCount ?? profile.ebooksGeneratedCount,
+        storageUsedBytes:
+          accessSnapshot?.user.storageUsedBytes ??
+          accessSnapshot?.quotas?.storageUsedBytes ??
+          profile.storageUsedBytes
       }
     : null;
 

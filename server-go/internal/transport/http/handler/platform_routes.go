@@ -802,9 +802,38 @@ func (h *PlatformHandler) GetBillingPlans(w http.ResponseWriter, _ *http.Request
 	return nil
 }
 
-func (h *PlatformHandler) GetBillingOverview(w http.ResponseWriter, _ *http.Request) error {
+func (h *PlatformHandler) GetBillingOverview(w http.ResponseWriter, r *http.Request) error {
+	id, _ := clerk.IdentityFromContext(r.Context())
+	plan := "free"
+	billingStatus := "free"
+	ebooksCount := 0
+	var storageBytes int64
+	if conn := h.txm.Conn(r.Context()); conn != nil && id.ClerkUserID != "" {
+		_ = conn.QueryRow(r.Context(), `SELECT COALESCE(plan, 'free'), COALESCE(billing_status, 'free') FROM public.profiles WHERE id = $1`, id.ClerkUserID).Scan(&plan, &billingStatus)
+		_ = conn.QueryRow(r.Context(), `SELECT COUNT(*)::int, COALESCE(SUM(size_bytes), 0)::bigint FROM public.flipbooks WHERE user_id = $1 AND deleted_at IS NULL`, id.ClerkUserID).Scan(&ebooksCount, &storageBytes)
+	}
+	var maxLifetime any = 3
+	var dailyLimit any = 0
+	var storageLimitBytes int64 = 1 << 30
+	if plan == "standard" {
+		maxLifetime = nil
+		dailyLimit = 20
+		storageLimitBytes = 25 << 30
+	} else if plan == "enterprise" {
+		maxLifetime = nil
+		dailyLimit = nil
+		storageLimitBytes = 250 << 30
+	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"plan": "free", "billingStatus": "free", "subscription": nil, "payments": []any{}, "razorpayKeyId": h.cfg.RazorpayKeyID,
+		"plan": plan, "billingStatus": billingStatus, "billingCycle": "annual", "subscription": nil, "payments": []any{}, "razorpayKeyId": h.cfg.RazorpayKeyID,
+		"quotas": map[string]any{
+			"ebooksGeneratedCount": ebooksCount,
+			"maxLifetimeEbooks":    maxLifetime,
+			"dailySharesUsed":      0,
+			"dailyShareLimit":      dailyLimit,
+			"storageUsedBytes":     storageBytes,
+			"storageLimitBytes":    storageLimitBytes,
+		},
 	})
 	return nil
 }

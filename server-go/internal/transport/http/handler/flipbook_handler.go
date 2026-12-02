@@ -179,6 +179,15 @@ func (h *FlipbookHandler) Create(w http.ResponseWriter, r *http.Request) error {
 	if wsID != "" && !h.isWorkspaceMember(r.Context(), wsID, id.ClerkUserID) {
 		return apperr.Forbidden(apperr.CodeForbidden, "You are not a member of the target workspace.")
 	}
+	if conn := h.txm.Conn(r.Context()); conn != nil {
+		plan := "free"
+		var activeCount int
+		_ = conn.QueryRow(r.Context(), `SELECT COALESCE(plan, 'free') FROM public.profiles WHERE id = $1`, id.ClerkUserID).Scan(&plan)
+		_ = conn.QueryRow(r.Context(), `SELECT COUNT(*)::int FROM public.flipbooks WHERE user_id = $1 AND deleted_at IS NULL`, id.ClerkUserID).Scan(&activeCount)
+		if plan == "free" && activeCount >= 3 {
+			return apperr.Forbidden("PLAN_QUOTA_EXCEEDED", "Free plan limit of 3 books reached. Please upgrade to Standard or Enterprise.")
+		}
+	}
 	fb := domain.Flipbook{
 		ID:                  util.NewUUIDv4(),
 		UserID:              id.ClerkUserID,

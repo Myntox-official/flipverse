@@ -59,6 +59,7 @@ type AccessSnapshot struct {
 	Organizations   []any          `json:"organizations"`
 	SharesUsedToday int            `json:"sharesUsedToday"`
 	Permissions     []string       `json:"permissions"`
+	Quotas          map[string]any `json:"quotas"`
 }
 
 // GetAccessSnapshot hydrates the authenticated user's profile, workspaces, and effective permissions,
@@ -125,10 +126,22 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 	}
 
 	var dailyLimit any = 0
+	var maxLifetimeEbooks any = 3
+	var storageLimitBytes int64 = 1 << 30 // 1 GB
 	if plan == domain.PlanStandard {
 		dailyLimit = 20
+		maxLifetimeEbooks = nil
+		storageLimitBytes = 25 << 30
 	} else if plan == domain.PlanEnterprise {
 		dailyLimit = nil
+		maxLifetimeEbooks = nil
+		storageLimitBytes = 250 << 30
+	}
+
+	ebooksUsed, storageUsedBytes, _ := s.users.GetUsageStats(ctx, u.ID)
+	var ebooksRemaining any
+	if maxLifetimeEbooks != nil {
+		ebooksRemaining = max(0, 3-ebooksUsed)
 	}
 
 	return AccessSnapshot{
@@ -139,7 +152,8 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 			"plan":                 plan,
 			"role":                 u.Role,
 			"isSuspended":          u.IsSuspended,
-			"ebooksGeneratedCount": u.EbooksGeneratedCount,
+			"ebooksGeneratedCount": ebooksUsed,
+			"storageUsedBytes":     storageUsedBytes,
 			"billingStatus":        u.BillingStatus,
 		},
 		PlanConfig: map[string]any{
@@ -151,6 +165,17 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 		Organizations:   orgs,
 		SharesUsedToday: 0,
 		Permissions:     perms,
+		Quotas: map[string]any{
+			"maxLifetimeEbooks":    maxLifetimeEbooks,
+			"ebooksUsed":           ebooksUsed,
+			"ebooksRemaining":      ebooksRemaining,
+			"dailyShareLimit":      dailyLimit,
+			"sharesUsedToday":      0,
+			"sharesRemainingToday": dailyLimit,
+			"allowOrgs":            plan == domain.PlanEnterprise,
+			"storageUsedBytes":     storageUsedBytes,
+			"storageLimitBytes":    storageLimitBytes,
+		},
 	}, nil
 }
 

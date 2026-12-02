@@ -79,7 +79,8 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
         : null;
   const ebooksUsed = quotas?.ebooksUsed ?? user.ebooksGeneratedCount;
   const storageLimitMB = currentPlan?.storageLimitMB ?? null;
-  const storageUsedMB = (user.storageUsedBytes / (1024 * 1024)).toFixed(1);
+  const storageUsedBytes = quotas?.storageUsedBytes ?? user.storageUsedBytes;
+  const storageUsedMB = (storageUsedBytes / (1024 * 1024)).toFixed(1);
   const usagePct =
     maxLifetime !== null && maxLifetime > 0
       ? Math.min(100, Math.round((ebooksUsed / maxLifetime) * 100))

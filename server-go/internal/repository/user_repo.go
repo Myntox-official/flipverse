@@ -109,6 +109,29 @@ func (r *UserRepo) SuspendUser(ctx context.Context, userID string) error {
 	return postgres.MapError(err, "")
 }
 
+// GetUsageStats returns live active flipbook count and total storage bytes for a user from Neon Postgres.
+func (r *UserRepo) GetUsageStats(ctx context.Context, userID string) (int, int64, error) {
+	conn := r.txm.Conn(ctx)
+	if conn == nil {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+		if u, ok := r.users[userID]; ok {
+			return u.EbooksGeneratedCount, 0, nil
+		}
+		return 0, 0, nil
+	}
+	var count int
+	var totalBytes int64
+	err := conn.QueryRow(ctx, `
+		SELECT COUNT(*)::int, COALESCE(SUM(size_bytes), 0)::bigint
+		FROM public.flipbooks
+		WHERE user_id = $1 AND deleted_at IS NULL`, userID).Scan(&count, &totalBytes)
+	if err != nil {
+		return 0, 0, postgres.MapError(err, "")
+	}
+	return count, totalBytes, nil
+}
+
 // CollectOwnedR2Keys returns R2 object keys referenced by a user's flipbooks and media objects before erasure.
 func (r *UserRepo) CollectOwnedR2Keys(ctx context.Context, userID string) ([]string, error) {
 	conn := r.txm.Conn(ctx)

@@ -35,6 +35,8 @@ export interface AccessQuotaSummary {
   sharesUsedToday: number;
   sharesRemainingToday: number | null;
   allowOrgs: boolean;
+  storageUsedBytes?: number;
+  storageLimitBytes?: number;
 }
 
 export interface ActiveOrgContext {
@@ -56,6 +58,7 @@ export interface AccessSnapshot {
     role: AppRole;
     isSuspended: boolean;
     ebooksGeneratedCount: number;
+    storageUsedBytes?: number;
     billingStatus?: BillingStatus;
   };
   organization: ActiveOrgContext | null;
