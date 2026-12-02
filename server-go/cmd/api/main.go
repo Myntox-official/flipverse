@@ -54,7 +54,7 @@ func main() {
 	webhookRepo := repository.NewWebhookEventRepo(txm)
 	auditRepo := repository.NewAuditRepo(txm)
 	mediaRepo := repository.NewMediaRepo(txm)
-	flipbookRepo := repository.NewFlipbookRepo(txm, cfg.DataDir)
+	flipbookRepo := repository.NewFlipbookRepo(txm)
 	exportRepo := repository.NewPrivacyExportRepo(txm)
 
 	// Services

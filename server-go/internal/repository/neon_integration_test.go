@@ -52,7 +52,7 @@ func TestNeonEndToEnd(t *testing.T) {
 	txm := postgres.NewTxManager(pool)
 	users := repository.NewUserRepo(txm)
 	wsRepo := repository.NewWorkspaceRepo(txm)
-	fbRepo := repository.NewFlipbookRepo(txm, t.TempDir())
+	fbRepo := repository.NewFlipbookRepo(txm)
 	exports := repository.NewPrivacyExportRepo(txm)
 
 	userID := "usr_test_" + util.RandomHex(6)

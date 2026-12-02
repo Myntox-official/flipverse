@@ -109,7 +109,7 @@ func (h *HealthHandler) GetStorageStatus(w http.ResponseWriter, _ *http.Request)
 
 func (h *HealthHandler) dbStatus(ctx context.Context) string {
 	if h.pool == nil {
-		return "local-fallback"
+		return "not-configured"
 	}
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

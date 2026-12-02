@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -27,64 +25,18 @@ type FlipbookListOptions struct {
 	Limit  int
 }
 
-type jsonFlipbookStore struct {
-	User         map[string]any    `json:"user"`
-	Flipbooks    []domain.Flipbook `json:"flipbooks"`
-	Analytics    []any             `json:"analytics"`
-	Leads        []any             `json:"leads"`
-	Interactions []any             `json:"interactions"`
-	ReaderInputs []any             `json:"readerInputs"`
-}
-
-// FlipbookRepo provides flipbook persistence backed by Neon Postgres (TxManager) or store.json fallback.
+// FlipbookRepo provides flipbook persistence backed by Neon Postgres (TxManager) or an in-memory map for unit tests.
 type FlipbookRepo struct {
-	txm       *postgres.TxManager
-	storePath string
-	mu        sync.RWMutex
+	txm      *postgres.TxManager
+	memBooks []domain.Flipbook
+	mu       sync.RWMutex
 }
 
 // NewFlipbookRepo constructs a FlipbookRepo.
-func NewFlipbookRepo(txm *postgres.TxManager, dataDir string) *FlipbookRepo {
+func NewFlipbookRepo(txm *postgres.TxManager) *FlipbookRepo {
 	return &FlipbookRepo{
-		txm:       txm,
-		storePath: filepath.Join(dataDir, "store.json"),
+		txm: txm,
 	}
-}
-
-func (r *FlipbookRepo) loadStore() (jsonFlipbookStore, error) {
-	raw, err := os.ReadFile(r.storePath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return jsonFlipbookStore{
-				User:         map[string]any{},
-				Flipbooks:    []domain.Flipbook{},
-				Analytics:    []any{},
-				Leads:        []any{},
-				Interactions: []any{},
-				ReaderInputs: []any{},
-			}, nil
-		}
-		return jsonFlipbookStore{}, err
-	}
-	var st jsonFlipbookStore
-	if err := json.Unmarshal(raw, &st); err != nil {
-		return jsonFlipbookStore{}, err
-	}
-	if st.Flipbooks == nil {
-		st.Flipbooks = []domain.Flipbook{}
-	}
-	return st, nil
-}
-
-func (r *FlipbookRepo) saveStore(st jsonFlipbookStore) error {
-	if err := os.MkdirAll(filepath.Dir(r.storePath), 0o755); err != nil {
-		return err
-	}
-	raw, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(r.storePath, raw, 0o644)
 }
 
 func normalizeFlipbook(fb *domain.Flipbook) {
@@ -156,16 +108,11 @@ func (r *FlipbookRepo) List(ctx context.Context, opts FlipbookListOptions) ([]do
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	st, err := r.loadStore()
-	if err != nil {
-		return nil, 0, apperr.Internal("Failed to read flipbook store.", err)
-	}
-
 	search := strings.ToLower(strings.TrimSpace(opts.Search))
 	status := strings.ToLower(strings.TrimSpace(opts.Status))
 
-	filtered := make([]domain.Flipbook, 0, len(st.Flipbooks))
-	for _, fb := range st.Flipbooks {
+	filtered := make([]domain.Flipbook, 0, len(r.memBooks))
+	for _, fb := range r.memBooks {
 		if fb.DeletedAt != nil {
 			continue
 		}
@@ -209,11 +156,7 @@ func (r *FlipbookRepo) GetByIDOrSlug(ctx context.Context, idOrSlug string) (doma
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	st, err := r.loadStore()
-	if err != nil {
-		return domain.Flipbook{}, apperr.Internal("Failed to read flipbook store.", err)
-	}
-	for _, fb := range st.Flipbooks {
+	for _, fb := range r.memBooks {
 		if fb.DeletedAt == nil && (fb.ID == idOrSlug || fb.Slug == idOrSlug) {
 			if fb.Version < 1 {
 				fb.Version = 1
@@ -233,14 +176,7 @@ func (r *FlipbookRepo) Create(ctx context.Context, fb domain.Flipbook) (domain.F
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	st, err := r.loadStore()
-	if err != nil {
-		return domain.Flipbook{}, apperr.Internal("Failed to read flipbook store.", err)
-	}
-	st.Flipbooks = append([]domain.Flipbook{fb}, st.Flipbooks...)
-	if err := r.saveStore(st); err != nil {
-		return domain.Flipbook{}, apperr.Internal("Failed to persist flipbook.", err)
-	}
+	r.memBooks = append([]domain.Flipbook{fb}, r.memBooks...)
 	return fb, nil
 }
 
@@ -271,28 +207,21 @@ func (r *FlipbookRepo) UpdateVersioned(ctx context.Context, id, userID string, e
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	st, err := r.loadStore()
-	if err != nil {
-		return domain.Flipbook{}, apperr.Internal("Failed to read flipbook store.", err)
-	}
-	for i := range st.Flipbooks {
-		if st.Flipbooks[i].ID == id && st.Flipbooks[i].DeletedAt == nil {
-			if st.Flipbooks[i].UserID != userID {
+	for i := range r.memBooks {
+		if r.memBooks[i].ID == id && r.memBooks[i].DeletedAt == nil {
+			if r.memBooks[i].UserID != userID {
 				return domain.Flipbook{}, apperr.NotFound("Flipbook not found.")
 			}
-			if st.Flipbooks[i].Version < 1 {
-				st.Flipbooks[i].Version = 1
+			if r.memBooks[i].Version < 1 {
+				r.memBooks[i].Version = 1
 			}
-			if expectedVersion > 0 && st.Flipbooks[i].Version != expectedVersion {
-				return domain.Flipbook{}, apperr.StaleVersion("This flipbook was modified elsewhere. Review latest changes before saving.", st.Flipbooks[i].Version)
+			if expectedVersion > 0 && r.memBooks[i].Version != expectedVersion {
+				return domain.Flipbook{}, apperr.StaleVersion("This flipbook was modified elsewhere. Review latest changes before saving.", r.memBooks[i].Version)
 			}
-			mutate(&st.Flipbooks[i])
-			st.Flipbooks[i].Version++
-			normalizeFlipbook(&st.Flipbooks[i])
-			if err := r.saveStore(st); err != nil {
-				return domain.Flipbook{}, apperr.Internal("Failed to persist flipbook.", err)
-			}
-			return st.Flipbooks[i], nil
+			mutate(&r.memBooks[i])
+			r.memBooks[i].Version++
+			normalizeFlipbook(&r.memBooks[i])
+			return r.memBooks[i], nil
 		}
 	}
 	return domain.Flipbook{}, apperr.NotFound("Flipbook not found.")
@@ -314,19 +243,15 @@ func (r *FlipbookRepo) Delete(ctx context.Context, id, userID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	st, err := r.loadStore()
-	if err != nil {
-		return apperr.Internal("Failed to read flipbook store.", err)
-	}
 	found := false
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	for i := range st.Flipbooks {
-		if st.Flipbooks[i].ID == id && st.Flipbooks[i].DeletedAt == nil {
-			if st.Flipbooks[i].UserID != userID {
+	for i := range r.memBooks {
+		if r.memBooks[i].ID == id && r.memBooks[i].DeletedAt == nil {
+			if r.memBooks[i].UserID != userID {
 				return apperr.NotFound("Flipbook not found.")
 			}
-			st.Flipbooks[i].DeletedAt = &now
-			st.Flipbooks[i].UpdatedAt = now
+			r.memBooks[i].DeletedAt = &now
+			r.memBooks[i].UpdatedAt = now
 			found = true
 			break
 		}
@@ -334,7 +259,7 @@ func (r *FlipbookRepo) Delete(ctx context.Context, id, userID string) error {
 	if !found {
 		return apperr.NotFound("Flipbook not found.")
 	}
-	return r.saveStore(st)
+	return nil
 }
 
 // BulkDelete soft-deletes multiple flipbooks owned by userID in a single statement/lock instead of looping N+1 queries.
@@ -375,27 +300,18 @@ func (r *FlipbookRepo) BulkDelete(ctx context.Context, ids []string, userID stri
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	st, err := r.loadStore()
-	if err != nil {
-		return nil, apperr.Internal("Failed to read flipbook store.", err)
-	}
 	want := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
 		want[id] = struct{}{}
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	var deleted []string
-	for i := range st.Flipbooks {
-		fb := &st.Flipbooks[i]
+	for i := range r.memBooks {
+		fb := &r.memBooks[i]
 		if _, match := want[fb.ID]; match && fb.DeletedAt == nil && fb.UserID == userID {
 			fb.DeletedAt = &now
 			fb.UpdatedAt = now
 			deleted = append(deleted, fb.ID)
-		}
-	}
-	if len(deleted) > 0 {
-		if err := r.saveStore(st); err != nil {
-			return nil, apperr.Internal("Failed to persist flipbook store.", err)
 		}
 	}
 	return deleted, nil
@@ -435,14 +351,10 @@ func (r *FlipbookRepo) PurgeSoftDeletedBefore(ctx context.Context, cutoff time.T
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	st, err := r.loadStore()
-	if err != nil {
-		return nil, apperr.Internal("Failed to read flipbook store.", err)
-	}
 	var kept []domain.Flipbook
 	var keys []string
 	purged := 0
-	for _, fb := range st.Flipbooks {
+	for _, fb := range r.memBooks {
 		if purged < limit && fb.DeletedAt != nil {
 			if ts, err := time.Parse(time.RFC3339Nano, *fb.DeletedAt); err == nil && ts.Before(cutoff) {
 				if fb.StoragePath != nil && *fb.StoragePath != "" {
@@ -455,10 +367,7 @@ func (r *FlipbookRepo) PurgeSoftDeletedBefore(ctx context.Context, cutoff time.T
 		kept = append(kept, fb)
 	}
 	if purged > 0 {
-		st.Flipbooks = kept
-		if err := r.saveStore(st); err != nil {
-			return nil, apperr.Internal("Failed to persist purged store.", err)
-		}
+		r.memBooks = kept
 	}
 	return keys, nil
 }

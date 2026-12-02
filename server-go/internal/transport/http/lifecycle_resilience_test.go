@@ -66,14 +66,12 @@ func TestPhase6ErrorContractsOptimisticLockingPrivacyAndPurge(t *testing.T) {
 	}))
 	defer jwks.Close()
 
-	tmpDir := t.TempDir()
 	cfg := config.Config{
 		Env:            "production",
 		Port:           "3001",
 		ClerkIssuerURL: "https://example.clerk.accounts.dev",
 		ClerkJWKSURL:   jwks.URL,
 		AdminUserIDs:   []string{"user_alpha"},
-		DataDir:        tmpDir,
 		MaxBodyBytes:   2 << 20,
 	}
 	log := logger.New("test", &bytes.Buffer{})
@@ -86,7 +84,7 @@ func TestPhase6ErrorContractsOptimisticLockingPrivacyAndPurge(t *testing.T) {
 	webhookRepo := repository.NewWebhookEventRepo(txm)
 	auditRepo := repository.NewAuditRepo(txm)
 	mediaRepo := repository.NewMediaRepo(txm)
-	fbRepo := repository.NewFlipbookRepo(txm, tmpDir)
+	fbRepo := repository.NewFlipbookRepo(txm)
 	exportRepo := repository.NewPrivacyExportRepo(txm)
 
 	authSvc := service.NewAuthService(cfg, txm, userRepo, wsRepo, clerkClient)

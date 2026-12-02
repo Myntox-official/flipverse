@@ -44,7 +44,6 @@ type Config struct {
 
 	AssetSigningSecret string
 	ShareCookieSecret  string
-	DataDir            string
 	WorkerEnqueueURL   string
 	WorkerSharedSecret string
 
@@ -119,10 +118,6 @@ func Load() (Config, error) {
 	if r2Region == "" {
 		r2Region = "auto"
 	}
-	dataDir := readEnv("DATA_DIR")
-	if dataDir == "" {
-		dataDir = "./data"
-	}
 
 	appOrigin := strings.TrimRight(readEnv("VITE_APP_ORIGIN", "APP_ORIGIN"), "/")
 	azp := splitCSV(readEnv("CLERK_AUTHORIZED_PARTIES"))
@@ -158,7 +153,6 @@ func Load() (Config, error) {
 		RazorpayWebhookSecret:     readEnv("RAZORPAY_WEBHOOK_SECRET"),
 		AssetSigningSecret:        readEnv("ASSET_SIGNING_SECRET"),
 		ShareCookieSecret:         readEnv("SHARE_COOKIE_SECRET"),
-		DataDir:                   dataDir,
 		WorkerEnqueueURL:          readEnv("WORKER_ENQUEUE_URL"),
 		WorkerSharedSecret:        readEnv("WORKER_SHARED_SECRET"),
 		HTTPReadHeaderTimeout:     10 * time.Second,
