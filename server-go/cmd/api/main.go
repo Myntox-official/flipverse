@@ -61,7 +61,7 @@ func main() {
 	authSvc := service.NewAuthService(cfg, txm, userRepo, wsRepo, clerkClient)
 	wsSvc := service.NewWorkspaceService(txm, wsRepo, auditRepo)
 	storageSvc := service.NewStorageService(r2Client, mediaRepo)
-	webhookSvc := service.NewWebhookService(txm, webhookRepo, userRepo)
+	webhookSvc := service.NewWebhookService(txm, webhookRepo, userRepo).WithWorkspaces(wsRepo)
 	privacySvc := service.NewPrivacyService(exportRepo, userRepo, wsRepo, flipbookRepo, r2Client, log)
 
 	// Background workers (bounded via rootCtx)

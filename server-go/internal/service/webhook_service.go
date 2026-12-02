@@ -11,9 +11,10 @@ import (
 // WebhookService processes verified Clerk Svix events idempotently inside a transaction,
 // recording failures into webhook_dead_letters for inspection and replay.
 type WebhookService struct {
-	txm    TxRunner
-	ledger *repository.WebhookEventRepo
-	users  *repository.UserRepo
+	txm        TxRunner
+	ledger     *repository.WebhookEventRepo
+	users      *repository.UserRepo
+	workspaces *repository.WorkspaceRepo
 }
 
 // NewWebhookService constructs a WebhookService.
@@ -23,6 +24,12 @@ func NewWebhookService(txm TxRunner, ledger *repository.WebhookEventRepo, users 
 		ledger: ledger,
 		users:  users,
 	}
+}
+
+// WithWorkspaces enables automatic personal workspace provisioning on Clerk user.created webhooks.
+func (s *WebhookService) WithWorkspaces(ws *repository.WorkspaceRepo) *WebhookService {
+	s.workspaces = ws
+	return s
 }
 
 func extractPrimaryEmail(data map[string]any) string {
@@ -72,8 +79,15 @@ func (s *WebhookService) ProcessClerkEvent(ctx context.Context, evt clerk.Webhoo
 		switch evt.Type {
 		case "user.created", "user.updated":
 			if userID != "" {
-				if err := s.users.UpsertFromWebhook(txCtx, userID, extractPrimaryEmail(evt.Data), extractFullName(evt.Data), eventTime); err != nil {
+				email := extractPrimaryEmail(evt.Data)
+				name := extractFullName(evt.Data)
+				if err := s.users.UpsertFromWebhook(txCtx, userID, email, name, eventTime); err != nil {
 					return err
+				}
+				if s.workspaces != nil {
+					if _, _, err := s.workspaces.EnsurePersonal(txCtx, userID, email, name); err != nil {
+						return err
+					}
 				}
 			}
 		case "user.deleted":

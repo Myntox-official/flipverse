@@ -82,7 +82,7 @@ func (r *UserRepo) UpsertFromWebhook(ctx context.Context, userID, email, name st
 
 	_, err := conn.Exec(ctx, `
 		INSERT INTO public.profiles (id, email, full_name, updated_at)
-		VALUES ($1, $2, $3, $4)
+		VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4)
 		ON CONFLICT (id) DO UPDATE SET
 		  email = COALESCE(NULLIF(EXCLUDED.email, ''), public.profiles.email),
 		  full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), public.profiles.full_name),

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/config"
@@ -52,25 +53,37 @@ type AccessSnapshot struct {
 	Permissions     []string       `json:"permissions"`
 }
 
-// GetAccessSnapshot hydrates the authenticated user's profile, workspaces, and effective permissions.
+// GetAccessSnapshot hydrates the authenticated user's profile, workspaces, and effective permissions,
+// auto-provisioning and syncing public.profiles + personal workspace into Neon PostgreSQL on first sign-in.
 func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdentity) (AccessSnapshot, error) {
 	u, err := s.users.GetByID(ctx, id.ClerkUserID)
-	if err != nil {
-		// Auto-provision local representation on first request.
-		u = domain.User{
-			ID:            id.ClerkUserID,
-			Email:         id.Email,
-			Name:          id.Name,
-			Role:          domain.RoleViewer,
-			Plan:          domain.PlanFree,
-			BillingStatus: "free",
+	if err != nil || u.Email == "" || u.Name == "" {
+		email, name := id.Email, id.Name
+		if (email == "" || name == "") && s.clerk != nil && s.cfg.ClerkSecretKey != "" {
+			if cEmail, cName, fetchErr := s.clerk.FetchUserProfile(ctx, id.ClerkUserID); fetchErr == nil {
+				if email == "" {
+					email = cEmail
+				}
+				if name == "" {
+					name = cName
+				}
+			}
+		}
+		if err != nil || (email != "" && u.Email == "") || (name != "" && u.Name == "") {
+			if upsertErr := s.users.UpsertFromWebhook(ctx, id.ClerkUserID, email, name, time.Now().UTC()); upsertErr != nil {
+				return AccessSnapshot{}, upsertErr
+			}
+			u, err = s.users.GetByID(ctx, id.ClerkUserID)
+			if err != nil {
+				return AccessSnapshot{}, err
+			}
 		}
 	}
 	if u.IsSuspended {
 		return AccessSnapshot{}, apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
 	}
 
-	ws, _, err := s.workspaces.EnsurePersonal(ctx, id.ClerkUserID, id.Email, id.Name)
+	ws, _, err := s.workspaces.EnsurePersonal(ctx, id.ClerkUserID, u.Email, u.Name)
 	if err != nil {
 		return AccessSnapshot{}, err
 	}

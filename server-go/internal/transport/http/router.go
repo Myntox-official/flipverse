@@ -64,6 +64,7 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 	r.Post("/api/webhooks/razorpay", handle(h.Platform.PostRazorpayWebhook))
 
 	// Auth & Clerk OAuth
+	r.With(requireAuth).Get("/api/auth/me", handle(h.Auth.GetMeAccess))
 	r.With(requireAuth).Get("/api/auth/me/access", handle(h.Auth.GetMeAccess))
 	r.With(requireAuth).Delete("/api/auth/account", handle(h.Auth.DeleteAccount))
 	r.With(requireAuth).Get("/api/v1/auth/me", handle(h.Auth.GetMeAccess))

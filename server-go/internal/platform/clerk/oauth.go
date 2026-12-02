@@ -52,3 +52,40 @@ func (c *Client) FetchOAuthAccessToken(ctx context.Context, clerkUserID, provide
 		Scopes:   tok.Scopes,
 	}, nil
 }
+
+// FetchUserProfile retrieves a user's primary email and display name from Clerk Backend API.
+func (c *Client) FetchUserProfile(ctx context.Context, clerkUserID string) (email string, name string, err error) {
+	if clerkUserID == "" {
+		return "", "", apperr.BadRequest("clerkUserID is required")
+	}
+	u, err := user.Get(ctx, clerkUserID)
+	if err != nil {
+		return "", "", fmt.Errorf("fetch clerk user: %w", err)
+	}
+	if u == nil {
+		return "", "", nil
+	}
+	if u.PrimaryEmailAddressID != nil {
+		for _, ea := range u.EmailAddresses {
+			if ea.ID == *u.PrimaryEmailAddressID && ea.EmailAddress != "" {
+				email = ea.EmailAddress
+				break
+			}
+		}
+	}
+	if email == "" && len(u.EmailAddresses) > 0 {
+		email = u.EmailAddresses[0].EmailAddress
+	}
+	var first, last string
+	if u.FirstName != nil {
+		first = strings.TrimSpace(*u.FirstName)
+	}
+	if u.LastName != nil {
+		last = strings.TrimSpace(*u.LastName)
+	}
+	name = strings.TrimSpace(first + " " + last)
+	if name == "" && u.Username != nil {
+		name = strings.TrimSpace(*u.Username)
+	}
+	return email, name, nil
+}

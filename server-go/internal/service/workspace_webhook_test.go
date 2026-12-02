@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"flipbook/server-go/internal/apperr"
+	"flipbook/server-go/internal/config"
 	"flipbook/server-go/internal/domain"
 	"flipbook/server-go/internal/platform/clerk"
 	"flipbook/server-go/internal/platform/postgres"
@@ -139,5 +140,34 @@ func TestWorkspaceService_MultiTenantIsolationConcurrencyAndTransfer(t *testing.
 	logs, err := svc.ListAuditLogs(context.Background(), wsA.ID, ed.ClerkUserID, 10, 0)
 	if err != nil || len(logs) == 0 || logs[0].Action != "admin.transferred" {
 		t.Fatalf("expected admin.transferred in audit log, got %+v err=%v", logs, err)
+	}
+}
+
+func TestAuthService_GetAccessSnapshotAutoProvisionsProfileAndWorkspace(t *testing.T) {
+	txm := postgres.NewTxManager(nil)
+	users := repository.NewUserRepo(txm)
+	wsRepo := repository.NewWorkspaceRepo(txm)
+	authSvc := NewAuthService(config.Config{}, txm, users, wsRepo, nil)
+
+	id := domain.AuthIdentity{
+		ClerkUserID: "user_new_sync_1",
+		Email:       "sync@example.com",
+		Name:        "Sync Tester",
+	}
+	snap, err := authSvc.GetAccessSnapshot(context.Background(), id)
+	if err != nil {
+		t.Fatalf("GetAccessSnapshot: %v", err)
+	}
+	if snap.User["id"] != id.ClerkUserID || snap.User["email"] != id.Email {
+		t.Fatalf("unexpected snapshot user: %+v", snap.User)
+	}
+
+	persisted, err := users.GetByID(context.Background(), id.ClerkUserID)
+	if err != nil || persisted.Email != id.Email || persisted.Name != id.Name {
+		t.Fatalf("expected user profile persisted on first auth call, got %+v err=%v", persisted, err)
+	}
+	list, err := wsRepo.ListForUser(context.Background(), id.ClerkUserID)
+	if err != nil || len(list) != 1 || list[0].Workspace.Type != domain.WorkspacePersonal {
+		t.Fatalf("expected personal workspace persisted, got %+v err=%v", list, err)
 	}
 }
