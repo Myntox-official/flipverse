@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "ffc5a698-393f-46ab-bf7f-654c3f4bb67a",
+  "receiptId": "f9595497-d66a-4ff3-bc55-168a47384e83",
   "status": "current",
   "command": "deliver",
   "type": "erd",
-  "input": "/Users/abby/Flipbook/.archify/erd-flipverse-schema-20261127-000500/candidate.json",
+  "input": "/Users/abby/Flipbook/.archify/erd-flipverse-schema-20261202-104000/candidate.json",
   "output": "/Users/abby/Flipbook/docs/diagrams/flipverse-database-erd.html",
   "specification": {
-    "sha256": "208bb2e9bcd18dfb2b55647ad196b7ba70b9562451eabfb36156760d7fb09e99",
-    "bytes": 10835
+    "sha256": "085db2d775c154e754448f91e4accb01567de1432a71cc50c45a7a68bb1e0bb3",
+    "bytes": 10024
   },
   "artifact": {
-    "sha256": "ec384e09018db9f8a7035e5a6909e2fa3994dd3f799e74294c1dec5a4b838614",
-    "bytes": 999031
+    "sha256": "4a73d59d8a16559803604f4ed2861e1f1edcb5d339722831270e1e3da41869bd",
+    "bytes": 1001305
   }
 }

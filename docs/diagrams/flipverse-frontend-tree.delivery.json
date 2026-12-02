@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "3207f70a-307a-405c-aa4c-e6989ed1582c",
+  "receiptId": "ccda901b-2655-4f27-9673-4286bd0a728d",
   "status": "current",
   "command": "deliver",
   "type": "tree",
-  "input": "/Users/abby/Flipbook/.archify/tree-flipverse-frontend-20261127-000500/candidate.json",
+  "input": "/Users/abby/Flipbook/.archify/tree-flipverse-frontend-20261202-104000/candidate.json",
   "output": "/Users/abby/Flipbook/docs/diagrams/flipverse-frontend-tree.html",
   "specification": {
-    "sha256": "427bf0cb73d39a106171087e30e2ecfd9f04132696121c2dd830a084faf3d187",
-    "bytes": 3237
+    "sha256": "a99d79330bbf035ac8122ac19305153986c62657886082dcdc30038c8f892249",
+    "bytes": 3308
   },
   "artifact": {
-    "sha256": "027ba6ea6daed8da181c61b99e2be616686381897ad0f0609d0f5a78c9cfdcce",
-    "bytes": 944830
+    "sha256": "bea801fa5af820018c2a8de286abba9b71eb0384a410b042f894a62cd5462e92",
+    "bytes": 951483
   }
 }

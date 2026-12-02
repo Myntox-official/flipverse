@@ -12,7 +12,9 @@ import type {
 } from '../types';
 import { api } from '../services/api';
 import {
+  DEFAULT_EDITOR_ZOOM,
   buildDefaultPageManifest,
+  clampEditorZoom,
   createDefaultLeadFormConfig,
   createDefaultReaderInputConfig,
   createDefaultStyleConfig,
@@ -105,6 +107,41 @@ function clearTimers(): void {
   pendingInteractionTimers.clear();
 }
 
+function isSafePersistableUrl(value?: string): boolean {
+  if (!value || !value.trim()) return true;
+  const trimmed = value.trim();
+  if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/api/assets/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:' || parsed.protocol === 'tel:';
+  } catch {
+    return false;
+  }
+}
+
+function buildPersistableStyleConfig(styleConfig: StyleConfig): StyleConfig {
+  return {
+    ...styleConfig,
+    background: {
+      ...styleConfig.background,
+      imageUrl: isSafePersistableUrl(styleConfig.background.imageUrl)
+        ? styleConfig.background.imageUrl
+        : undefined
+    },
+    logo: {
+      ...styleConfig.logo,
+      imageUrl: isSafePersistableUrl(styleConfig.logo.imageUrl) ? styleConfig.logo.imageUrl : undefined,
+      linkUrl: isSafePersistableUrl(styleConfig.logo.linkUrl) ? styleConfig.logo.linkUrl : undefined
+    },
+    backgroundAudio: {
+      ...styleConfig.backgroundAudio,
+      audioUrl: isSafePersistableUrl(styleConfig.backgroundAudio.audioUrl)
+        ? styleConfig.backgroundAudio.audioUrl
+        : undefined
+    }
+  };
+}
+
 export const useEditorStore = create<EditorStoreState>((set, get) => ({
   ebookId: null,
   flipbook: null,
@@ -120,7 +157,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   activeTool: null,
   selectedInteractionId: null,
   currentPageIndex: 0,
-  zoomLevel: 1,
+  zoomLevel: DEFAULT_EDITOR_ZOOM,
   isDirty: false,
   isSaving: false,
   saveError: null,
@@ -142,6 +179,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       selectedInteractionId: null,
       activeTool: null,
       currentPageIndex: 0,
+      zoomLevel: DEFAULT_EDITOR_ZOOM,
       isDirty: false,
       isSaving: false,
       saveError: null,
@@ -168,6 +206,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       selectedInteractionId: null,
       activeTool: null,
       currentPageIndex: 0,
+      zoomLevel: DEFAULT_EDITOR_ZOOM,
       isDirty: false,
       isSaving: false,
       saveError: null,
@@ -179,7 +218,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   setActiveTool: (tool) => set({ activeTool: tool, activeSection: tool ? 'interactions' : get().activeSection }),
   setSelectedInteractionId: (id) => set({ selectedInteractionId: id }),
   setCurrentPageIndex: (index) => set({ currentPageIndex: Math.max(0, index) }),
-  setZoomLevel: (zoom) => set({ zoomLevel: Math.max(0.5, Math.min(2.5, zoom)) }),
+  setZoomLevel: (zoom) => set({ zoomLevel: clampEditorZoom(zoom) }),
 
   updateStyleConfig: (updater) => {
     const state = get();
@@ -239,8 +278,10 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   setPageManifest: (pages, updatedBook) => {
     const state = get();
     const prevSnapshot = cloneSnapshot(state);
+    const nextIdx = Math.max(0, Math.min(state.currentPageIndex, Math.max(0, pages.length - 1)));
     set({
       pageManifest: pages,
+      currentPageIndex: nextIdx,
       flipbook: updatedBook || (state.flipbook ? { ...state.flipbook, pageManifest: pages } : null),
       undoStack: [...state.undoStack.slice(-(MAX_HISTORY - 1)), prevSnapshot],
       redoStack: [],
@@ -285,10 +326,12 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     const styleConfig = fb.styleConfig || mergeStyleConfig(fb);
     const pageManifest =
       fb.pageManifest && fb.pageManifest.length > 0 ? fb.pageManifest : buildDefaultPageManifest(fb.pages);
+    const nextIdx = Math.max(0, Math.min(get().currentPageIndex, Math.max(0, pageManifest.length - 1)));
     set({
       flipbook: fb,
       styleConfig,
       pageManifest,
+      currentPageIndex: nextIdx,
       leadFormConfig: fb.leadFormConfig || get().leadFormConfig,
       readerInputConfig: fb.readerInputConfig || get().readerInputConfig,
       passwordProtected: Boolean(fb.passwordProtected || fb.hasPassword || fb.status === 'password'),
@@ -413,11 +456,12 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       clearTimeout(autoSaveTimer);
       autoSaveTimer = null;
     }
-    const { ebookId, styleConfig, flipbook } = get();
+    const { ebookId, styleConfig, flipbook, pageManifest } = get();
     if (!ebookId) return null;
     set({ isSaving: true, saveError: null });
     try {
-      const styleRes = await api.patchStyleConfig(ebookId, styleConfig);
+      const payloadToSave = buildPersistableStyleConfig(styleConfig);
+      const styleRes = await api.patchStyleConfig(ebookId, payloadToSave);
       let finalBook = styleRes.flipbook;
       if (flipbook && styleConfig.titleCard.title && styleConfig.titleCard.title !== finalBook.title) {
         finalBook = await api.patchPublishSettings(ebookId, {
@@ -425,15 +469,37 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
           subtitle: styleConfig.titleCard.subtitle
         });
       }
+      const nextBookWithLocal = {
+        ...finalBook,
+        pageManifest,
+        interactions: get().interactions,
+        leadFormConfig: get().leadFormConfig,
+        readerInputConfig: get().readerInputConfig
+      };
       set({
-        flipbook: finalBook,
-        styleConfig: styleRes.styleConfig,
+        flipbook: nextBookWithLocal,
+        styleConfig: {
+          ...styleRes.styleConfig,
+          background: {
+            ...styleRes.styleConfig.background,
+            imageUrl: styleConfig.background.imageUrl
+          },
+          logo: {
+            ...styleRes.styleConfig.logo,
+            imageUrl: styleConfig.logo.imageUrl,
+            linkUrl: styleConfig.logo.linkUrl
+          },
+          backgroundAudio: {
+            ...styleRes.styleConfig.backgroundAudio,
+            audioUrl: styleConfig.backgroundAudio.audioUrl
+          }
+        },
         isDirty: false,
         isSaving: false,
         saveError: null,
         lastSavedAt: new Date().toISOString()
       });
-      return finalBook;
+      return nextBookWithLocal;
     } catch (err: unknown) {
       set({
         isSaving: false,
@@ -460,7 +526,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       activeTool: null,
       selectedInteractionId: null,
       currentPageIndex: 0,
-      zoomLevel: 1,
+      zoomLevel: DEFAULT_EDITOR_ZOOM,
       isDirty: false,
       isSaving: false,
       saveError: null,

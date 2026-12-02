@@ -4,6 +4,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BACKEND_TARGET = process.env.API_BACKEND_URL || 'http://localhost:3001';
 
 export default defineConfig({
   plugins: [react()],
@@ -30,7 +31,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        target: BACKEND_TARGET,
         changeOrigin: true,
         configure: (proxy) => {
           proxy.on('error', (_err, _req, res) => {
@@ -41,8 +42,12 @@ export default defineConfig({
           });
         }
       },
+      '/v1': {
+        target: BACKEND_TARGET,
+        changeOrigin: true
+      },
       '/uploads': {
-        target: 'http://localhost:3001',
+        target: BACKEND_TARGET,
         changeOrigin: true,
         configure: (proxy) => {
           proxy.on('error', (_err, _req, res) => {

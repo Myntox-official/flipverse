@@ -6211,7 +6211,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <div class="pulse-dot"></div>
         <h1>Flipverse PDF Ingestion, Worker &amp; Edge Delivery Pipeline</h1>
       </div>
-      <p class="subtitle">Flow from client PDF ingestion and Turnstile/RBAC gates through BullMQ rasterization, R2 storage, pgvector, and Edge /s/:token delivery.</p>
+      <p class="subtitle">Flow from client PDF ingestion and Turnstile/RBAC gates through Go 1.26 API, BullMQ rasterization, R2 storage, Neon pgvector, and Edge /s/:token delivery.</p>
     </div>
 
 
@@ -6223,7 +6223,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
       <svg viewBox="0 0 1080 520" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-motion-choreography="stream">
         <title id="archify-diagram-title">Flipverse PDF Ingestion, Worker &amp; Edge Delivery Pipeline</title>
-        <desc id="archify-diagram-description">Flow from client PDF ingestion and Turnstile/RBAC gates through BullMQ rasterization, R2 storage, pgvector, and Edge /s/:token delivery.</desc>
+        <desc id="archify-diagram-description">Flow from client PDF ingestion and Turnstile/RBAC gates through Go 1.26 API, BullMQ rasterization, R2 storage, Neon pgvector, and Edge /s/:token delivery.</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -6251,29 +6251,29 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text x="100" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">01 / Client</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="1" x="231" y="46" width="168" height="400" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="315" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">02 / API &amp; Gate</text>
+        <text x="315" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">02 / Go API &amp; Gate</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="2" x="446" y="46" width="168" height="400" rx="10" class="c-lane" stroke-width="1"/>
         <text x="530" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">03 / Async Worker</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="3" x="661" y="46" width="168" height="400" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="745" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">04 / Storage &amp; DB</text>
+        <text x="745" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">04 / Storage &amp; Neon</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="stage" data-composition-frame-id="4" x="876" y="46" width="168" height="400" rx="10" class="c-lane" stroke-width="1"/>
         <text x="960" y="68" class="t-dim" font-size="9" font-weight="600" text-anchor="middle">05 / Delivery</text>
 
         <!-- Flow paths -->
         <path data-edge-from="dropzone" data-edge-to="turnstile_rbac" data-edge-label="JWT + PDF" data-edge-key="0" data-edge-id="pdf_submit" data-composition-points="156,157;259,157" d="M 156 157 L 259 157" class="a-security" data-animate="edge" style="--step:0" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="studio" data-edge-to="express_api" data-edge-label="PATCH style" data-edge-key="1" data-edge-id="studio_patch" data-composition-points="156,385;205,385;205,271;259,271" d="M 156 385 L 205 385 L 205 271 L 259 271" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="turnstile_rbac" data-edge-to="express_api" data-edge-label="quota ok" data-edge-key="2" data-edge-id="gate_pass" data-composition-points="315,186;315,242" d="M 315 186 L 315 242" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="express_api" data-edge-to="r2_storage" data-edge-label="signed upload" data-edge-key="3" data-edge-id="api_to_r2" data-composition-points="371,271;422,271;422,157;689,157" d="M 371 271 L 422 271 L 422 157 L 689 157" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="express_api" data-edge-to="bullmq" data-edge-label="enqueue" data-edge-key="4" data-edge-id="api_enqueue" data-composition-points="371,271;474,271" d="M 371 271 L 474 271" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="studio" data-edge-to="go_api" data-edge-label="PATCH If-Match" data-edge-key="1" data-edge-id="studio_patch" data-composition-points="156,385;205,385;205,271;259,271" d="M 156 385 L 205 385 L 205 271 L 259 271" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="turnstile_rbac" data-edge-to="go_api" data-edge-label="quota ok" data-edge-key="2" data-edge-id="gate_pass" data-composition-points="315,186;315,242" d="M 315 186 L 315 242" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="go_api" data-edge-to="r2_storage" data-edge-label="signed upload" data-edge-key="3" data-edge-id="api_to_r2" data-composition-points="371,271;422,271;422,157;689,157" d="M 371 271 L 422 271 L 422 157 L 689 157" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="go_api" data-edge-to="bullmq" data-edge-label="enqueue" data-edge-key="4" data-edge-id="api_enqueue" data-composition-points="371,271;474,271" d="M 371 271 L 474 271" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="bullmq" data-edge-to="worker_pdf" data-edge-label="consume job" data-edge-key="5" data-edge-id="queue_consume" data-composition-points="530,300;530,356" d="M 530 300 L 530 356" class="a-emphasis" data-animate="edge" style="--step:5" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="worker_pdf" data-edge-to="r2_storage" data-edge-label="WebP spreads" data-edge-key="6" data-edge-id="worker_to_r2" data-composition-points="530,414;530,444;656,444;656,226;745,226;745,186" d="M 530 414 L 530 444 L 656 444 L 656 226 L 745 226 L 745 186" class="a-emphasis" data-animate="edge" style="--step:6" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="worker_pdf" data-edge-to="supabase_db" data-edge-label="vectors" data-edge-key="7" data-edge-id="worker_to_pg" data-composition-points="586,385;689,385" d="M 586 385 L 689 385" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="worker_pdf" data-edge-to="neon_db" data-edge-label="vectors" data-edge-key="7" data-edge-id="worker_to_pg" data-composition-points="586,385;689,385" d="M 586 385 L 689 385" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="r2_storage" data-edge-to="edge_worker" data-edge-label="R2 fetch" data-edge-key="8" data-edge-id="r2_to_edge" data-composition-points="801,157;904,157" d="M 801 157 L 904 157" class="a-emphasis" data-animate="edge" style="--step:8" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="edge_worker" data-edge-to="share_reader" data-edge-label="HTML + OG" data-edge-key="9" data-edge-id="edge_to_reader" data-composition-points="960,186;960,356" d="M 960 186 L 960 356" class="a-emphasis" data-animate="edge" style="--step:9" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="supabase_db" data-edge-to="share_reader" data-edge-label="link &amp; AI" data-edge-key="10" data-edge-id="pg_to_reader" data-composition-points="801,385;904,385" d="M 801 385 L 904 385" class="a-dashed" data-animate="edge" style="--step:10" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="neon_db" data-edge-to="share_reader" data-edge-label="link &amp; AI" data-edge-key="10" data-edge-id="pg_to_reader" data-composition-points="801,385;904,385" d="M 801 385 L 904 385" class="a-dashed" data-animate="edge" style="--step:10" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
 
         <!-- Nodes -->
         <g id="node-dropzone" data-node-id="dropzone" data-node-label="Upload UI" tabindex="0" role="button" aria-label="Focus Upload UI, pdfjs-dist raster, 01 / Client" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="pdfjs-dist raster" data-node-tag="PDF ingest" data-node-context="01 / Client">
@@ -6291,8 +6291,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="100" y="175" class="t-frontend" font-size="7" text-anchor="middle">PDF ingest</text>
         </g>
 
-        <g id="node-studio" data-node-id="studio" data-node-label="Editor Studio" tabindex="0" role="button" aria-label="Focus Editor Studio, hotspots &amp; theme, 01 / Client" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="hotspots &amp; theme" data-node-tag="authoring" data-node-context="01 / Client">
-          <title>Editor Studio · hotspots &amp; theme · 01 / Client · authoring</title>
+        <g id="node-studio" data-node-id="studio" data-node-label="Editor Studio" tabindex="0" role="button" aria-label="Focus Editor Studio, If-Match &amp; theme, 01 / Client" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="If-Match &amp; theme" data-node-tag="authoring" data-node-context="01 / Client">
+          <title>Editor Studio · If-Match &amp; theme · 01 / Client · authoring</title>
           <rect x="44" y="356" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="44" y="356" width="112" height="58" rx="6" class="c-frontend" data-animate="node" style="--step:1" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(50 362) scale(0.6875)">
@@ -6302,12 +6302,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="102" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Editor Studio</text>
-          <text data-detail="context" x="100" y="393" class="t-muted" font-size="7" text-anchor="middle">hotspots &amp; theme</text>
+          <text data-detail="context" x="100" y="393" class="t-muted" font-size="7" text-anchor="middle">If-Match &amp; theme</text>
         <text data-detail="fine" x="100" y="403" class="t-frontend" font-size="7" text-anchor="middle">authoring</text>
         </g>
 
-        <g id="node-turnstile_rbac" data-node-id="turnstile_rbac" data-node-label="RBAC Gate" tabindex="0" role="button" aria-label="Focus RBAC Gate, JWKS + quota, 02 / API &amp; Gate" aria-pressed="false" data-node-kind="security" data-node-sublabel="JWKS + quota" data-node-tag="Turnstile" data-node-context="02 / API &amp; Gate">
-          <title>RBAC Gate · JWKS + quota · 02 / API &amp; Gate · Turnstile</title>
+        <g id="node-turnstile_rbac" data-node-id="turnstile_rbac" data-node-label="RBAC Gate" tabindex="0" role="button" aria-label="Focus RBAC Gate, JWKS + quota, 02 / Go API &amp; Gate" aria-pressed="false" data-node-kind="security" data-node-sublabel="JWKS + quota" data-node-tag="Turnstile" data-node-context="02 / Go API &amp; Gate">
+          <title>RBAC Gate · JWKS + quota · 02 / Go API &amp; Gate · Turnstile</title>
           <rect x="259" y="128" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="259" y="128" width="112" height="58" rx="6" class="c-security" data-animate="node" style="--step:1" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(265 134) scale(0.6875)">
@@ -6319,16 +6319,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="315" y="175" class="t-security" font-size="7" text-anchor="middle">Turnstile</text>
         </g>
 
-        <g id="node-express_api" data-node-id="express_api" data-node-label="Express API" tabindex="0" role="button" aria-label="Focus Express API, /upload /presign, 02 / API &amp; Gate" aria-pressed="false" data-node-kind="backend" data-node-sublabel="/upload /presign" data-node-tag="REST" data-node-context="02 / API &amp; Gate">
-          <title>Express API · /upload /presign · 02 / API &amp; Gate · REST</title>
+        <g id="node-go_api" data-node-id="go_api" data-node-label="Go 1.26 API" tabindex="0" role="button" aria-label="Focus Go 1.26 API, /upload /presign, 02 / Go API &amp; Gate" aria-pressed="false" data-node-kind="backend" data-node-sublabel="/upload /presign" data-node-tag="chi/v5" data-node-context="02 / Go API &amp; Gate">
+          <title>Go 1.26 API · /upload /presign · 02 / Go API &amp; Gate · chi/v5</title>
           <rect x="259" y="242" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="259" y="242" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(265 248) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="315" y="263" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Express API</text>
+          <text data-node-label="" data-detail-anchor="" x="315" y="263" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Go 1.26 API</text>
           <text data-detail="context" x="315" y="279" class="t-muted" font-size="7" text-anchor="middle">/upload /presign</text>
-        <text data-detail="fine" x="315" y="289" class="t-backend" font-size="7" text-anchor="middle">REST</text>
+        <text data-detail="fine" x="315" y="289" class="t-backend" font-size="7" text-anchor="middle">chi/v5</text>
         </g>
 
         <g id="node-bullmq" data-node-id="bullmq" data-node-label="BullMQ Queue" tabindex="0" role="button" aria-label="Focus BullMQ Queue, Redis jobs, 03 / Async Worker" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="Redis jobs" data-node-tag="enqueue" data-node-context="03 / Async Worker">
@@ -6358,8 +6358,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="530" y="403" class="t-backend" font-size="7" text-anchor="middle">manifest</text>
         </g>
 
-        <g id="node-r2_storage" data-node-id="r2_storage" data-node-label="R2 / Uploads" tabindex="0" role="button" aria-label="Focus R2 / Uploads, PDFs &amp; spreads, 04 / Storage &amp; DB" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="PDFs &amp; spreads" data-node-tag="objects" data-node-context="04 / Storage &amp; DB">
-          <title>R2 / Uploads · PDFs &amp; spreads · 04 / Storage &amp; DB · objects</title>
+        <g id="node-r2_storage" data-node-id="r2_storage" data-node-label="R2 / Uploads" tabindex="0" role="button" aria-label="Focus R2 / Uploads, PDFs &amp; spreads, 04 / Storage &amp; Neon" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="PDFs &amp; spreads" data-node-tag="objects" data-node-context="04 / Storage &amp; Neon">
+          <title>R2 / Uploads · PDFs &amp; spreads · 04 / Storage &amp; Neon · objects</title>
           <rect x="689" y="128" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="689" y="128" width="112" height="58" rx="6" class="c-cloud" data-animate="node" style="--step:4" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(695 134) scale(0.6875)">
@@ -6370,15 +6370,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="745" y="175" class="t-cloud" font-size="7" text-anchor="middle">objects</text>
         </g>
 
-        <g id="node-supabase_db" data-node-id="supabase_db" data-node-label="Supabase PG" tabindex="0" role="button" aria-label="Focus Supabase PG, book_chunks, 04 / Storage &amp; DB" aria-pressed="false" data-node-kind="database" data-node-sublabel="book_chunks" data-node-tag="pgvector" data-node-context="04 / Storage &amp; DB">
-          <title>Supabase PG · book_chunks · 04 / Storage &amp; DB · pgvector</title>
+        <g id="node-neon_db" data-node-id="neon_db" data-node-label="Neon PG" tabindex="0" role="button" aria-label="Focus Neon PG, book_chunks, 04 / Storage &amp; Neon" aria-pressed="false" data-node-kind="database" data-node-sublabel="book_chunks" data-node-tag="pgvector" data-node-context="04 / Storage &amp; Neon">
+          <title>Neon PG · book_chunks · 04 / Storage &amp; Neon · pgvector</title>
           <rect x="689" y="356" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="689" y="356" width="112" height="58" rx="6" class="c-database" data-animate="node" style="--step:8" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(695 362) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="745" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Supabase PG</text>
+          <text data-node-label="" data-detail-anchor="" x="745" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Neon PG</text>
           <text data-detail="context" x="745" y="393" class="t-muted" font-size="7" text-anchor="middle">book_chunks</text>
         <text data-detail="fine" x="745" y="403" class="t-database" font-size="7" text-anchor="middle">pgvector</text>
         </g>
@@ -6415,19 +6415,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="176.95" y="133" width="56.1" height="16" rx="4" class="c-mask"/>
           <text x="205" y="144" class="t-edge-security" font-size="8" text-anchor="middle">JWT + PDF</text>
         </g>
-        <g data-detail="context" data-edge-from="studio" data-edge-to="express_api" data-edge-label="PATCH style" data-edge-key="1" data-edge-id="studio_patch">
-          <rect x="172.05" y="317" width="65.9" height="16" rx="4" class="c-mask"/>
-          <text x="205" y="328" class="t-edge-default" font-size="8" text-anchor="middle">PATCH style</text>
+        <g data-detail="context" data-edge-from="studio" data-edge-to="go_api" data-edge-label="PATCH If-Match" data-edge-key="1" data-edge-id="studio_patch">
+          <rect x="164.7" y="317" width="80.6" height="16" rx="4" class="c-mask"/>
+          <text x="205" y="328" class="t-edge-default" font-size="8" text-anchor="middle">PATCH If-Match</text>
         </g>
-        <g data-detail="context" data-edge-from="turnstile_rbac" data-edge-to="express_api" data-edge-label="quota ok" data-edge-key="2" data-edge-id="gate_pass">
+        <g data-detail="context" data-edge-from="turnstile_rbac" data-edge-to="go_api" data-edge-label="quota ok" data-edge-key="2" data-edge-id="gate_pass">
           <rect x="289.4" y="203" width="51.2" height="16" rx="4" class="c-mask"/>
           <text x="315" y="214" class="t-edge-emphasis" font-size="8" text-anchor="middle">quota ok</text>
         </g>
-        <g data-detail="context" data-edge-from="express_api" data-edge-to="r2_storage" data-edge-label="signed upload" data-edge-key="3" data-edge-id="api_to_r2">
+        <g data-detail="context" data-edge-from="go_api" data-edge-to="r2_storage" data-edge-label="signed upload" data-edge-key="3" data-edge-id="api_to_r2">
           <rect x="492.15" y="133" width="75.7" height="16" rx="4" class="c-mask"/>
           <text x="530" y="144" class="t-edge-default" font-size="8" text-anchor="middle">signed upload</text>
         </g>
-        <g data-detail="context" data-edge-from="express_api" data-edge-to="bullmq" data-edge-label="enqueue" data-edge-key="4" data-edge-id="api_enqueue">
+        <g data-detail="context" data-edge-from="go_api" data-edge-to="bullmq" data-edge-label="enqueue" data-edge-key="4" data-edge-id="api_enqueue">
           <rect x="408.85" y="275" width="46.3" height="16" rx="4" class="c-mask"/>
           <text x="432" y="286" class="t-edge-dashed" font-size="8" text-anchor="middle">enqueue</text>
         </g>
@@ -6439,7 +6439,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="620.6" y="279" width="70.8" height="16" rx="4" class="c-mask"/>
           <text x="656" y="290" class="t-edge-emphasis" font-size="8" text-anchor="middle">WebP spreads</text>
         </g>
-        <g data-detail="context" data-edge-from="worker_pdf" data-edge-to="supabase_db" data-edge-label="vectors" data-edge-key="7" data-edge-id="worker_to_pg">
+        <g data-detail="context" data-edge-from="worker_pdf" data-edge-to="neon_db" data-edge-label="vectors" data-edge-key="7" data-edge-id="worker_to_pg">
           <rect x="590.85" y="393" width="46.3" height="16" rx="4" class="c-mask"/>
           <text x="614" y="404" class="t-edge-default" font-size="8" text-anchor="middle">vectors</text>
         </g>
@@ -6451,7 +6451,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="931.95" y="259" width="56.1" height="16" rx="4" class="c-mask"/>
           <text x="960" y="270" class="t-edge-emphasis" font-size="8" text-anchor="middle">HTML + OG</text>
         </g>
-        <g data-detail="context" data-edge-from="supabase_db" data-edge-to="share_reader" data-edge-label="link &amp; AI" data-edge-key="10" data-edge-id="pg_to_reader">
+        <g data-detail="context" data-edge-from="neon_db" data-edge-to="share_reader" data-edge-label="link &amp; AI" data-edge-key="10" data-edge-id="pg_to_reader">
           <rect x="823.95" y="361" width="56.1" height="16" rx="4" class="c-mask"/>
           <text x="852" y="372" class="t-edge-dashed" font-size="8" text-anchor="middle">link &amp; AI</text>
         </g>
@@ -6685,8 +6685,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Dual Ingestion Mode</h3>
         </div>
         <ul>
-          <li>Works out-of-the-box via client pdfjs-dist + Express upload without requiring Redis</li>
-          <li>Enables horizontal BullMQ + Sharp rasterization automatically when WORKER_ENQUEUE_URL is active</li>
+          <li>Works out-of-the-box via client pdfjs-dist + Go API upload without requiring Redis</li>
+          <li>Enables horizontal BullMQ + Sharp rasterization + Neon pgPool vector indexing when Redis is active</li>
         </ul>
       </div>
 
@@ -16629,5 +16629,99 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       }
     });
   </script>
+<!-- archify-update-notice:start --><style data-archify-update-notice-style="">.archify-update-notice{display:flex;justify-content:center;box-sizing:border-box;width:100%;margin:16px 0 20px;grid-column:1/-1;flex:1 0 100%;font:500 11px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:0;text-align:center}
+.page-feedback>.archify-update-notice{margin:0}
+.archify-update-notice[data-header]{position:absolute;width:max-content;margin:0;z-index:10}
+.archify-update-notice__pill{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;column-gap:8px;row-gap:2px;box-sizing:border-box;width:max-content;max-width:calc(100% - 32px);padding:2px 2px 2px 12px;border:1px solid rgba(100,116,139,.30);border-radius:14px;background:rgba(255,255,255,.88);color:#475569}
+.archify-update-notice[data-header] .archify-update-notice__pill{flex-wrap:nowrap;max-width:none;white-space:nowrap}
+.archify-update-notice__link,.archify-update-notice__copy{color:#0f766e;text-decoration:underline;text-underline-offset:2px}
+.archify-update-notice__copy{font:inherit;background:none;border:0;padding:0;cursor:pointer}
+.archify-update-notice__close{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;color:#64748b;cursor:pointer;font-size:14px;line-height:1}
+.archify-update-notice__close:hover{background:rgba(100,116,139,.16)}
+.archify-update-notice__close:focus-within{outline:2px solid currentColor;outline-offset:1px}
+.archify-update-notice__dismiss{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+.archify-update-notice:has(.archify-update-notice__dismiss:checked){display:none}
+html[data-theme="dark"] .archify-update-notice__pill{background:rgba(15,23,42,.80);color:#cbd5e1;border-color:rgba(148,163,184,.28)}
+html[data-theme="dark"] :is(.archify-update-notice__link,.archify-update-notice__copy){color:#5eead4}
+html[data-theme="dark"] .archify-update-notice__close{color:#94a3b8}
+@media (prefers-color-scheme:dark){html:not([data-theme]) .archify-update-notice__pill{background:rgba(15,23,42,.80);color:#cbd5e1;border-color:rgba(148,163,184,.28)}html:not([data-theme]) :is(.archify-update-notice__link,.archify-update-notice__copy){color:#5eead4}}
+html .archify-update-notice[data-header] .archify-update-notice__pill{border-color:color-mix(in srgb,var(--panel-border,#94a3b8) 85%,transparent);background:color-mix(in srgb,var(--panel,#fff) 78%,transparent);box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 20px -14px rgba(15,23,42,.22);backdrop-filter:blur(12px)}
+html[data-present="true"] .archify-update-notice,html[data-embed="true"] .archify-update-notice{display:none}
+@media (min-width:1080px){html:not([data-present="true"], [data-embed="true"]):has(.archify-update-notice[data-viewer]) .header-row{width:fit-content;max-width:100%}}
+@media print{.archify-update-notice{display:none!important}}</style>
+<div class="archify-update-notice no-print" data-archify-update-notice="" data-installed-version="3.3.2" data-available-version="3.3.4" role="note" aria-label="Archify update"><div class="archify-update-notice__pill"><span class="archify-update-notice__text">↑ Archify 3.3.4 available</span><button class="archify-update-notice__copy" type="button" hidden data-prompt="Update my installed Archify skill to 3.3.4 (confirm my current install method and scope first, then follow https://archify.si/llms.txt)." data-copied-label="Copied for Agent"><span aria-live="polite">Copy update prompt</span></button><a class="archify-update-notice__link" href="https://github.com/tt-a1i/archify/releases/tag/v3.3.4" target="_blank" rel="noopener noreferrer">Notes</a><label class="archify-update-notice__close" title="Dismiss update notice"><input class="archify-update-notice__dismiss" type="checkbox" aria-label="Dismiss update notice"><span aria-hidden="true">×</span></label></div><script>(() => {
+  const notice = document.currentScript.parentElement;
+  const copy = notice.querySelector('.archify-update-notice__copy');
+  const label = copy.firstElementChild;
+  const originalLabel = label.textContent;
+  let resetLabel;
+  copy.hidden = false;
+  copy.addEventListener('click', async () => {
+    const prompt = copy.dataset.prompt;
+    try {
+      await navigator.clipboard.writeText(prompt);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = prompt;
+      textarea.readOnly = true;
+      textarea.style.cssText = 'position:fixed;inset:0 auto auto 0;opacity:0';
+      document.body.append(textarea);
+      textarea.focus({ preventScroll: true });
+      textarea.select();
+      try {
+        if (!document.execCommand('copy')) return;
+      } catch {
+        return;
+      } finally {
+        textarea.remove();
+        copy.focus({ preventScroll: true });
+      }
+    }
+    label.textContent = copy.dataset.copiedLabel;
+    copy.dataset.copied = 'true';
+    clearTimeout(resetLabel);
+    resetLabel = setTimeout(() => {
+      label.textContent = originalLabel;
+      delete copy.dataset.copied;
+    }, 2000);
+  });
+
+  const header = document.querySelector('.header');
+  const toolbar = document.querySelector('.toolbar');
+  const title = header?.querySelector('h1');
+  const root = document.documentElement;
+  if (!title || !toolbar || root.matches('[data-archify-artifact="explainer"], [data-hosted="explainer"]')) return;
+  const row = title.closest('.header-row') || title;
+  const footer = notice.parentElement;
+  notice.dataset.viewer = '';
+  const wide = matchMedia('(min-width: 1080px)');
+  const pill = notice.firstElementChild;
+  function dock() {
+    if (!notice.isConnected) {
+      observer.disconnect();
+      return;
+    }
+    const box = pill.getBoundingClientRect();
+    if (!box.width) return;
+    const heading = row.getBoundingClientRect();
+    const left = Math.max(heading.right, title.getBoundingClientRect().right) + 12;
+    const right = toolbar.getBoundingClientRect().left - 12;
+    if (!wide.matches || right - left < box.width) {
+      if (notice.hasAttribute('data-header')) {
+        delete notice.dataset.header;
+        footer.append(notice);
+      }
+      return;
+    }
+    notice.style.left = (left + (right - left - box.width) / 2 + scrollX) + 'px';
+    notice.style.top = (heading.top + (heading.height - box.height) / 2 + scrollY) + 'px';
+    if (!notice.hasAttribute('data-header')) {
+      notice.dataset.header = '';
+      document.body.append(notice);
+    }
+  }
+  const observer = new ResizeObserver(() => requestAnimationFrame(dock));
+  for (const element of new Set([root, header, row, title, toolbar, pill])) observer.observe(element);
+})();</script></div><!-- archify-update-notice:end -->
 </body>
 </html>

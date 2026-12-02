@@ -143,6 +143,7 @@ export interface StyleConfig {
     showPageCounter: boolean;
     showScrubber: boolean;
     showPrevNext: boolean;
+    showToc?: boolean;
   };
   toc: TocEntry[];
   backgroundAudio: {
@@ -289,6 +290,7 @@ export interface Flipbook {
   allowAiAssistant?: boolean;
   createdAt: string;
   updatedAt: string;
+  version?: number;
   views: number;
   viewsCount?: number;
   sizeBytes: number;

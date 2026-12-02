@@ -6,8 +6,13 @@ dist/
 .env.local
 .env.*.local
 frontend/.env
-server/.env
+server-go/.env
+server-go/bin/
+server-go/api
+server-go/migrate
+server-go/uploads/
+server-go/data/
+coverage.out
 worker-pdf/.env
-server/uploads/
-server/data/
 .DS_Store
+.neon

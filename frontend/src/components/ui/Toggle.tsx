@@ -8,6 +8,8 @@ export interface ToggleProps {
   labelLeft?: React.ReactNode;
   labelRight?: React.ReactNode;
   badge?: React.ReactNode;
+  ariaLabel?: string;
+  size?: 'sm' | 'md';
   className?: string;
   disabled?: boolean;
 }
@@ -18,41 +20,54 @@ export const Toggle: React.FC<ToggleProps> = ({
   labelLeft,
   labelRight,
   badge,
+  ariaLabel,
+  size = 'md',
   className,
   disabled = false
 }) => {
+  const isSmall = size === 'sm';
+  const travelX = isSmall ? 16 : 24;
+
   return (
     <div className={cn('inline-flex items-center gap-3 select-none', className)}>
       {labelLeft && (
-        <span
+        <button
+          type="button"
+          disabled={disabled}
           onClick={() => !disabled && onChange(false)}
           className={cn(
-            'text-xs font-bold cursor-pointer transition-colors',
-            !checked ? 'text-[#0A1128]' : 'text-[#5A657D] hover:text-[#0A1128]'
+            'text-xs font-bold cursor-pointer transition-colors bg-transparent border-0 p-0 focus-visible:outline-none focus-visible:text-[#0145F2]',
+            !checked ? 'text-[#0F172A]' : 'text-[#64748B] hover:text-[#0F172A]'
           )}
         >
           {labelLeft}
-        </span>
+        </button>
       )}
 
       <button
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={cn(
-          'relative inline-flex h-7 w-14 shrink-0 cursor-pointer rounded-lg p-1 transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[#0145F2] focus:ring-offset-2 focus:ring-offset-[#EDF1F5]',
-          checked ? 'bg-[#0145F2]' : 'bg-[#DCE3EC] hover:bg-[#5A657D]/40',
+          'relative inline-flex shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDF1F5]',
+          isSmall ? 'h-5 w-9 p-0.5' : 'h-7 w-[52px] p-1',
+          checked
+            ? 'bg-[#0145F2] border-[#0145F2] shadow-[inset_0_1px_2px_rgba(0,0,0,0.12)]'
+            : 'bg-[#DCE3EC] border-slate-300/70 hover:bg-[#CBD5E1]',
           disabled && 'opacity-50 cursor-not-allowed'
         )}
       >
         <motion.span
-          layout
-          transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+          initial={false}
+          animate={{ x: checked ? travelX : 0 }}
+          whileTap={disabled ? undefined : { scale: 0.92 }}
+          transition={{ type: 'spring', stiffness: 460, damping: 32, mass: 0.7 }}
           className={cn(
-            'pointer-events-none inline-block h-5 w-5 rounded-lg bg-[#FFFFFF] shadow-card',
-            checked ? 'translate-x-7' : 'translate-x-0'
+            'pointer-events-none block rounded-full bg-[#FFFFFF] shadow-[0_2px_6px_rgba(15,23,42,0.22)]',
+            isSmall ? 'h-4 w-4' : 'h-5 w-5'
           )}
         />
       </button>
@@ -66,7 +81,7 @@ export const Toggle: React.FC<ToggleProps> = ({
             <span
               className={cn(
                 'text-xs font-bold transition-colors',
-                checked ? 'text-[#0A1128]' : 'text-[#5A657D] hover:text-[#0A1128]'
+                checked ? 'text-[#0F172A]' : 'text-[#64748B] hover:text-[#0F172A]'
               )}
             >
               {labelRight}

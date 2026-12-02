@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft, Palette, Sliders, Layers, Share2, ExternalLink,
   CheckCircle2, AlertCircle, ChevronLeft, ChevronRight, ZoomIn, ZoomOut,
-  RotateCcw, RotateCw, Cloud, Globe, RefreshCw, Save, PanelLeft, X
+  RotateCcw, RotateCw, Cloud, Globe, RefreshCw, Save, PanelLeft, X, Eye, Pencil, Trash2
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import type { Flipbook, PlanLimits } from '../../types';
@@ -12,13 +13,21 @@ import { SettingsAccordion } from './SettingsAccordion';
 import { InteractionsAccordion } from './InteractionsAccordion';
 import { EditorPageCanvas } from './EditorPageCanvas';
 import { InteractionPayloadEditor } from './InteractionPayloadEditor';
-import { api } from '../../services/api';
 import { authFetch } from '../../services/rbacApi';
+import { api } from '../../services/api';
 import { getErrorMessage } from '../../utils/errors';
+import { computeSpreadPair } from '../../utils/spreadLayout';
+import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
+
+const FlipbookViewer = lazy(() =>
+  import('../FlipbookViewer/FlipbookViewer').then((m) => ({ default: m.FlipbookViewer }))
+);
 
 interface EditorStudioProps {
   flipbook: Flipbook;
   onSave: (updated: Flipbook) => Promise<void>;
+  onFlipbookSync?: (updated: Flipbook) => void;
+  onDuplicated?: (copy: Flipbook) => void;
   onPublish: () => void;
   onBack: () => void;
   userPlan?: PlanLimits;
@@ -38,58 +47,77 @@ interface CustomDomainRecord {
 const TABS: { key: SidebarTab; label: string; icon: React.ReactNode }[] = [
   { key: 'style', label: 'Style', icon: <Palette size={15} /> },
   { key: 'settings', label: 'Settings', icon: <Sliders size={15} /> },
-  { key: 'interactions', label: 'Hotspots', icon: <Layers size={15} /> },
+  { key: 'interactions', label: 'Hotspots', icon: <Layers size={15} /> }
 ];
 
 export const EditorStudio: React.FC<EditorStudioProps> = ({
   flipbook: initialFlipbook,
   onSave,
+  onFlipbookSync,
+  onDuplicated,
   onPublish,
-  onBack,
+  onBack
 }) => {
   const {
     ebookId,
+    storeFlipbook,
+    styleConfig,
     pageManifest,
+    leadFormConfig,
+    readerInputConfig,
+    passwordProtected,
+    interactions,
     currentPageIndex,
     setCurrentPageIndex,
     zoomLevel,
     setZoomLevel,
-    activeSection,
     setActiveSection,
     selectedInteractionId,
+    setSelectedInteractionId,
     initFromFlipbook,
+    replaceFlipbookSnapshot,
     saveNow,
     undo,
     redo,
     undoStack,
     redoStack,
-    resetStore,
+    resetStore
   } = useEditorStore(
-    useShallow(s => ({
+    useShallow((s) => ({
       ebookId: s.ebookId,
+      storeFlipbook: s.flipbook,
+      styleConfig: s.styleConfig,
       pageManifest: s.pageManifest,
+      leadFormConfig: s.leadFormConfig,
+      readerInputConfig: s.readerInputConfig,
+      passwordProtected: s.passwordProtected,
+      interactions: s.interactions,
       currentPageIndex: s.currentPageIndex,
       setCurrentPageIndex: s.setCurrentPageIndex,
       zoomLevel: s.zoomLevel,
       setZoomLevel: s.setZoomLevel,
-      activeSection: s.activeSection,
       setActiveSection: s.setActiveSection,
       selectedInteractionId: s.selectedInteractionId,
+      setSelectedInteractionId: s.setSelectedInteractionId,
       initFromFlipbook: s.initFromFlipbook,
+      replaceFlipbookSnapshot: s.replaceFlipbookSnapshot,
       saveNow: s.saveNow,
       undo: s.undo,
       redo: s.redo,
       undoStack: s.undoStack,
       redoStack: s.redoStack,
-      resetStore: s.resetStore,
+      resetStore: s.resetStore
     }))
   );
 
   const saveStatus = useEditorSaveStatus();
+  useUnsavedChanges(saveStatus.isDirty || saveStatus.isSaving);
 
   const [isFetchingPayload, setIsFetchingPayload] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('style');
+  const [studioMode, setStudioMode] = useState<'edit' | 'preview'>('edit');
+  const [spreadMode, setSpreadMode] = useState<'spread' | 'single'>('spread');
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
 
   const [customDomainInput, setCustomDomainInput] = useState('');
@@ -98,22 +126,25 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
   const [domainMessage, setDomainMessage] = useState<string | null>(null);
   const [isSyncingR2, setIsSyncingR2] = useState(false);
   const [syncR2Message, setSyncR2Message] = useState<string | null>(null);
+  const [syncR2Kind, setSyncR2Kind] = useState<'success' | 'error'>('success');
 
-  const initialized = useRef(false);
+  const loadedBookIdRef = useRef<string | null>(null);
+  const initialFlipbookRef = useRef(initialFlipbook);
+  initialFlipbookRef.current = initialFlipbook;
 
   useEffect(() => {
-    if (initialized.current) return;
-    initialized.current = true;
+    const targetId = initialFlipbook.id;
+    if (loadedBookIdRef.current === targetId) return;
+    loadedBookIdRef.current = targetId;
 
     const load = async () => {
       setIsFetchingPayload(true);
       setFetchError(null);
       try {
-        const payload = await api.getEditorPayload(initialFlipbook.id);
-        const store = useEditorStore.getState();
-        store.initFromEditorPayload(payload);
+        const payload = await api.getEditorPayload(targetId);
+        useEditorStore.getState().initFromEditorPayload(payload);
       } catch {
-        initFromFlipbook(initialFlipbook);
+        initFromFlipbook(initialFlipbookRef.current);
       } finally {
         setIsFetchingPayload(false);
       }
@@ -121,28 +152,63 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
 
     void load();
 
-    authFetch(`/api/flipbooks/${initialFlipbook.id}/custom-domains`)
-      .then(res => res.json() as Promise<CustomDomainRecord[]>)
-      .then(records => {
+    authFetch(`/api/flipbooks/${encodeURIComponent(targetId)}/custom-domains`)
+      .then((res) => (res.ok ? (res.json() as Promise<CustomDomainRecord[]>) : []))
+      .then((records) => {
         if (Array.isArray(records) && records.length > 0) {
           setActiveDomainRecord(records[0]);
           setCustomDomainInput(records[0].domain);
+        } else {
+          setActiveDomainRecord(null);
+          setCustomDomainInput('');
         }
       })
       .catch(() => {});
+  }, [initialFlipbook.id, initFromFlipbook]);
 
-    return () => { resetStore(); };
-  }, [initialFlipbook, initFromFlipbook, resetStore]);
+  useEffect(() => {
+    if (styleConfig.pageEffect.mode === 'onepage') {
+      setSpreadMode('single');
+    } else if (
+      styleConfig.pageEffect.mode === 'book' ||
+      styleConfig.pageEffect.mode === 'magazine' ||
+      styleConfig.pageEffect.mode === 'album'
+    ) {
+      setSpreadMode('spread');
+    }
+  }, [styleConfig.pageEffect.mode]);
+
+  useEffect(() => {
+    return () => {
+      resetStore();
+    };
+  }, [resetStore]);
+
+  useEffect(() => {
+    if (!storeFlipbook || !onFlipbookSync || !saveStatus.lastSavedAt) return;
+    if (storeFlipbook.id !== initialFlipbook.id) return;
+    onFlipbookSync(storeFlipbook);
+  }, [storeFlipbook, saveStatus.lastSavedAt, initialFlipbook.id, onFlipbookSync]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const meta = e.metaKey || e.ctrlKey;
       if (!meta) return;
-      if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-      if ((e.key === 'z' && e.shiftKey) || e.key === 'y') { e.preventDefault(); redo(); }
+      if (e.key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      }
+      if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
+        e.preventDefault();
+        redo();
+      }
       if (e.key === 's') {
         e.preventDefault();
-        saveNow().then(updated => { if (updated) void onSave(updated); }).catch(() => {});
+        saveNow()
+          .then((updated) => {
+            if (updated) void onSave(updated);
+          })
+          .catch(() => {});
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -151,7 +217,28 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
 
   const handleSaveNow = async () => {
     const updated = await saveNow();
-    if (updated) await onSave(updated);
+    if (updated) {
+      onFlipbookSync?.(updated);
+      await onSave(updated);
+    }
+  };
+
+  const handleBackClick = async () => {
+    if (useEditorStore.getState().isDirty) {
+      const saved = await saveNow();
+      if (saved) onFlipbookSync?.(saved);
+    } else if (storeFlipbook) {
+      onFlipbookSync?.(storeFlipbook);
+    }
+    onBack();
+  };
+
+  const handleTogglePreviewMode = async (mode: 'edit' | 'preview') => {
+    if (mode === 'preview' && useEditorStore.getState().isDirty) {
+      const saved = await saveNow();
+      if (saved) onFlipbookSync?.(saved);
+    }
+    setStudioMode(mode);
   };
 
   const handleTabChange = (tab: SidebarTab) => {
@@ -161,9 +248,63 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
     else setActiveSection('interactions');
   };
 
-  const currentPage = pageManifest[currentPageIndex];
-  const pageImageUrl = currentPage?.imageUrl ?? currentPage?.highResUrl ?? null;
-  const pageLabel = `Page ${currentPageIndex + 1} of ${pageManifest.length}`;
+  const isSingleView = spreadMode === 'single' || styleConfig.pageEffect.mode === 'onepage' || pageManifest.length <= 1;
+  const currentPageLabel = `Page ${currentPageIndex + 1} of ${Math.max(1, pageManifest.length)}`;
+  const [spreadLeft] = computeSpreadPair(currentPageIndex + 1, Math.max(1, pageManifest.length));
+  const canStepPrev = isSingleView ? currentPageIndex > 0 : (spreadLeft ?? 1) > 1;
+  const canStepNext = isSingleView
+    ? currentPageIndex < pageManifest.length - 1
+    : (spreadLeft ?? 1) + 2 <= pageManifest.length;
+
+  const handleStepPrev = () => {
+    if (isSingleView) {
+      setCurrentPageIndex(Math.max(0, currentPageIndex - 1));
+    } else {
+      const nextPage = Math.max(1, (spreadLeft ?? 1) - 2);
+      setCurrentPageIndex(nextPage - 1);
+    }
+  };
+
+  const handleStepNext = () => {
+    if (isSingleView) {
+      setCurrentPageIndex(Math.min(pageManifest.length - 1, currentPageIndex + 1));
+    } else {
+      const nextPage = Math.min(pageManifest.length, (spreadLeft ?? 1) + 2);
+      setCurrentPageIndex(nextPage - 1);
+    }
+  };
+
+  const livePreviewFlipbook = useMemo<Flipbook>(() => {
+    const base = storeFlipbook || initialFlipbook;
+    const visiblePages = pageManifest
+      .filter((p) => !p.isHidden)
+      .map((p, idx) => ({
+        pageNumber: idx + 1,
+        imageUrl: p.imageUrl || p.highResUrl || '',
+        lowResUrl: p.lowResUrl,
+        highResUrl: p.highResUrl,
+        width: p.width || 600,
+        height: p.height || 850,
+        text: p.text
+      }));
+
+    return {
+      ...base,
+      title: styleConfig.titleCard.title || base.title,
+      subtitle: styleConfig.titleCard.subtitle,
+      styleConfig,
+      pageManifest,
+      pages: visiblePages.length > 0 ? visiblePages : base.pages,
+      leadFormConfig,
+      readerInputConfig,
+      passwordProtected,
+      interactions
+    };
+  }, [storeFlipbook, initialFlipbook, styleConfig, pageManifest, leadFormConfig, readerInputConfig, passwordProtected, interactions]);
+
+  const externalPreviewUrl = storeFlipbook?.defaultShareToken
+    ? `/s/${encodeURIComponent(storeFlipbook.defaultShareToken)}`
+    : `/view/${encodeURIComponent(initialFlipbook.id)}`;
 
   const handleAddCustomDomain = async () => {
     if (!customDomainInput.trim()) return;
@@ -173,9 +314,9 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
       const res = await authFetch('/api/custom-domains', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ domain: customDomainInput.trim(), flipbookId: initialFlipbook.id }),
+        body: JSON.stringify({ domain: customDomainInput.trim(), flipbookId: initialFlipbook.id })
       });
-      const data = await res.json() as CustomDomainRecord;
+      const data = (await res.json()) as CustomDomainRecord;
       if (!res.ok) throw new Error((data as unknown as { error?: string }).error ?? 'Failed');
       setActiveDomainRecord(data);
       setDomainMessage('Domain registered! Point your DNS CNAME to complete verification.');
@@ -192,9 +333,9 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
     setDomainMessage(null);
     try {
       const res = await authFetch(`/api/custom-domains/${encodeURIComponent(activeDomainRecord.domain)}/status`);
-      const data = await res.json() as CustomDomainRecord;
+      const data = (await res.json()) as CustomDomainRecord;
       if (!res.ok) throw new Error((data as unknown as { error?: string }).error ?? 'Check failed');
-      setActiveDomainRecord(prev => (prev ? { ...prev, ...data } : data));
+      setActiveDomainRecord((prev) => (prev ? { ...prev, ...data } : data));
       setDomainMessage(`SSL is ${data.sslStatus ?? 'active'}`);
     } catch (err: unknown) {
       setDomainMessage(`Error: ${getErrorMessage(err)}`);
@@ -203,188 +344,115 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
     }
   };
 
+  const handleRemoveCustomDomain = async () => {
+    if (!activeDomainRecord?.domain) return;
+    setIsDomainLoading(true);
+    setDomainMessage(null);
+    try {
+      const res = await authFetch(`/api/custom-domains/${encodeURIComponent(activeDomainRecord.domain)}`, {
+        method: 'DELETE'
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? 'Failed to remove domain');
+      setActiveDomainRecord(null);
+      setCustomDomainInput('');
+      setDomainMessage('Custom domain removed.');
+    } catch (err: unknown) {
+      setDomainMessage(`Error: ${getErrorMessage(err)}`);
+    } finally {
+      setIsDomainLoading(false);
+    }
+  };
+
   const handleSyncToR2 = async () => {
-    if (isSyncingR2) return;
+    if (isSyncingR2 || !ebookId) return;
     setIsSyncingR2(true);
     setSyncR2Message(null);
     try {
-      const res = await authFetch(`/api/ebooks/${ebookId}/sync-r2`, { method: 'POST' });
-      const data = await res.json() as { message?: string };
+      const res = await authFetch(`/api/ebooks/${encodeURIComponent(ebookId)}/sync-r2`, { method: 'POST' });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; error?: string; flipbook?: Flipbook };
+      if (!res.ok) {
+        throw new Error(data.error || `Sync failed (${res.status})`);
+      }
+      if (data.flipbook) {
+        replaceFlipbookSnapshot(data.flipbook);
+        onFlipbookSync?.(data.flipbook);
+      }
+      setSyncR2Kind('success');
       setSyncR2Message(data.message ?? 'Sync complete');
     } catch (err: unknown) {
+      setSyncR2Kind('error');
       setSyncR2Message(`Error: ${getErrorMessage(err)}`);
     } finally {
       setIsSyncingR2(false);
     }
   };
 
-  const handleDuplicated = useCallback((updated: Flipbook) => {
-    void onSave(updated);
-  }, [onSave]);
-
-  const handleNotify = useCallback((msg: string) => {
+  const handleNotify = useCallback((msg: string, kind: 'success' | 'error' = 'success') => {
+    setSyncR2Kind(kind);
     setSyncR2Message(msg);
     setTimeout(() => setSyncR2Message(null), 4000);
   }, []);
 
+  const handleDuplicated = useCallback(
+    (copy: Flipbook) => {
+      onDuplicated?.(copy);
+    },
+    [onDuplicated]
+  );
+
   if (isFetchingPayload) {
     return (
-      <div className="flex items-center justify-center w-full h-screen bg-[#EDF1F5]">
-        <div className="w-8 h-8 border-2 border-[#0145F2] border-t-transparent rounded-full animate-spin" />
+      <div className="flex flex-col items-center justify-center gap-3 w-full h-screen bg-[#EDF1F5]">
+        <div className="w-9 h-9 border-[3px] border-[#0145F2] border-t-transparent rounded-full animate-spin" />
+        <p className="text-xs font-semibold text-[#64748B]">Loading Studio...</p>
       </div>
     );
   }
 
-  return (
-    <div className="flex flex-col h-screen bg-[#EDF1F5] overflow-hidden">
-      <header className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white border-b border-[#DCE3EC] flex-shrink-0 z-30">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => setMobileToolsOpen(true)}
-            aria-label="Open studio tools"
-            className="lg:hidden p-1.5 rounded-lg border border-[#DCE3EC] text-[#5A657D] hover:text-[#0145F2]"
-          >
-            <PanelLeft size={16} />
-          </button>
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to dashboard"
-            className="flex items-center gap-1.5 text-xs font-medium text-[#5A657D] hover:text-[#0A1128] transition-colors"
-          >
-            <ArrowLeft size={16} />
-            <span className="hidden sm:inline">Back</span>
-          </button>
-          <div className="hidden sm:block w-px h-5 bg-[#DCE3EC]" />
-          <span className="text-sm font-semibold text-[#0A1128] truncate max-w-xs">
-            {initialFlipbook.title}
-          </span>
-          {fetchError && (
-            <span className="text-xs text-amber-600 flex items-center gap-1">
-              <AlertCircle size={12} />
-              Offline mode
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 flex-shrink-0">
-          <button
-            type="button"
-            onClick={undo}
-            disabled={undoStack.length === 0}
-            aria-label="Undo"
-            className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#0A1128] hover:bg-[#EDF1F5] disabled:opacity-30 transition-colors"
-          >
-            <RotateCcw size={15} />
-          </button>
-          <button
-            type="button"
-            onClick={redo}
-            disabled={redoStack.length === 0}
-            aria-label="Redo"
-            className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#0A1128] hover:bg-[#EDF1F5] disabled:opacity-30 transition-colors"
-          >
-            <RotateCw size={15} />
-          </button>
-
-          <div className="hidden sm:block w-px h-5 bg-[#DCE3EC]" />
-
-          {saveStatus.isSaving ? (
-            <span className="text-xs text-[#5A657D] flex items-center gap-1.5">
-              <span className="w-3.5 h-3.5 border-2 border-[#5A657D]/30 border-t-[#5A657D] rounded-full animate-spin" />
-              Saving…
-            </span>
-          ) : saveStatus.saveError ? (
-            <span className="text-xs text-red-500 flex items-center gap-1.5">
-              <AlertCircle size={13} />
-              Save failed
-            </span>
-          ) : saveStatus.lastSavedAt ? (
-            <span className="text-xs text-[#5A657D] flex items-center gap-1.5">
-              <CheckCircle2 size={13} className="text-green-500" />
-              <span className="hidden sm:inline">Saved</span>
-            </span>
-          ) : null}
-
-          {initialFlipbook.slug && (
-            <a
-              href={`/s/${initialFlipbook.slug}`}
-              target="_blank"
-              rel="noreferrer"
-              className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-[#5A657D] hover:text-[#0145F2] px-3 py-1.5 rounded-lg border border-[#DCE3EC] hover:border-[#0145F2]/40 transition-colors"
-            >
-              <ExternalLink size={13} />
-              Preview
-            </a>
-          )}
-
-          <button
-            type="button"
-            onClick={onPublish}
-            className="flex items-center gap-1.5 text-xs font-semibold text-[#0145F2] bg-[#E0E8FF] hover:bg-[#0145F2] hover:text-white px-3.5 py-1.5 rounded-lg transition-colors"
-          >
-            <Share2 size={13} />
-            <span className="hidden sm:inline">Share</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleSaveNow()}
-            disabled={saveStatus.isSaving}
-            className="flex items-center gap-1.5 text-xs font-bold text-white bg-[#0145F2] hover:bg-[#0035C0] px-4 py-1.5 rounded-lg transition-colors shadow-sm disabled:opacity-50"
-          >
-            <Save size={13} />
-            <span className="hidden sm:inline">Save</span>
-          </button>
-        </div>
-      </header>
-
-      <div className="flex flex-1 overflow-hidden relative">
-        {mobileToolsOpen && (
-          <div
-            onClick={() => setMobileToolsOpen(false)}
-            className="fixed inset-0 bg-[#0A1128]/30 backdrop-blur-sm z-30 lg:hidden"
-          />
-        )}
-        <aside
-          className={
-            `fixed inset-y-0 left-0 w-80 xl:w-96 bg-white border-r border-[#DCE3EC] flex flex-col flex-shrink-0 z-40 transition-transform duration-200 lg:static lg:translate-x-0 lg:z-20 ` +
-            (mobileToolsOpen ? 'translate-x-0' : '-translate-x-full')
-          }
-        >
-          <div className="flex items-center justify-between px-3 py-2 border-b border-[#DCE3EC] lg:hidden">
-            <span className="text-xs font-bold text-[#0A1128]">Studio Tools</span>
-            <button
-              type="button"
-              onClick={() => setMobileToolsOpen(false)}
-              aria-label="Close studio tools"
-              className="p-1 rounded text-[#5A657D] hover:text-[#0A1128]"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <div className="flex border-b border-[#DCE3EC] bg-[#EDF1F5] p-1.5 gap-1">
-            {TABS.map(tab => (
+  const sidebarInner = (
+    <>
+      <div className="p-2 border-b border-slate-200/80 bg-[#EDF1F5]/75">
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#EDF1F5] border border-slate-200/80">
+          {TABS.map((tab) => {
+            const active = sidebarTab === tab.key;
+            return (
               <button
                 key={tab.key}
                 type="button"
                 onClick={() => handleTabChange(tab.key)}
-                aria-pressed={sidebarTab === tab.key}
-                className={
-                  `flex-1 py-2 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 transition-colors ` +
-                  (sidebarTab === tab.key
-                    ? 'bg-white text-[#0145F2] shadow-sm'
-                    : 'text-[#5A657D] hover:text-[#0A1128]')
-                }
+                aria-pressed={active}
+                className={`relative py-2 text-xs font-bold rounded-lg flex items-center justify-center gap-1.5 transition-colors duration-150 ${
+                  active ? 'text-[#0145F2]' : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
               >
-                {tab.icon}
-                {tab.label}
+                {active && (
+                  <motion.span
+                    layoutId="editor-sidebar-tab-pill"
+                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+                    className="absolute inset-0 rounded-lg bg-[#FFFFFF] border border-[#D6E2FF] shadow-xs"
+                  />
+                )}
+                <span className="relative z-10 flex items-center gap-1.5">
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                </span>
               </button>
-            ))}
-          </div>
+            );
+          })}
+        </div>
+      </div>
 
-          <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto p-3">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={sidebarTab}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="h-full"
+          >
             {sidebarTab === 'style' && ebookId && (
               <StyleAccordion
                 ebookId={ebookId}
@@ -399,168 +467,477 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 onNotify={handleNotify}
               />
             )}
-            {sidebarTab === 'interactions' && <InteractionsAccordion />}
-          </div>
+            {sidebarTab === 'interactions' && <InteractionsAccordion onNotify={handleNotify} />}
+          </motion.div>
+        </AnimatePresence>
+      </div>
 
-          {sidebarTab === 'settings' && (
-            <div className="border-t border-[#DCE3EC] p-3 space-y-3">
-              <div className="space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0A1128]">
-                  <Globe size={12} className="text-[#0145F2]" />
-                  Custom Domain
+      {sidebarTab === 'settings' && (
+        <div className="border-t border-slate-200/80 p-3.5 space-y-3 bg-[#EDF1F5]/40">
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
+              <Globe size={13} className="text-[#0145F2]" />
+              <span>Custom Domain</span>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="catalog.mybrand.com"
+                value={customDomainInput}
+                onChange={(e) => setCustomDomainInput(e.target.value)}
+                className="flex-1 min-w-0 text-xs rounded-lg border border-slate-200/90 bg-white px-2.5 py-2 text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0145F2] focus:ring-2 focus:ring-[#0145F2]/15 transition-all"
+              />
+              <button
+                type="button"
+                onClick={() => void handleAddCustomDomain()}
+                disabled={isDomainLoading || !customDomainInput.trim()}
+                className="px-3 py-1.5 text-xs font-bold bg-[#0145F2] hover:bg-[#0037C8] disabled:opacity-50 text-white rounded-lg transition-all active:scale-95"
+              >
+                {isDomainLoading ? '…' : 'Connect'}
+              </button>
+            </div>
+            {domainMessage && <p className="text-xs text-[#475569]">{domainMessage}</p>}
+            {activeDomainRecord && (
+              <div className="p-2.5 bg-[#EEF3FF] border border-[#D6E2FF] rounded-lg text-xs text-[#0F172A] space-y-1">
+                <div className="flex justify-between gap-2">
+                  <span className="font-bold truncate">{activeDomainRecord.domain}</span>
+                  <span className="text-[10px] font-extrabold text-[#0145F2] uppercase shrink-0">
+                    SSL: {activeDomainRecord.sslStatus ?? 'Pending'}
+                  </span>
                 </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="catalog.mybrand.com"
-                    value={customDomainInput}
-                    onChange={e => setCustomDomainInput(e.target.value)}
-                    className="flex-1 text-xs rounded-lg border border-[#DCE3EC] bg-white px-2.5 py-2 text-[#0A1128] placeholder-[#DCE3EC] focus:outline-none focus:border-[#0145F2]"
-                  />
+                {activeDomainRecord.verificationDns && (
+                  <p className="font-mono text-[10px] break-all text-[#475569]">
+                    CNAME {activeDomainRecord.verificationDns.name} → {activeDomainRecord.verificationDns.value}
+                  </p>
+                )}
+                <div className="flex items-center justify-between gap-2 pt-0.5">
                   <button
                     type="button"
-                    onClick={() => void handleAddCustomDomain()}
-                    disabled={isDomainLoading || !customDomainInput.trim()}
-                    className="px-2.5 py-1.5 text-xs font-semibold bg-[#0145F2] hover:bg-[#0035C0] disabled:opacity-50 text-white rounded-lg transition-colors"
+                    onClick={() => void handleVerifyCustomDomain()}
+                    disabled={isDomainLoading}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0145F2] hover:underline"
                   >
-                    {isDomainLoading ? '…' : 'Connect'}
+                    <RefreshCw size={10} className={isDomainLoading ? 'animate-spin' : ''} />
+                    <span>Check DNS &amp; SSL</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleRemoveCustomDomain()}
+                    disabled={isDomainLoading}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#DC2626] hover:underline"
+                  >
+                    <Trash2 size={10} />
+                    <span>Disconnect</span>
                   </button>
                 </div>
-                {domainMessage && <p className="text-xs text-[#5A657D]">{domainMessage}</p>}
-                {activeDomainRecord && (
-                  <div className="p-2 bg-[#E0E8FF] rounded-lg text-xs text-[#0A1128] space-y-1">
-                    <div className="flex justify-between">
-                      <span className="font-semibold truncate">{activeDomainRecord.domain}</span>
-                      <span className="text-[10px] font-bold text-[#0145F2]">SSL: {activeDomainRecord.sslStatus ?? 'Pending'}</span>
-                    </div>
-                    {activeDomainRecord.verificationDns && (
-                      <p className="font-mono text-[10px] break-all text-[#5A657D]">
-                        CNAME {activeDomainRecord.verificationDns.name} → {activeDomainRecord.verificationDns.value}
-                      </p>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void handleVerifyCustomDomain()}
-                      disabled={isDomainLoading}
-                      className="flex items-center gap-1 text-[11px] text-[#0145F2] hover:underline"
-                    >
-                      <RefreshCw size={10} className={isDomainLoading ? 'animate-spin' : ''} />
-                      Check DNS & SSL
-                    </button>
-                  </div>
-                )}
               </div>
+            )}
+          </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0A1128]">
-                  <Cloud size={12} className="text-[#0145F2]" />
-                  Sync to R2
+          <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
+              <Cloud size={13} className="text-[#0145F2]" />
+              <span>Sync to R2</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleSyncToR2()}
+              disabled={isSyncingR2}
+              className="text-xs font-bold text-[#0145F2] hover:text-[#0037C8] hover:underline disabled:opacity-50 inline-flex items-center gap-1 active:scale-95 transition-all"
+            >
+              <Cloud size={12} className={isSyncingR2 ? 'animate-bounce' : ''} />
+              <span>{isSyncingR2 ? 'Syncing…' : 'Sync Pages'}</span>
+            </button>
+          </div>
+          {syncR2Message && <p className="text-xs text-[#475569]">{syncR2Message}</p>}
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <div className="flex flex-col h-screen bg-[#EDF1F5] overflow-hidden">
+      <header className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.03)] flex-shrink-0 z-30">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileToolsOpen(true)}
+            aria-label="Open studio tools"
+            className="lg:hidden p-2 rounded-lg border border-slate-200/90 bg-[#EDF1F5] text-[#475569] hover:text-[#0145F2] hover:bg-[#EEF3FF] transition-all active:scale-95"
+          >
+            <PanelLeft size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleBackClick()}
+            aria-label="Back to dashboard"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EDF1F5] hover:bg-[#EEF3FF] border border-slate-200/80 text-xs font-bold text-[#475569] hover:text-[#0145F2] transition-all active:scale-95"
+          >
+            <ArrowLeft size={15} />
+            <span className="hidden sm:inline">Back</span>
+          </button>
+          <div className="hidden sm:block w-px h-5 bg-slate-200" />
+          <span className="text-sm font-extrabold text-[#0F172A] truncate max-w-xs">
+            {storeFlipbook?.title || initialFlipbook.title}
+          </span>
+          {fetchError && (
+            <span className="text-xs text-amber-600 flex items-center gap-1 font-semibold">
+              <AlertCircle size={12} />
+              Offline mode
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="inline-flex items-center rounded-lg bg-[#EDF1F5] border border-slate-200/80 p-0.5">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={undoStack.length === 0}
+              aria-label="Undo"
+              title="Undo (Cmd/Ctrl+Z)"
+              className="p-1.5 rounded-lg text-[#475569] hover:text-[#0F172A] hover:bg-white disabled:opacity-30 transition-all active:scale-95"
+            >
+              <RotateCcw size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={redoStack.length === 0}
+              aria-label="Redo"
+              title="Redo (Cmd/Ctrl+Shift+Z)"
+              className="p-1.5 rounded-lg text-[#475569] hover:text-[#0F172A] hover:bg-white disabled:opacity-30 transition-all active:scale-95"
+            >
+              <RotateCw size={14} />
+            </button>
+          </div>
+
+          <div className="hidden sm:block w-px h-5 bg-slate-200" />
+
+          <AnimatePresence mode="wait">
+            {saveStatus.isSaving ? (
+              <motion.span
+                key="saving"
+                initial={{ opacity: 0, y: 2 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -2 }}
+                className="text-xs font-semibold text-[#475569] flex items-center gap-1.5 px-2"
+              >
+                <span className="w-3.5 h-3.5 border-2 border-[#0145F2]/30 border-t-[#0145F2] rounded-full animate-spin" />
+                <span className="hidden sm:inline">Saving…</span>
+              </motion.span>
+            ) : saveStatus.saveError ? (
+              <motion.span
+                key="error"
+                initial={{ opacity: 0, y: 2 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -2 }}
+                className="text-xs font-semibold text-[#DC2626] flex items-center gap-1.5 px-2"
+              >
+                <AlertCircle size={13} />
+                <span>Save failed</span>
+              </motion.span>
+            ) : saveStatus.lastSavedAt ? (
+              <motion.span
+                key="saved"
+                initial={{ opacity: 0, y: 2 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -2 }}
+                className="text-xs font-semibold text-emerald-600 flex items-center gap-1.5 px-2"
+              >
+                <CheckCircle2 size={13} />
+                <span className="hidden sm:inline">Saved</span>
+              </motion.span>
+            ) : null}
+          </AnimatePresence>
+
+          <div className="inline-flex items-center rounded-lg bg-[#EDF1F5] border border-slate-200/80 p-0.5">
+            <button
+              type="button"
+              onClick={() => void handleTogglePreviewMode('edit')}
+              aria-pressed={studioMode === 'edit'}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold transition-all ${
+                studioMode === 'edit' ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#475569] hover:text-[#0F172A]'
+              }`}
+            >
+              <Pencil size={12} />
+              <span className="hidden sm:inline">Edit</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleTogglePreviewMode('preview')}
+              aria-pressed={studioMode === 'preview'}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold transition-all ${
+                studioMode === 'preview' ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#475569] hover:text-[#0F172A]'
+              }`}
+            >
+              <Eye size={12} />
+              <span className="hidden sm:inline">Live Preview</span>
+            </button>
+          </div>
+
+          <a
+            href={externalPreviewUrl}
+            target="_blank"
+            rel="noreferrer"
+            title="Open full reader in new tab"
+            className="hidden md:inline-flex items-center gap-1.5 text-xs font-bold text-[#475569] hover:text-[#0145F2] bg-[#EDF1F5] hover:bg-[#EEF3FF] px-3 py-1.5 rounded-lg border border-slate-200/80 transition-all active:scale-95"
+          >
+            <ExternalLink size={13} />
+            <span>Open Reader</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={onPublish}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0145F2] bg-[#EEF3FF] hover:bg-[#0145F2] hover:text-white border border-[#D6E2FF] px-3.5 py-1.5 rounded-lg transition-all active:scale-95"
+          >
+            <Share2 size={13} />
+            <span className="hidden sm:inline">Share</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleSaveNow()}
+            disabled={saveStatus.isSaving}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-[#0145F2] hover:bg-[#0037C8] px-4 py-1.5 rounded-lg transition-all active:scale-95 shadow-[0_6px_18px_rgba(1,69,242,0.22)] disabled:opacity-50"
+          >
+            <Save size={13} />
+            <span className="hidden sm:inline">Save</span>
+          </button>
+        </div>
+      </header>
+
+      <div className="flex flex-1 overflow-hidden relative">
+        <AnimatePresence>
+          {mobileToolsOpen && (
+            <div className="fixed inset-0 z-40 lg:hidden flex">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                onClick={() => setMobileToolsOpen(false)}
+                className="fixed inset-0 bg-[#0F172A]/25 backdrop-blur-xs"
+              />
+              <motion.aside
+                initial={{ x: '-100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '-100%' }}
+                transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+                className="relative z-10 w-80 max-w-[85vw] bg-white border-r border-slate-200/90 flex flex-col h-full shadow-2xl"
+              >
+                <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-slate-200/80">
+                  <span className="text-xs font-extrabold text-[#0F172A]">Studio Tools</span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileToolsOpen(false)}
+                    aria-label="Close studio tools"
+                    className="p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition-colors active:scale-95"
+                  >
+                    <X size={16} />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleSyncToR2()}
-                  disabled={isSyncingR2}
-                  className="text-xs font-semibold text-[#0145F2] hover:underline disabled:opacity-50 flex items-center gap-1"
-                >
-                  <Cloud size={11} className={isSyncingR2 ? 'animate-bounce' : ''} />
-                  {isSyncingR2 ? 'Syncing…' : 'Sync Pages'}
-                </button>
-              </div>
-              {syncR2Message && <p className="text-xs text-[#5A657D]">{syncR2Message}</p>}
+                {sidebarInner}
+              </motion.aside>
             </div>
           )}
+        </AnimatePresence>
+
+        <aside className="hidden lg:flex w-80 xl:w-96 bg-white border-r border-slate-200/80 flex-col flex-shrink-0 z-20">
+          {sidebarInner}
         </aside>
 
-        <main className="flex-1 flex flex-col overflow-hidden">
-          <div className="flex-1 flex overflow-hidden">
-            <div className="flex-1 flex flex-col p-4 overflow-hidden">
-              <div className="flex-1 overflow-hidden">
-                <EditorPageCanvas
-                  pageImageUrl={pageImageUrl}
-                  pageLabel={pageLabel}
+        <main className="flex-1 flex flex-col overflow-hidden relative">
+          <AnimatePresence>
+            {syncR2Message && (
+              <motion.div
+                initial={{ opacity: 0, y: -10, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -10, scale: 0.97 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className={`absolute top-3 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-lg text-white text-xs font-semibold shadow-lg pointer-events-none ${
+                  syncR2Kind === 'error' ? 'bg-[#DC2626]' : 'bg-[#0F172A]'
+                }`}
+              >
+                {syncR2Message}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {studioMode === 'preview' ? (
+            <div className="flex-1 overflow-hidden relative">
+              <Suspense
+                fallback={
+                  <div className="w-full h-full flex items-center justify-center bg-[#EDF1F5]">
+                    <div className="w-8 h-8 border-2 border-[#0145F2] border-t-transparent rounded-full animate-spin" />
+                  </div>
+                }
+              >
+                <FlipbookViewer
+                  flipbook={livePreviewFlipbook}
+                  isEditorPreview={true}
+                  readerMode="owner"
+                  onShare={onPublish}
                 />
-              </div>
+              </Suspense>
+            </div>
+          ) : (
+            <div className="flex-1 flex overflow-hidden">
+              <div className="flex-1 flex flex-col p-4 overflow-hidden">
+                <div className="flex-1 overflow-hidden">
+                  <EditorPageCanvas
+                    pageLabel={currentPageLabel}
+                    spreadMode={spreadMode}
+                    canStepPrev={canStepPrev}
+                    canStepNext={canStepNext}
+                    onStepPrev={handleStepPrev}
+                    onStepNext={handleStepNext}
+                    onNotify={handleNotify}
+                  />
+                </div>
 
-              <div className="flex items-center justify-center gap-3 mt-3 flex-shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setZoomLevel(Math.max(50, zoomLevel - 10))}
-                  aria-label="Zoom out"
-                  className="p-1.5 rounded-lg border border-[#DCE3EC] bg-white text-[#5A657D] hover:text-[#0A1128] hover:border-[#0145F2]/40 transition-colors"
-                >
-                  <ZoomOut size={14} />
-                </button>
-                <span className="text-xs text-[#5A657D] w-10 text-center">{zoomLevel}%</span>
-                <button
-                  type="button"
-                  onClick={() => setZoomLevel(Math.min(200, zoomLevel + 10))}
-                  aria-label="Zoom in"
-                  className="p-1.5 rounded-lg border border-[#DCE3EC] bg-white text-[#5A657D] hover:text-[#0A1128] hover:border-[#0145F2]/40 transition-colors"
-                >
-                  <ZoomIn size={14} />
-                </button>
+                <div className="flex items-center justify-center mt-3 flex-shrink-0">
+                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-[0_8px_24px_rgba(15,23,42,0.07)]">
+                    <div className="inline-flex items-center rounded-md bg-[#EDF1F5] p-0.5 mr-1">
+                      <button
+                        type="button"
+                        onClick={() => setSpreadMode('single')}
+                        aria-pressed={isSingleView}
+                        title="Single page view"
+                        className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all ${
+                          isSingleView ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#64748B] hover:text-[#0F172A]'
+                        }`}
+                      >
+                        1P
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSpreadMode('spread')}
+                        disabled={styleConfig.pageEffect.mode === 'onepage'}
+                        aria-pressed={!isSingleView}
+                        title="Two-page book spread view"
+                        className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all disabled:opacity-40 ${
+                          !isSingleView ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#64748B] hover:text-[#0F172A]'
+                        }`}
+                      >
+                        2P Book
+                      </button>
+                    </div>
 
-                <div className="w-px h-5 bg-[#DCE3EC]" />
+                    <div className="w-px h-4 bg-slate-200" />
 
-                <button
-                  type="button"
-                  onClick={() => setCurrentPageIndex(Math.max(0, currentPageIndex - 1))}
-                  disabled={currentPageIndex === 0}
-                  aria-label="Previous page"
-                  className="p-1.5 rounded-lg border border-[#DCE3EC] bg-white text-[#5A657D] hover:text-[#0A1128] hover:border-[#0145F2]/40 disabled:opacity-30 transition-colors"
-                >
-                  <ChevronLeft size={14} />
-                </button>
-                <span className="text-xs text-[#5A657D]">
-                  {currentPageIndex + 1} / {pageManifest.length}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCurrentPageIndex(Math.min(pageManifest.length - 1, currentPageIndex + 1))}
-                  disabled={currentPageIndex >= pageManifest.length - 1}
-                  aria-label="Next page"
-                  className="p-1.5 rounded-lg border border-[#DCE3EC] bg-white text-[#5A657D] hover:text-[#0A1128] hover:border-[#0145F2]/40 disabled:opacity-30 transition-colors"
-                >
-                  <ChevronRight size={14} />
-                </button>
-              </div>
+                    <button
+                      type="button"
+                      onClick={() => setZoomLevel(Math.max(50, zoomLevel - 10))}
+                      aria-label="Zoom out"
+                      className="p-1.5 rounded-lg text-[#475569] hover:text-[#0145F2] hover:bg-[#EEF3FF] transition-all active:scale-95"
+                    >
+                      <ZoomOut size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setZoomLevel(100)}
+                      title="Reset zoom to 100%"
+                      className="text-xs font-bold text-[#0F172A] hover:text-[#0145F2] w-11 text-center tabular-nums transition-colors"
+                    >
+                      {zoomLevel}%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setZoomLevel(Math.min(200, zoomLevel + 10))}
+                      aria-label="Zoom in"
+                      className="p-1.5 rounded-lg text-[#475569] hover:text-[#0145F2] hover:bg-[#EEF3FF] transition-all active:scale-95"
+                    >
+                      <ZoomIn size={14} />
+                    </button>
+
+                    <div className="w-px h-4 bg-slate-200 mx-1" />
+
+                    <button
+                      type="button"
+                      onClick={handleStepPrev}
+                      disabled={!canStepPrev}
+                      aria-label="Previous page"
+                      className="p-1.5 rounded-lg text-[#475569] hover:text-[#0145F2] hover:bg-[#EEF3FF] disabled:opacity-30 transition-all active:scale-95"
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <span className="text-xs font-bold text-[#475569] px-1 tabular-nums">
+                      {currentPageIndex + 1} / {pageManifest.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleStepNext}
+                      disabled={!canStepNext}
+                      aria-label="Next page"
+                      className="p-1.5 rounded-lg text-[#475569] hover:text-[#0145F2] hover:bg-[#EEF3FF] disabled:opacity-30 transition-all active:scale-95"
+                    >
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                </div>
 
               {pageManifest.length > 1 && (
-                <div className="flex gap-1.5 mt-2 overflow-x-auto pb-1 flex-shrink-0">
-                  {pageManifest.map((page, idx) => (
-                    <button
-                      key={page.pageId}
-                      type="button"
-                      onClick={() => setCurrentPageIndex(idx)}
-                      aria-label={`Go to page ${idx + 1}`}
-                      aria-pressed={idx === currentPageIndex}
-                      className={
-                        `flex-shrink-0 w-10 h-14 rounded border-2 overflow-hidden transition-colors ` +
-                        (idx === currentPageIndex ? 'border-[#0145F2]' : 'border-[#DCE3EC] hover:border-[#0145F2]/40')
-                      }
-                    >
-                      {page?.imageUrl ?? page.highResUrl ? (
-                        <img src={page?.imageUrl ?? page.highResUrl} alt={`Page ${idx + 1}`} className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full bg-[#EDF1F5] flex items-center justify-center text-[8px] text-[#5A657D]">
-                          {idx + 1}
-                        </div>
-                      )}
-                    </button>
-                  ))}
+                <div className="flex items-center gap-2 mt-2.5 px-1 overflow-x-auto pb-1 flex-shrink-0">
+                  {pageManifest.map((page, idx) => {
+                    const active = idx === currentPageIndex;
+                    return (
+                      <button
+                        key={page.pageId}
+                        type="button"
+                        onClick={() => setCurrentPageIndex(idx)}
+                        aria-label={`Go to page ${idx + 1}`}
+                        aria-pressed={active}
+                        className={
+                          `flex-shrink-0 w-10 h-14 rounded-lg border-2 overflow-hidden transition-all duration-150 ` +
+                          (active
+                            ? 'border-[#0145F2] ring-2 ring-[#EEF3FF] scale-[1.04] shadow-sm'
+                            : 'border-slate-200/90 hover:border-[#0145F2]/50 hover:-translate-y-0.5')
+                        }
+                      >
+                        {page?.imageUrl ?? page.highResUrl ? (
+                          <img src={page?.imageUrl ?? page.highResUrl} alt={`Page ${idx + 1}`} className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full bg-[#EDF1F5] flex items-center justify-center text-[9px] font-bold text-[#64748B] tabular-nums">
+                            {idx + 1}
+                          </div>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
 
-            {selectedInteractionId && sidebarTab === 'interactions' && (
-              <div className="w-64 border-l border-[#DCE3EC] bg-white flex-shrink-0 overflow-y-auto">
-                <div className="p-3 border-b border-[#DCE3EC]">
-                  <p className="text-xs font-semibold text-[#0A1128]">Hotspot Properties</p>
-                </div>
-                <InteractionPayloadEditor />
-              </div>
-            )}
-          </div>
+            <AnimatePresence>
+              {selectedInteractionId && sidebarTab === 'interactions' && (
+                <motion.div
+                  initial={{ opacity: 0, x: 24 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 24 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  className="w-72 border-l border-slate-200/80 bg-white flex-shrink-0 flex flex-col overflow-hidden"
+                >
+                  <div className="p-3 border-b border-slate-200/80 flex items-center justify-between">
+                    <p className="text-xs font-extrabold text-[#0F172A]">Hotspot Properties</p>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedInteractionId(null)}
+                      aria-label="Close hotspot properties"
+                      className="p-1 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition-colors active:scale-95"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                    <div className="flex-1 overflow-y-auto">
+                      <InteractionPayloadEditor onNotify={handleNotify} />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
         </main>
       </div>
     </div>

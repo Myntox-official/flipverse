@@ -1,0 +1,143 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"flipbook/server-go/internal/apperr"
+	"flipbook/server-go/internal/domain"
+	"flipbook/server-go/internal/platform/clerk"
+	"flipbook/server-go/internal/platform/postgres"
+	"flipbook/server-go/internal/repository"
+)
+
+func TestWebhookService_IdempotencyAndStaleTimestamp(t *testing.T) {
+	txm := postgres.NewTxManager(nil)
+	ledger := repository.NewWebhookEventRepo(txm)
+	users := repository.NewUserRepo(txm)
+	svc := NewWebhookService(txm, ledger, users)
+
+	t1 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	tOlder := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+	processed, err := svc.ProcessClerkEvent(context.Background(), clerk.WebhookEvent{
+		SvixID:    "svix_1",
+		Type:      "user.created",
+		Timestamp: t1.UnixMilli(),
+		Data: map[string]any{
+			"id":              "user_1",
+			"first_name":      "Fresh",
+			"last_name":       "Name",
+			"email_addresses": []any{map[string]any{"email_address": "fresh@example.com"}},
+		},
+	})
+	if err != nil || !processed {
+		t.Fatalf("expected first webhook to process, processed=%v err=%v", processed, err)
+	}
+
+	// Duplicate svix-id must be skipped idempotently
+	dupProcessed, err := svc.ProcessClerkEvent(context.Background(), clerk.WebhookEvent{
+		SvixID:    "svix_1",
+		Type:      "user.updated",
+		Timestamp: t1.UnixMilli(),
+		Data:      map[string]any{"id": "user_1", "first_name": "Duplicate"},
+	})
+	if err != nil || dupProcessed {
+		t.Fatalf("expected duplicate svix-id to be skipped, dupProcessed=%v err=%v", dupProcessed, err)
+	}
+
+	// Out-of-order older event with different svix-id must not overwrite newer user state
+	_, err = svc.ProcessClerkEvent(context.Background(), clerk.WebhookEvent{
+		SvixID:    "svix_2",
+		Type:      "user.updated",
+		Timestamp: tOlder.UnixMilli(),
+		Data:      map[string]any{"id": "user_1", "first_name": "Stale"},
+	})
+	if err != nil {
+		t.Fatalf("stale webhook err: %v", err)
+	}
+	u, err := users.GetByID(context.Background(), "user_1")
+	if err != nil || u.Name != "Fresh Name" {
+		t.Fatalf("expected Fresh Name preserved, got %+v", u)
+	}
+}
+
+func TestWorkspaceService_MultiTenantIsolationConcurrencyAndTransfer(t *testing.T) {
+	txm := postgres.NewTxManager(nil)
+	wsRepo := repository.NewWorkspaceRepo(txm)
+	auditRepo := repository.NewAuditRepo(txm)
+	svc := NewWorkspaceService(txm, wsRepo, auditRepo)
+
+	entA := domain.AuthIdentity{ClerkUserID: "ent_a", Email: "enta@example.com"}
+	entB := domain.AuthIdentity{ClerkUserID: "ent_b", Email: "entb@example.com"}
+	ed := domain.AuthIdentity{ClerkUserID: "usr_ed", Email: "editor@example.com"}
+
+	wsA, _, err := svc.ProvisionBilling(context.Background(), entA, domain.PlanEnterprise, "Alpha Corp", 2, domain.SubActive, "")
+	if err != nil {
+		t.Fatalf("provision org A: %v", err)
+	}
+	_, _, err = svc.ProvisionBilling(context.Background(), entB, domain.PlanEnterprise, "Beta Corp", 2, domain.SubActive, "")
+	if err != nil {
+		t.Fatalf("provision org B: %v", err)
+	}
+
+	// Cross-tenant isolation returns NOT_FOUND
+	if _, err := svc.ListMembers(context.Background(), wsA.ID, entB.ClerkUserID); !errors.Is(apperr.AsAppError(err), err) || apperr.AsAppError(err).Code != apperr.CodeNotFound {
+		t.Fatalf("expected NOT_FOUND on cross-tenant access, got %v", err)
+	}
+
+	// Concurrent invites at seat limit=2 (1 admin + 1 slot): exactly 1 succeeds, 1 hits QUOTA_EXCEEDED
+	var wg sync.WaitGroup
+	var okCount, quotaCount int
+	var mu sync.Mutex
+	emails := []string{"editor@example.com", "second@example.com"}
+	var acceptToken string
+
+	for _, em := range emails {
+		wg.Add(1)
+		go func(email string) {
+			defer wg.Done()
+			_, urlPath, err := svc.CreateInvitation(context.Background(), wsA.ID, entA, email, domain.RoleEditor)
+			mu.Lock()
+			defer mu.Unlock()
+			if err == nil {
+				okCount++
+				if email == "editor@example.com" {
+					acceptToken = urlPath[len("/invite/accept?token="):]
+				}
+			} else if apperr.AsAppError(err).Code == apperr.CodeQuotaExceeded {
+				quotaCount++
+			}
+		}(em)
+	}
+	wg.Wait()
+	if okCount != 1 || quotaCount != 1 {
+		t.Fatalf("expected 1 invite success and 1 QUOTA_EXCEEDED, got ok=%d quota=%d", okCount, quotaCount)
+	}
+
+	// If second@ won the race, revoke and invite editor@
+	if acceptToken == "" {
+		_, invs, _, _, _ := svc.ListInvitations(context.Background(), wsA.ID, entA.ClerkUserID)
+		_, _ = svc.RevokeInvitation(context.Background(), wsA.ID, invs[0].ID, entA.ClerkUserID)
+		_, urlPath, err := svc.CreateInvitation(context.Background(), wsA.ID, entA, "editor@example.com", domain.RoleEditor)
+		if err != nil {
+			t.Fatalf("create editor invite: %v", err)
+		}
+		acceptToken = urlPath[len("/invite/accept?token="):]
+	}
+
+	// Accept & Transfer Admin atomically
+	if _, _, err := svc.AcceptInvitation(context.Background(), acceptToken, ed); err != nil {
+		t.Fatalf("accept invite: %v", err)
+	}
+	if _, err := svc.TransferAdmin(context.Background(), wsA.ID, entA.ClerkUserID, ed.ClerkUserID, ""); err != nil {
+		t.Fatalf("transfer admin: %v", err)
+	}
+	logs, err := svc.ListAuditLogs(context.Background(), wsA.ID, ed.ClerkUserID, 10, 0)
+	if err != nil || len(logs) == 0 || logs[0].Action != "admin.transferred" {
+		t.Fatalf("expected admin.transferred in audit log, got %+v err=%v", logs, err)
+	}
+}

@@ -1,0 +1,163 @@
+package service
+
+import (
+	"context"
+	"net/http"
+
+	"flipbook/server-go/internal/apperr"
+	"flipbook/server-go/internal/config"
+	"flipbook/server-go/internal/domain"
+	"flipbook/server-go/internal/platform/clerk"
+	"flipbook/server-go/internal/repository"
+)
+
+// TxRunner runs callbacks inside an atomic database transaction.
+type TxRunner interface {
+	WithTx(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// AuthService orchestrates user access hydration, account deletion, and Clerk OAuth tokens.
+type AuthService struct {
+	cfg        config.Config
+	txm        TxRunner
+	users      *repository.UserRepo
+	workspaces *repository.WorkspaceRepo
+	clerk      *clerk.Client
+}
+
+// NewAuthService constructs an AuthService.
+func NewAuthService(
+	cfg config.Config,
+	txm TxRunner,
+	users *repository.UserRepo,
+	workspaces *repository.WorkspaceRepo,
+	clerkClient *clerk.Client,
+) *AuthService {
+	return &AuthService{
+		cfg:        cfg,
+		txm:        txm,
+		users:      users,
+		workspaces: workspaces,
+		clerk:      clerkClient,
+	}
+}
+
+// AccessSnapshot matches the /api/auth/me/access frontend contract.
+type AccessSnapshot struct {
+	User            map[string]any `json:"user"`
+	PlanConfig      map[string]any `json:"planConfig"`
+	Organization    any            `json:"organization"`
+	Organizations   []any          `json:"organizations"`
+	SharesUsedToday int            `json:"sharesUsedToday"`
+	Permissions     []string       `json:"permissions"`
+}
+
+// GetAccessSnapshot hydrates the authenticated user's profile, workspaces, and effective permissions.
+func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdentity) (AccessSnapshot, error) {
+	u, err := s.users.GetByID(ctx, id.ClerkUserID)
+	if err != nil {
+		// Auto-provision local representation on first request.
+		u = domain.User{
+			ID:            id.ClerkUserID,
+			Email:         id.Email,
+			Name:          id.Name,
+			Role:          domain.RoleViewer,
+			Plan:          domain.PlanFree,
+			BillingStatus: "free",
+		}
+	}
+	if u.IsSuspended {
+		return AccessSnapshot{}, apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+	}
+
+	ws, _, err := s.workspaces.EnsurePersonal(ctx, id.ClerkUserID, id.Email, id.Name)
+	if err != nil {
+		return AccessSnapshot{}, err
+	}
+	summaries, err := s.workspaces.ListForUser(ctx, id.ClerkUserID)
+	if err != nil {
+		return AccessSnapshot{}, err
+	}
+
+	orgs := make([]any, 0)
+	for _, sum := range summaries {
+		if sum.Workspace.Type == domain.WorkspaceEnterprise {
+			orgs = append(orgs, map[string]any{
+				"id":            sum.Workspace.ID,
+				"name":          sum.Workspace.Name,
+				"slug":          sum.Workspace.Slug,
+				"role":          sum.Role,
+				"status":        "active",
+				"billingStatus": sum.Workspace.SubscriptionStatus,
+			})
+		}
+	}
+
+	plan := ws.Plan
+	if u.Plan != "" && u.Plan != domain.PlanFree {
+		plan = u.Plan
+	}
+
+	perms := []string{"ebook:read", "ebook:generate", "ebook:edit"}
+	if plan == domain.PlanEnterprise && u.Role == domain.RoleViewer {
+		perms = []string{"ebook:read"}
+	}
+
+	var dailyLimit any = 0
+	if plan == domain.PlanStandard {
+		dailyLimit = 20
+	} else if plan == domain.PlanEnterprise {
+		dailyLimit = nil
+	}
+
+	return AccessSnapshot{
+		User: map[string]any{
+			"id":                   u.ID,
+			"name":                 u.Name,
+			"email":                u.Email,
+			"plan":                 plan,
+			"role":                 u.Role,
+			"isSuspended":          u.IsSuspended,
+			"ebooksGeneratedCount": u.EbooksGeneratedCount,
+			"billingStatus":        u.BillingStatus,
+		},
+		PlanConfig: map[string]any{
+			"slug":            plan,
+			"canShareLinks":   plan != domain.PlanFree,
+			"dailyShareLimit": dailyLimit,
+		},
+		Organization:    nil,
+		Organizations:   orgs,
+		SharesUsedToday: 0,
+		Permissions:     perms,
+	}, nil
+}
+
+// GetProviderOAuthToken retrieves a server-side OAuth access token via Clerk SDK v2.
+func (s *AuthService) GetProviderOAuthToken(ctx context.Context, clerkUserID, provider string, requiredScopes ...string) (clerk.OAuthTokenInfo, error) {
+	if s.clerk == nil {
+		return clerk.OAuthTokenInfo{}, apperr.New(http.StatusServiceUnavailable, apperr.CodeServiceUnavailable, "Clerk client is not configured.")
+	}
+	return s.clerk.FetchOAuthAccessToken(ctx, clerkUserID, provider, requiredScopes...)
+}
+
+// DeleteAccount removes all user-owned Neon records inside a transaction and optionally deletes the Clerk user.
+func (s *AuthService) DeleteAccount(ctx context.Context, clerkUserID string) error {
+	if err := s.txm.WithTx(ctx, func(txCtx context.Context) error {
+		return s.users.DeleteAccountCascade(txCtx, clerkUserID)
+	}); err != nil {
+		return err
+	}
+
+	if s.cfg.ClerkSecretKey != "" {
+		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, "https://api.clerk.com/v1/users/"+clerkUserID, nil)
+		if err == nil {
+			req.Header.Set("Authorization", "Bearer "+s.cfg.ClerkSecretKey)
+			client := &http.Client{Timeout: s.cfg.HTTPReadHeaderTimeout}
+			if resp, doErr := client.Do(req); doErr == nil {
+				_ = resp.Body.Close()
+			}
+		}
+	}
+	return nil
+}

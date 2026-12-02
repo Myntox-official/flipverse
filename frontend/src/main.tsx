@@ -4,6 +4,7 @@ import { ClerkProvider } from '@clerk/react';
 import App from './App';
 import { flipverseClerkAppearance, flipverseClerkLocalization } from './features/auth/config/clerkAppearance';
 import { RbacProvider } from './features/auth/hooks/useRbacContext';
+import { RootErrorBoundary } from './components/Errors/ErrorBoundaries';
 import { clientEnv } from './lib/env';
 import './index.css';
 
@@ -15,17 +16,19 @@ if (!clientEnv.clerkPublishableKey) {
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <ClerkProvider
-      publishableKey={clientEnv.clerkPublishableKey}
-      afterSignOutUrl="/"
-      signInUrl="/sign-in"
-      signUpUrl="/sign-up"
-      appearance={flipverseClerkAppearance}
-      localization={flipverseClerkLocalization}
-    >
-      <RbacProvider>
-        <App />
-      </RbacProvider>
-    </ClerkProvider>
+    <RootErrorBoundary>
+      <ClerkProvider
+        publishableKey={clientEnv.clerkPublishableKey}
+        afterSignOutUrl="/"
+        signInUrl="/sign-in"
+        signUpUrl="/sign-up"
+        appearance={flipverseClerkAppearance}
+        localization={flipverseClerkLocalization}
+      >
+        <RbacProvider>
+          <App />
+        </RbacProvider>
+      </ClerkProvider>
+    </RootErrorBoundary>
   </React.StrictMode>
 );

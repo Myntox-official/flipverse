@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "1212d820-2b04-4f60-ab30-c327e9e0ee55",
+  "receiptId": "bcea24c0-95d2-4eac-b107-c71bba756516",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
-  "input": "/Users/abby/Flipbook/.archify/architecture-flipverse-platform-20261126-234800/candidate.json",
+  "input": "/Users/abby/Flipbook/.archify/architecture-flipverse-platform-20261202-104000/candidate.json",
   "output": "/Users/abby/Flipbook/docs/diagrams/flipverse-architecture.html",
   "specification": {
-    "sha256": "ab8eba385ce3b30ce66e0827146568658de969a5ef18811f66020541c29653ee",
-    "bytes": 4875
+    "sha256": "c30b4c4f20b0c8e49eee14456f55c6eea388a23de0fcd80451876e8bae5a845c",
+    "bytes": 4921
   },
   "artifact": {
-    "sha256": "bfe92c0b771bcfc19bf76a48fd1675e1eca9df01a59e6c1667e93af214235fed",
-    "bytes": 955454
+    "sha256": "73cc9f0c1fb69f6c32779990ae7fab846471d2a1b1584c9693056a1ee5bfc65a",
+    "bytes": 962116
   }
 }

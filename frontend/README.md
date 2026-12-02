@@ -4,7 +4,7 @@
 
 # Flipverse Frontend (`flipbook-saas-frontend`)
 
-The browser client for **Flipverse** (`112` TypeScript/React modules), built on **React 18**, **TypeScript 5.6**, **Vite 8.3**, **Tailwind CSS 3.4**, **Zustand 5**, **Framer Motion 14**, **Clerk (`@clerk/react`)**, and **PDF.js (`pdfjs-dist`)**.
+The browser client for **Flipverse**, built on **React 18**, **TypeScript 5.6**, **Vite 8.3**, **Tailwind CSS 3.4**, **Zustand 5**, **Framer Motion**, **Clerk (`@clerk/react`)**, and **PDF.js (`pdfjs-dist`)**.
 
 ---
 
@@ -15,7 +15,7 @@ The browser client for **Flipverse** (`112` TypeScript/React modules), built on 
   - Canvas Surface: Canvas Cloud (`#EDF1F5`)
   - Elevated Cards & Drawers: Crisp White (`#FFFFFF`) with hairline slate borders (`border-slate-200/80`)
   - Ink Hierarchy: Primary `#0F172A`, Secondary `#475569`, Muted `#64748B`
-- **Geometry & Accessibility:** Uniform `rounded-lg` radius across cards, buttons, pills, inputs, and modals; `tabular-nums` on telemetry counters; `prefers-reduced-motion` support inside reveal-on-scroll primitives (`ScrollReveal`, `StaggerReveal`) and `HeroInteractivePreview`.
+- **Geometry & Accessibility:** Uniform `rounded-lg` radius across cards, buttons, pills, inputs, and modals; `tabular-nums` on telemetry counters; `prefers-reduced-motion` support inside reveal-on-scroll primitives (`ScrollReveal`, `StaggerReveal`) and `HeroInteractivePreview`; route/app `ErrorBoundaries` and canonical `ErrorPages`.
 
 ---
 
@@ -25,10 +25,10 @@ The browser client for **Flipverse** (`112` TypeScript/React modules), built on 
 
 *Interactive viewer: [Flipverse Frontend Module Tree (Archify)](../docs/diagrams/flipverse-frontend-tree.html)*
 
-- Entry & Routing: `src/App.tsx`, `src/constants/routes.ts`, `src/pages/` (`LandingPage`, `PricingPage`, `BillingPage`, `BillingSuccessPage`, `ShareReaderPage`)
-- Feature Domains: `src/features/auth/` (`useRbacContext.tsx`, `useProfile.ts`, `AccountPrivacyPanel.tsx`, `ProtectedRoute.tsx`, `SignInPage.tsx`, `SignUpPage.tsx`, `AuthModal.tsx`), `src/features/home/` (`HomePage`, `HeroInteractivePreview`, modular landing sections)
-- Workspace & 3D Studio Components: `src/components/Dashboard/` (`WorkspaceSidebar`, `DashboardView`, `WorkspaceStatsBar`, `FlipbookGrid`, `FlipbookTable`, `CardActionMenu`), `Editor/` (`EditorStudio`), `FlipbookViewer/`, `InteractiveBook/` (`InteractiveBookDemo`, `PagePeelCorner`), `Org/`, `Publishing/` (`PublishModal`), `SaaS/`, `layout/` (`Navbar`, `Footer`), `motion/` (`ScrollReveal`, `StaggerReveal`), `ui/` (`BrandLogo`)
-- State, Hooks & Guards: `src/hooks/` (`useAccessControl`, `useRazorpayCheckout`, `useDebounce`), `src/stores/` (`useEditorStore` with `useShallow`), `src/services/` (`api.ts`, `rbacApi.ts`, `pdfService.ts`), `src/lib/` (`env.ts`, `supabase.ts`)
+- **Entry & Routing:** `src/App.tsx`, `src/constants/routes.ts`, `src/pages/` (`LandingPage`, `PricingPage`, `BillingPage`, `BillingSuccessPage`, `ShareReaderPage`, `InviteAcceptPage`)
+- **Feature Domains:** `src/features/auth/` (`useRbacContext.tsx`, `useProfile.ts`, `AccountPrivacyPanel.tsx`, `ProtectedRoute.tsx`, `SignInPage.tsx`, `SignUpPage.tsx`, `AuthModal.tsx`), `src/features/home/` (`HomePage`, `HeroInteractivePreview`, modular landing sections)
+- **Workspace & 3D Studio:** `src/components/Dashboard/` (`WorkspaceSidebar`, `DashboardView`, `WorkspaceStatsBar`, `FlipbookGrid`, `FlipbookTable`, `CardActionMenu`), `Editor/` (`EditorStudio`), `FlipbookViewer/` (`FlipbookViewer`, `BookPageTurnStage`), `InteractiveBook/` (`InteractiveBookDemo`, `PagePeelCorner`), `Org/`, `Publishing/` (`PublishModal`), `Analytics/` (`AnalyticsView`, `AnalyticsCharts`), `Errors/` (`ErrorBoundaries`, `ErrorPages`), `SaaS/`, `ui/` (`Dropdown`, `RangeSlider`, `Toggle`, `Accordion`, `BrandLogo`)
+- **Networking, State & Guards:** `src/services/httpClient.ts` (single-flight 401 refresh, bounded GET retries, `AbortController`, RFC 9457 error normalization), `src/services/api.ts`, `src/services/rbacApi.ts`, `src/services/pdfService.ts`, `src/hooks/` (`useNetworkSync`, `useUnsavedChanges`, `useRazorpayCheckout`), `src/stores/` (`useEditorStore`), `src/lib/errors/`
 
 ---
 
@@ -36,10 +36,11 @@ The browser client for **Flipverse** (`112` TypeScript/React modules), built on 
 
 | View / Path | Component | Access |
 | :--- | :--- | :--- |
-| `/` | `LandingPage` -> `HomePage` | Public (Hero upload redirects unauthenticated users to auth) |
+| `/` | `LandingPage` -> `HomePage` | Public |
 | `/s/:token` & `/read/:token` | `ShareReaderPage` | Zero-login public link or passcode/lead/org-gated reader |
+| `/invite/accept` | `InviteAcceptPage` | Authenticated workspace invitation acceptance |
 | `/dashboard` | `DashboardView` | Authenticated (`ProtectedRoute`) |
-| `/pricing` | `PricingPage` | Public catalog (`GET /api/billing/plans`) + Razorpay checkout |
+| `/pricing` | `PricingPage` | Public catalog (`GET /api/plans`) + Razorpay checkout |
 | `/billing` & `/billing/success` | `BillingPage`, `BillingSuccessPage` | Authenticated (`ProtectedRoute`) |
 | `/account` | `AccountPrivacyPanel` | Authenticated (`ProtectedRoute`) |
 | `/sign-in` & `/sign-up` | `SignInPage`, `SignUpPage` | Clerk hosted/embedded auth views |
@@ -49,22 +50,22 @@ The browser client for **Flipverse** (`112` TypeScript/React modules), built on 
 
 ## Development & Scripts
 
-`vite.config.ts` proxies `/api/*` and `/uploads/*` requests during development to `http://localhost:3001` (with `503` JSON fallback if the backend is offline).
+`vite.config.ts` proxies `/api/*` and `/uploads/*` requests during development to the Go backend at `http://localhost:3001` (with `503` JSON fallback if offline).
 
 | Script | Command | Purpose |
 | :--- | :--- | :--- |
-| `npm run dev` | Vite dev server | Runs on `http://localhost:5173` |
-| `npm run build` | `tsc && vite build` | Typechecks and builds chunked production assets to `dist/` |
-| `npm run preview` | Vite preview server | Previews compiled production build |
-| `npm test` | `tsx` test runner | Runs `home_utils.test.ts`, `security.test.ts`, and `lazy_window.test.ts` |
+| `npm run dev` | `vite` | Runs dev server on `http://localhost:5173` |
+| `npm run build` | `tsc && vite build` | Typechecks and builds production assets to `dist/` |
+| `npm run preview` | `vite preview` | Previews compiled production build |
+| `npm test` | `jiti` test runner | Runs all `10` unit/resilience/security suites in `test/` |
 
 ### Environment Variables (`frontend/.env`)
+See [`frontend/.env.example`](.env.example):
 - `VITE_CLERK_PUBLISHABLE_KEY` — Clerk publishable key (required for auth UI).
-- `VITE_SUPABASE_URL` & `VITE_SUPABASE_ANON_KEY` — Client Supabase config (`lib/supabase.ts` blocks any JWT carrying `role: "service_role"` from loading in browser code).
-- `VITE_RAZORPAY_KEY_ID` — Public Razorpay Checkout Key ID only. Secret keys must never be placed in frontend env files.
-- `VITE_TURNSTILE_SITE_KEY` — Public Cloudflare Turnstile CAPTCHA site key (optional).
 - `VITE_APP_ORIGIN` — Canonical app origin (`http://localhost:5173` in local dev).
+- `VITE_RAZORPAY_KEY_ID` — Public Razorpay Checkout Key ID (optional; never place secret keys in `frontend/`).
+- `VITE_TURNSTILE_SITE_KEY` — Public Cloudflare Turnstile site key (optional).
 
 ### Verified Build & Test Metrics
-- **Production Bundle (`npm --prefix frontend run build`):** `tsc` + Vite `v8.3.8` transforms `2831` modules in `706ms` (`dist/index.html` `2.32 kB`, CSS `77.27 kB`, core bundle `241.35 kB`, split vendor chunks).
-- **Test Suites (`npm --prefix frontend test`):** `3 / 3` suites passing (`51` assertions across `home_utils.test.ts`, `security.test.ts`, and `lazy_window.test.ts`).
+- **Production Bundle (`npm --prefix frontend run build`):** `tsc` + Vite `v8.3.8` transforms `2848` modules in `697ms`.
+- **Test Suites (`npm --prefix frontend test`):** `10 / 10` suites passing (`dropdown`, `editor_zoom`, `home_utils`, `lazy_window`, `resilience_and_errors`, `security`, `share_access`, `slider`, `spread_layout`, `telemetry_charts`).

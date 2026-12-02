@@ -86,3 +86,78 @@ export const Accordion: React.FC<AccordionProps> = ({
     </div>
   );
 };
+
+export interface AccordionSectionProps {
+  isOpen: boolean;
+  onToggle: () => void;
+  title: React.ReactNode;
+  icon?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}
+
+export const AccordionSection: React.FC<AccordionSectionProps> = ({
+  isOpen,
+  onToggle,
+  title,
+  icon,
+  children,
+  className
+}) => {
+  return (
+    <div
+      className={cn(
+        'rounded-lg border bg-[#FFFFFF] transition-colors duration-200 overflow-hidden',
+        isOpen
+          ? 'border-[#0145F2]/35 shadow-[0_6px_20px_rgba(1,69,242,0.06)]'
+          : 'border-slate-200/80 hover:border-slate-300',
+        className
+      )}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+        className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[#0F172A] hover:bg-[#EDF1F5]/70 transition-colors active:bg-[#EEF3FF]/60"
+      >
+        <span className="flex items-center gap-2.5">
+          {icon && (
+            <span
+              className={cn(
+                'w-6 h-6 rounded-lg flex items-center justify-center transition-colors',
+                isOpen ? 'bg-[#EEF3FF] text-[#0145F2]' : 'bg-[#EDF1F5] text-[#0145F2]'
+              )}
+            >
+              {icon}
+            </span>
+          )}
+          <span>{title}</span>
+        </span>
+        <motion.span
+          animate={{ rotate: isOpen ? 180 : 0 }}
+          transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+          className={cn('shrink-0', isOpen ? 'text-[#0145F2]' : 'text-[#64748B]')}
+        >
+          <ChevronDown className="w-4 h-4" />
+        </motion.span>
+      </button>
+
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.div
+            key="accordion-section-body"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="overflow-hidden"
+          >
+            <div className="px-3.5 pb-3.5 pt-2.5 space-y-3 border-t border-slate-200/75">
+              {children}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};

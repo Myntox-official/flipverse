@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import {
+  AlertCircle,
   Check,
   Code2,
   Copy,
@@ -10,6 +11,7 @@ import {
   Link2,
   Lock,
   Plus,
+  Printer,
   QrCode,
   Share2,
   Shield,
@@ -22,6 +24,15 @@ import type { AccessMode, Flipbook, VisibilityMode } from '../../types';
 import { api } from '../../services/api';
 import { rbacApi, type AccessGrantDTO, type ShareLinkDTO } from '../../services/rbacApi';
 import { useAccessControl } from '../../hooks/useAccessControl';
+import {
+  computeShareLinkStatus,
+  resolveEmbedTargetUrl,
+  resolveShareTargetUrl,
+  syncPolicyFromAccessMode,
+  syncPolicyFromVisibility
+} from '../../utils/shareAccessUtils';
+import { SelectDropdown } from '../ui/Dropdown';
+import { Toggle } from '../ui/Toggle';
 
 interface PublishModalProps {
   flipbook: Flipbook;
@@ -38,7 +49,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   onClose,
   onFlipbookUpdated
 }) => {
-  const { canShare, quotas, plan, refreshAccess } = useAccessControl();
+  const { canShare, canEdit, quotas, plan, refreshAccess } = useAccessControl();
   const [activeTab, setActiveTab] = useState<ModalTab>('link');
   const [shareLinks, setShareLinks] = useState<ShareLinkDTO[]>([]);
   const [grants, setGrants] = useState<AccessGrantDTO[]>([]);
@@ -60,7 +71,8 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     (flipbook.allowedEmbedOrigins || []).join(', ')
   );
   const [requireLogin, setRequireLogin] = useState<boolean>(flipbook.visibility === 'restricted');
-  const [passcodeInput, setPasscodeInput] = useState<string>('');
+  const [linkPasscodeInput, setLinkPasscodeInput] = useState<string>('');
+  const [bookPasscodeInput, setBookPasscodeInput] = useState<string>('');
   const [expiresAt, setExpiresAt] = useState<string>('');
   const [maxViews, setMaxViews] = useState<string>('');
   const [linkLabel, setLinkLabel] = useState<string>('Instant Share & QR Link');
@@ -75,24 +87,46 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   );
 
   const [memberEmail, setMemberEmail] = useState<string>('');
+  const [grantExpiresAt, setGrantExpiresAt] = useState<string>('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const [copiedLink, setCopiedLink] = useState<boolean>(false);
-  const [copiedEmbed, setCopiedEmbed] = useState<boolean>(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [qrDownloadPngUrl, setQrDownloadPngUrl] = useState<string>('');
   const [qrSvgDataUrl, setQrSvgDataUrl] = useState<string>('');
   const [embedWidth, setEmbedWidth] = useState<string>('100%');
   const [embedHeight, setEmbedHeight] = useState<string>('600px');
+  const [qrUseDirectPublic, setQrUseDirectPublic] = useState<boolean>(false);
+
+  const activeLinks = useMemo(
+    () => shareLinks.filter((l) => computeShareLinkStatus(l) === 'active'),
+    [shareLinks]
+  );
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
-  const activeShareToken = selectedToken || shareLinks.find((l) => !l.revokedAt)?.token || '';
-  const shareUrl = activeShareToken
-    ? `${origin}/s/${activeShareToken}`
-    : `${origin}/view/${flipbook.id}`;
-  const embedUrl = `${origin}/embed/${flipbook.id}`;
-  const iframeSnippet = `<iframe src="${embedUrl}" width="${embedWidth}" height="${embedHeight}" frameborder="0" allowfullscreen allow="clipboard-write" style="border: 1px solid #DCE3EC; border-radius: 8px; box-shadow: 0 8px 24px rgba(1,69,242,0.08);"></iframe>`;
+  const resolvedSelectedToken =
+    selectedToken && activeLinks.some((l) => l.token === selectedToken)
+      ? selectedToken
+      : activeLinks[0]?.token || '';
+  const selectedLinkObj = activeLinks.find((l) => l.token === resolvedSelectedToken) || null;
+
+  const shareTarget = resolveShareTargetUrl({
+    origin,
+    flipbook,
+    activeShareToken: qrUseDirectPublic && visibility === 'public' ? '' : resolvedSelectedToken,
+    visibility
+  });
+  const shareUrl = shareTarget.url;
+
+  const embedTarget = resolveEmbedTargetUrl({
+    origin,
+    flipbook,
+    activeShareToken: resolvedSelectedToken,
+    visibility
+  });
+  const iframeSnippet = `<iframe src="${embedTarget.url}" width="${embedWidth}" height="${embedHeight}" frameborder="0" allowfullscreen allow="clipboard-write" style="border: 1px solid #DCE3EC; border-radius: 8px; box-shadow: 0 8px 24px rgba(1,69,242,0.08);"></iframe>`;
 
   const loadShareData = useCallback(async () => {
     if (!isOpen) return;
@@ -100,18 +134,60 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     try {
       const [linksRes, grantsRes] = await Promise.all([
         rbacApi.listShareLinks(flipbook.id).catch(() => []),
-        rbacApi.listAccessGrants(flipbook.id).catch(() => [])
+        canEdit ? rbacApi.listAccessGrants(flipbook.id).catch(() => []) : Promise.resolve([])
       ]);
       setShareLinks(linksRes);
       setGrants(grantsRes);
-      const firstActive = linksRes.find((l) => !l.revokedAt);
+      const firstActive = linksRes.find((l) => computeShareLinkStatus(l) === 'active');
       if (firstActive) {
         setSelectedToken(firstActive.token);
+      } else {
+        setSelectedToken('');
       }
     } finally {
       setLoadingLinks(false);
     }
-  }, [flipbook.id, isOpen]);
+  }, [flipbook.id, isOpen, canEdit]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const initVis: VisibilityMode =
+      flipbook.visibility ||
+      (flipbook.publishStatus === 'draft' || flipbook.status === 'draft'
+        ? 'private'
+        : flipbook.publishStatus === 'published'
+          ? 'public'
+          : 'unlisted');
+    setVisibility(initVis);
+    setAccessMode(
+      flipbook.accessMode ||
+        (initVis === 'restricted'
+          ? 'grant_only'
+          : flipbook.passwordProtected || flipbook.hasPassword || flipbook.status === 'password'
+            ? 'passcode'
+            : 'public_link')
+    );
+    setAllowedOriginsInput((flipbook.allowedEmbedOrigins || []).join(', '));
+    setRequireLogin(initVis === 'restricted');
+    setLinkPasscodeInput('');
+    setBookPasscodeInput('');
+    setAllowDownload(flipbook.allowDownload ?? flipbook.settings?.navigation?.allowDownload ?? true);
+    setAllowPrint(flipbook.allowPrint ?? flipbook.settings?.navigation?.allowPrint ?? true);
+    setAllowAiAssistant(flipbook.allowAiAssistant ?? true);
+    setSelectedToken(flipbook.defaultShareToken || '');
+    setQrUseDirectPublic(false);
+    setStatusMessage(null);
+    setErrorMessage(null);
+  }, [flipbook, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     void loadShareData();
@@ -122,21 +198,23 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     QRCode.toDataURL(shareUrl, {
       width: 300,
       margin: 2,
-      color: {
-        dark: '#0A1128',
-        light: '#FFFFFF'
-      }
+      color: { dark: '#0A1128', light: '#FFFFFF' }
     })
       .then((url) => setQrDataUrl(url))
+      .catch(() => {});
+
+    QRCode.toDataURL(shareUrl, {
+      width: 640,
+      margin: 3,
+      color: { dark: '#0A1128', light: '#FFFFFF' }
+    })
+      .then((url) => setQrDownloadPngUrl(url))
       .catch(() => {});
 
     QRCode.toString(shareUrl, {
       type: 'svg',
       margin: 2,
-      color: {
-        dark: '#0A1128',
-        light: '#FFFFFF'
-      }
+      color: { dark: '#0A1128', light: '#FFFFFF' }
     })
       .then((svg) => setQrSvgDataUrl(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`))
       .catch(() => {});
@@ -144,32 +222,122 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
   if (!isOpen) return null;
 
-  const copyToClipboard = (text: string, type: 'link' | 'embed') => {
-    navigator.clipboard.writeText(text);
-    if (type === 'link') {
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2000);
-    } else {
-      setCopiedEmbed(true);
-      setTimeout(() => setCopiedEmbed(false), 2000);
+  const hasExistingPassword = Boolean(flipbook.passwordProtected || flipbook.hasPassword || flipbook.status === 'password');
+
+  const savedVisibility: VisibilityMode =
+    flipbook.visibility ||
+    (flipbook.publishStatus === 'draft' || flipbook.status === 'draft'
+      ? 'private'
+      : flipbook.publishStatus === 'published'
+        ? 'public'
+        : 'unlisted');
+  const savedAccessMode: AccessMode =
+    flipbook.accessMode ||
+    (savedVisibility === 'restricted'
+      ? 'grant_only'
+      : hasExistingPassword
+        ? 'passcode'
+        : 'public_link');
+  const hasUnsavedAccessChanges =
+    canEdit &&
+    (visibility !== savedVisibility ||
+      accessMode !== savedAccessMode ||
+      Boolean(bookPasscodeInput.trim()) ||
+      allowedOriginsInput.trim() !== (flipbook.allowedEmbedOrigins || []).join(', ').trim() ||
+      allowDownload !== (flipbook.allowDownload ?? flipbook.settings?.navigation?.allowDownload ?? true) ||
+      allowPrint !== (flipbook.allowPrint ?? flipbook.settings?.navigation?.allowPrint ?? true) ||
+      allowAiAssistant !== (flipbook.allowAiAssistant ?? true));
+
+  const copyToClipboard = async (text: string, key: string) => {
+    await navigator.clipboard.writeText(text).catch(() => {});
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+  };
+
+  const handleCopyQrPng = async () => {
+    if (!qrDownloadPngUrl) return;
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const res = await fetch(qrDownloadPngUrl);
+        const blob = await res.blob();
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        setCopiedKey('qr-img');
+        setTimeout(() => setCopiedKey((prev) => (prev === 'qr-img' ? null : prev)), 2000);
+        return;
+      }
+    } catch {
+      await copyToClipboard(shareUrl, 'qr-img');
+      return;
     }
+    await copyToClipboard(shareUrl, 'qr-img');
+  };
+
+  const handleSelectVisibility = (vis: VisibilityMode) => {
+    const synced = syncPolicyFromVisibility(vis, accessMode, hasExistingPassword || Boolean(bookPasscodeInput.trim()));
+    setVisibility(synced.visibility);
+    setAccessMode(synced.accessMode);
+    setRequireLogin(synced.requireLogin);
+  };
+
+  const handleSelectAccessMode = (mode: AccessMode) => {
+    const synced = syncPolicyFromAccessMode(mode, visibility);
+    setAccessMode(synced.accessMode);
+    setVisibility(synced.visibility);
+    setRequireLogin(synced.requireLogin);
+  };
+
+  const handlePrintQrCard = () => {
+    const imgSrc = qrDownloadPngUrl || qrDataUrl;
+    if (!imgSrc) return;
+    const win = window.open('', '_blank', 'noopener,noreferrer,width=520,height=640');
+    if (!win) return;
+    const esc = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    win.document.write(
+      `<!doctype html><html><head><title>${esc(flipbook.title)} QR Code</title>` +
+        `<style>body{font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc;color:#0f172a}` +
+        `.card{background:#fff;border:1px solid #cbd5e1;border-radius:16px;padding:32px;text-align:center;max-width:380px}` +
+        `img{width:260px;height:260px;display:block;margin:16px auto}` +
+        `.url{font-family:monospace;font-size:11px;color:#0145F2;word-break:break-all;margin-top:8px}</style></head>` +
+        `<body><div class="card"><h2 style="margin:0 0 6px;font-size:18px">${esc(flipbook.title)}</h2>` +
+        `<p style="margin:0;font-size:12px;color:#475569">Scan to read online</p>` +
+        `<img src="${imgSrc}" alt="QR Code" /><div class="url">${esc(shareUrl)}</div></div>` +
+        `<script>window.onload=function(){window.print();};</script></body></html>`
+    );
+    win.document.close();
   };
 
   const handleSaveBookSecurity = async () => {
+    const trimmedPass = bookPasscodeInput.trim();
+    if (trimmedPass && trimmedPass.length < 4) {
+      setErrorMessage('Passcode must be at least 4 characters.');
+      return;
+    }
+    if (accessMode === 'passcode' && !trimmedPass && !hasExistingPassword) {
+      setErrorMessage('Enter a passcode (min 4 characters) to enable Passcode Protected mode.');
+      return;
+    }
     setSaving(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
       const parsedOrigins = allowedOriginsInput
         .split(/[\s,]+/)
-        .map((origin) => origin.trim())
+        .map((orig) => orig.trim())
         .filter(Boolean);
+      const effectiveAccessMode: AccessMode = trimmedPass && accessMode === 'public_link' ? 'passcode' : accessMode;
+      const nextStatus: Flipbook['status'] =
+        trimmedPass || hasExistingPassword
+          ? 'password'
+          : visibility === 'private'
+            ? 'draft'
+            : 'published';
       const updated = await api.updateFlipbook(flipbook.id, {
         visibility,
-        accessMode,
+        accessMode: effectiveAccessMode,
         allowedEmbedOrigins: parsedOrigins,
-        status: visibility === 'private' ? 'draft' : passcodeInput.trim() ? 'password' : 'published',
-        password: passcodeInput.trim() || undefined,
+        status: nextStatus,
+        ...(trimmedPass ? { password: trimmedPass } : {}),
         allowDownload,
         allowPrint,
         allowAiAssistant,
@@ -182,8 +350,10 @@ export const PublishModal: React.FC<PublishModalProps> = ({
           }
         }
       });
+      setBookPasscodeInput('');
+      setAccessMode(effectiveAccessMode);
       onFlipbookUpdated?.(updated);
-      setStatusMessage('Publication privacy & reader controls saved.');
+      setStatusMessage('Access policies & reader controls saved.');
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to save security settings');
     } finally {
@@ -191,24 +361,56 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     }
   };
 
-  const handleCreateShareLink = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleRemovePasscode = async () => {
+    setSaving(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await api.patchPasswordConfig(flipbook.id, false);
+      setBookPasscodeInput('');
+      if (accessMode === 'passcode') {
+        setAccessMode('public_link');
+      }
+      onFlipbookUpdated?.(res.flipbook);
+      setStatusMessage('Password protection removed.');
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to remove password protection');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const createShareLinkAction = async (customLabel?: string) => {
+    const trimmedLinkPass = linkPasscodeInput.trim();
+    if (trimmedLinkPass && trimmedLinkPass.length < 4) {
+      setErrorMessage('Share link passcode must be at least 4 characters.');
+      return;
+    }
     setSaving(true);
     setErrorMessage(null);
     setStatusMessage(null);
     try {
       const created = await rbacApi.createShareLink(flipbook.id, {
-        label: linkLabel.trim() || 'Shared Link',
+        label: (customLabel ?? linkLabel).trim() || 'Shared Link',
         requireLogin: visibility === 'restricted' ? true : requireLogin,
-        passcode: passcodeInput.trim() || undefined,
+        passcode: trimmedLinkPass || undefined,
         expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
         maxViews: maxViews ? Number(maxViews) : null,
         allowDownload,
         allowPrint,
         allowAiAssistant
       });
-      setShareLinks((prev) => [created, ...prev]);
+      const nextLinks = [created, ...shareLinks];
+      setShareLinks(nextLinks);
       setSelectedToken(created.token);
+      setQrUseDirectPublic(false);
+      setLinkPasscodeInput('');
+      const activeCount = nextLinks.filter((l) => computeShareLinkStatus(l) === 'active').length;
+      onFlipbookUpdated?.({
+        ...flipbook,
+        defaultShareToken: created.token,
+        activeShareLinksCount: activeCount
+      });
       await refreshAccess();
       setStatusMessage('Created new trackable share link & QR token.');
     } catch (err: unknown) {
@@ -218,13 +420,30 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     }
   };
 
+  const handleCreateShareLink = (e: React.FormEvent) => {
+    e.preventDefault();
+    void createShareLinkAction();
+  };
+
   const handleRevokeLink = async (linkId: string) => {
     setErrorMessage(null);
     try {
       await rbacApi.revokeShareLink(linkId);
-      setShareLinks((prev) =>
-        prev.map((l) => (l.id === linkId ? { ...l, revokedAt: new Date().toISOString() } : l))
+      const nowIso = new Date().toISOString();
+      const nextLinks = shareLinks.map((l) =>
+        l.id === linkId ? { ...l, revokedAt: nowIso, status: 'revoked' as const } : l
       );
+      setShareLinks(nextLinks);
+      const remainingActive = nextLinks.filter((l) => computeShareLinkStatus(l) === 'active');
+      const nextDefaultToken = remainingActive[0]?.token;
+      if (selectedToken && !remainingActive.some((l) => l.token === selectedToken)) {
+        setSelectedToken(nextDefaultToken || '');
+      }
+      onFlipbookUpdated?.({
+        ...flipbook,
+        defaultShareToken: nextDefaultToken,
+        activeShareLinksCount: remainingActive.length
+      });
       setStatusMessage('Share link revoked immediately.');
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to revoke share link');
@@ -233,14 +452,18 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
   const handleAddMemberGrant = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!memberEmail.trim()) return;
+    const email = memberEmail.trim().toLowerCase();
+    if (!email) return;
     setErrorMessage(null);
+    setStatusMessage(null);
     try {
       const grant = await rbacApi.addAccessGrant(flipbook.id, {
-        granteeEmail: memberEmail.trim()
+        granteeEmail: email,
+        expiresAt: grantExpiresAt ? new Date(grantExpiresAt).toISOString() : null
       });
-      setGrants((prev) => [grant, ...prev]);
+      setGrants((prev) => [grant, ...prev.filter((g) => g.id !== grant.id)]);
       setMemberEmail('');
+      setGrantExpiresAt('');
       setStatusMessage(`Granted access to ${grant.granteeEmail}`);
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to add member access');
@@ -248,9 +471,11 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   };
 
   const handleRemoveGrant = async (grantId: string) => {
+    setErrorMessage(null);
     try {
       await rbacApi.removeAccessGrant(flipbook.id, grantId);
       setGrants((prev) => prev.filter((g) => g.id !== grantId));
+      setStatusMessage('Removed member access grant.');
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : 'Failed to remove access grant');
     }
@@ -269,19 +494,40 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     window.open(map[platform], '_blank', 'noopener,noreferrer');
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1128]/20 backdrop-blur-sm p-4 animate-in fade-in duration-150">
-      <div className="bg-[#FFFFFF] rounded-lg max-w-2xl w-full shadow-card overflow-hidden border border-[#DCE3EC] flex flex-col max-h-[90vh]">
+  const qrTargetOptions = [
+    ...activeLinks.map((l) => ({
+      value: l.token,
+      label: `${l.label || 'Shared Link'} (/s/${l.token.slice(0, 8)}...)`
+    })),
+    ...(visibility === 'public'
+      ? [{ value: '__public__', label: `Public Direct URL (/view/${flipbook.slug || flipbook.id.slice(0, 8)})` }]
+      : [])
+  ];
 
+  const qrSelectionValue =
+    qrUseDirectPublic && visibility === 'public'
+      ? '__public__'
+      : resolvedSelectedToken || (visibility === 'public' ? '__public__' : '');
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1128]/25 backdrop-blur-sm p-4 animate-in fade-in duration-150">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Share, QR & Access Controls"
+        className="bg-[#FFFFFF] rounded-lg max-w-2xl w-full shadow-card overflow-hidden border border-[#DCE3EC] flex flex-col max-h-[90vh]"
+      >
         <div className="px-6 py-5 border-b border-[#DCE3EC] flex items-center justify-between">
           <div>
             <h3 className="text-lg font-bold text-[#0A1128]">Share, QR &amp; Access Controls</h3>
             <p className="text-xs text-[#5A657D]">
-              Let readers open via direct link/QR without signup, or restrict access via passcode, lead gate, SSO, or member grants
+              Distribute trackable links and mobile QR codes, or gate access via passcode, lead form, org SSO, and member grants
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close Share & Access Controls"
             className="text-[#5A657D] hover:text-[#0A1128] p-1.5 rounded-lg hover:bg-[#E0E8FF] transition"
           >
             <X className="w-5 h-5" />
@@ -298,6 +544,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
           ] as const).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
+              type="button"
               onClick={() => setActiveTab(id)}
               className={`py-3.5 text-xs font-bold whitespace-nowrap flex items-center gap-1.5 border-b-2 transition ${
                 activeTab === id
@@ -323,8 +570,11 @@ export const PublishModal: React.FC<PublishModalProps> = ({
             </div>
           )}
           {canShare && quotas?.dailyShareLimit !== null && quotas?.dailyShareLimit !== undefined && (
-            <div className="px-4 py-2.5 rounded-lg bg-[#E0E8FF] border border-[#0145F2]/20 text-xs font-semibold text-[#0145F2]">
-              Daily Share Usage (UTC): {quotas.sharesUsedToday} / {quotas.dailyShareLimit} used today ({quotas.sharesRemainingToday ?? 0} remaining).
+            <div className="px-4 py-2.5 rounded-lg bg-[#E0E8FF] border border-[#0145F2]/20 text-xs font-semibold text-[#0145F2] flex items-center justify-between gap-2">
+              <span>
+                Daily Share Usage (UTC): {quotas.sharesUsedToday} / {quotas.dailyShareLimit} used today ({quotas.sharesRemainingToday ?? 0} remaining)
+              </span>
+              <span className="font-bold">{activeLinks.length} active links</span>
             </div>
           )}
           {statusMessage && (
@@ -342,7 +592,11 @@ export const PublishModal: React.FC<PublishModalProps> = ({
             <div className="space-y-5">
               <div>
                 <label className="block text-xs font-bold text-[#0A1128] uppercase tracking-wider mb-2">
-                  Direct Reader URL (No Login Required When Public/Unlisted)
+                  {shareTarget.usesShareToken
+                    ? 'Active Trackable Share & QR URL'
+                    : visibility === 'public'
+                      ? 'Public Direct Reader URL'
+                      : 'Direct URL (Generate a Share Token Below for External Readers)'}
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -352,24 +606,48 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     className="flex-1 px-4 py-3 bg-[#EDF1F5] border border-[#DCE3EC] rounded-lg text-sm font-medium text-[#0A1128] select-all focus:outline-none focus:border-[#0145F2]"
                   />
                   <button
-                    onClick={() => copyToClipboard(shareUrl, 'link')}
+                    type="button"
+                    onClick={() => void copyToClipboard(shareUrl, 'main-link')}
                     className="flex items-center gap-1.5 bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] font-semibold text-xs px-5 py-3 rounded-lg transition shadow-card"
                   >
-                    {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    <span>{copiedLink ? 'Copied!' : 'Copy'}</span>
+                    {copiedKey === 'main-link' ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    <span>{copiedKey === 'main-link' ? 'Copied!' : 'Copy'}</span>
                   </button>
                 </div>
+                {shareTarget.needsShareToken && (
+                  <div className="mt-2.5 p-3 rounded-lg bg-[#FFFBEB] border border-[#F59E0B]/30 text-xs text-[#92400E] flex items-center justify-between gap-3">
+                    <span className="flex items-center gap-1.5">
+                      <AlertCircle className="w-4 h-4 shrink-0 text-[#D97706]" />
+                      <span>
+                        No active <code className="font-mono">/s/</code> share token yet. External readers cannot open unlisted books via <code className="font-mono">/view/</code>.
+                      </span>
+                    </span>
+                    {canShare && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void createShareLinkAction('Quick Share Link')}
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-[#D97706] hover:bg-[#B45309] text-white font-bold text-[11px] transition disabled:opacity-50"
+                      >
+                        Generate Token Now
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="p-4 bg-[#E0E8FF] border border-[#0145F2]/20 rounded-lg flex items-center justify-between gap-3">
                 <div>
                   <div className="text-xs font-bold text-[#0A1128]">
-                    Mode: {visibility.toUpperCase()} {requireLogin ? '• LOGIN REQUIRED' : '• OPEN VIA LINK / QR'}
+                    Mode: {visibility.toUpperCase()} • {accessMode.replace(/_/g, ' ').toUpperCase()}
+                    {selectedLinkObj?.requireLogin || visibility === 'restricted' ? ' • SIGN IN REQUIRED' : ''}
                   </div>
                   <div className="text-xs text-[#5A657D]">
-                    {visibility === 'restricted' || requireLogin
-                      ? 'Readers sign in first (returning automatically to this book).'
-                      : 'Viewers can read or enter a passcode directly with zero signup.'}
+                    {visibility === 'restricted' || selectedLinkObj?.requireLogin
+                      ? 'Readers sign in first and return automatically to this publication.'
+                      : hasExistingPassword || selectedLinkObj?.hasPasscode
+                        ? 'Readers unlock directly via passcode with zero account signup.'
+                        : 'Readers open immediately with zero signup.'}
                   </div>
                 </div>
                 <a
@@ -398,7 +676,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     New Link &amp; QR
                   </button>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <input
                     type="text"
                     value={linkLabel}
@@ -407,10 +685,17 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     className="px-3 py-2 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg text-xs text-[#0A1128]"
                   />
                   <input
+                    type="password"
+                    value={linkPasscodeInput}
+                    onChange={(e) => setLinkPasscodeInput(e.target.value)}
+                    placeholder="Optional link passcode (min 4 chars)"
+                    className="px-3 py-2 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg text-xs text-[#0A1128]"
+                  />
+                  <input
                     type="datetime-local"
                     value={expiresAt}
                     onChange={(e) => setExpiresAt(e.target.value)}
-                    title="Optional expiry"
+                    title="Optional link expiry"
                     className="px-3 py-2 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg text-xs text-[#0A1128]"
                   />
                   <input
@@ -422,19 +707,19 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     className="px-3 py-2 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg text-xs text-[#0A1128]"
                   />
                 </div>
-                <label className="inline-flex items-center gap-2 text-xs text-[#0A1128] font-medium cursor-pointer pt-1">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center gap-2 text-xs text-[#0A1128] font-medium pt-1">
+                  <Toggle
+                    size="sm"
+                    ariaLabel="Require Sign-In before reading"
                     checked={visibility === 'restricted' ? true : requireLogin}
                     disabled={visibility === 'restricted'}
-                    onChange={(e) => setRequireLogin(e.target.checked)}
-                    className="rounded-lg accent-[#0145F2]"
+                    onChange={setRequireLogin}
                   />
                   <span>
                     Require Sign-In before reading{' '}
-                    <span className="text-[#5A657D]">(leave unchecked for Instant No-Auth Link / QR)</span>
+                    <span className="text-[#5A657D]">(leave off for Instant No-Auth Link / QR)</span>
                   </span>
-                </label>
+                </div>
               </form>
 
               <div className="space-y-2">
@@ -444,48 +729,90 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                 {loadingLinks ? (
                   <div className="text-xs text-[#5A657D]">Loading share links...</div>
                 ) : shareLinks.length === 0 ? (
-                  <div className="text-xs text-[#5A657D]">Create a share token above to distribute a trackable `/s/` URL and QR code.</div>
+                  <div className="text-xs text-[#5A657D]">Create a share token above to distribute a trackable <code className="font-mono">/s/</code> URL and QR code.</div>
                 ) : (
-                  <div className="space-y-2 max-h-44 overflow-y-auto">
-                    {shareLinks.map((link) => (
-                      <div
-                        key={link.id}
-                        className="flex items-center justify-between gap-3 p-3 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] text-xs"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setSelectedToken(link.token)}
-                          className="text-left min-w-0 flex-1"
+                  <div className="space-y-2 max-h-52 overflow-y-auto">
+                    {shareLinks.map((link) => {
+                      const status = computeShareLinkStatus(link);
+                      const fullLinkUrl = `${origin}/s/${encodeURIComponent(link.token)}`;
+                      const isSelectedQr = resolvedSelectedToken === link.token && !qrUseDirectPublic;
+                      return (
+                        <div
+                          key={link.id}
+                          className="flex items-center justify-between gap-2.5 p-3 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] text-xs"
                         >
-                          <div className="font-bold text-[#0A1128] truncate">
-                            {link.label || 'Shared Link'}
-                            {selectedToken === link.token && (
-                              <span className="ml-2 px-1.5 py-0.5 rounded-lg bg-[#E0E8FF] text-[#0145F2] text-[10px]">
-                                Active in QR
-                              </span>
-                            )}
-                          </div>
-                          <div className="font-mono text-[11px] text-[#5A657D] truncate">
-                            /s/{link.token} • {link.viewCount} views
-                            {link.hasPasscode ? ' • Passcode' : ''}
-                            {link.requireLogin ? ' • Login' : ''}
-                          </div>
-                        </button>
-                        {link.revokedAt ? (
-                          <span className="text-[11px] font-bold text-[#5A657D] px-2 py-1 rounded-lg bg-[#EDF1F5]">
-                            Revoked
-                          </span>
-                        ) : (
                           <button
                             type="button"
-                            onClick={() => void handleRevokeLink(link.id)}
-                            className="shrink-0 px-2.5 py-1 rounded-lg border border-red-200 text-red-700 font-semibold hover:bg-red-50 transition"
+                            onClick={() => {
+                              setSelectedToken(link.token);
+                              setQrUseDirectPublic(false);
+                            }}
+                            className="text-left min-w-0 flex-1"
                           >
-                            Revoke
+                            <div className="font-bold text-[#0A1128] truncate flex items-center gap-1.5 flex-wrap">
+                              <span>{link.label || 'Shared Link'}</span>
+                              {status === 'active' ? (
+                                <span className="px-1.5 py-0.5 rounded bg-[#ECFDF5] text-[#059669] text-[10px] font-bold">
+                                  Active
+                                </span>
+                              ) : status === 'revoked' ? (
+                                <span className="px-1.5 py-0.5 rounded bg-[#EDF1F5] text-[#5A657D] text-[10px] font-bold">
+                                  Revoked
+                                </span>
+                              ) : (
+                                <span className="px-1.5 py-0.5 rounded bg-[#FEF2F2] text-[#DC2626] text-[10px] font-bold">
+                                  {status === 'limit_reached' ? 'View Limit' : 'Expired'}
+                                </span>
+                              )}
+                              {isSelectedQr && status === 'active' && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#E0E8FF] text-[#0145F2] text-[10px]">
+                                  Selected in QR
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-mono text-[11px] text-[#5A657D] truncate mt-0.5">
+                              /s/{link.token} • {link.viewCount}
+                              {link.maxViews ? `/${link.maxViews}` : ''} views
+                              {link.hasPasscode ? ' • Passcode' : ''}
+                              {link.requireLogin ? ' • Login' : ''}
+                              {link.expiresAt ? ` • Exp ${new Date(link.expiresAt).toLocaleDateString()}` : ''}
+                            </div>
                           </button>
-                        )}
-                      </div>
-                    ))}
+
+                          {status === 'active' && (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void copyToClipboard(fullLinkUrl, `link-${link.id}`)}
+                                title="Copy share URL"
+                                className="px-2 py-1 rounded-lg border border-[#DCE3EC] text-[#0A1128] hover:bg-[#E0E8FF] font-semibold transition"
+                              >
+                                {copiedKey === `link-${link.id}` ? <Check className="w-3.5 h-3.5 text-[#0145F2]" /> : <Copy className="w-3.5 h-3.5" />}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedToken(link.token);
+                                  setQrUseDirectPublic(false);
+                                  setActiveTab('qr');
+                                }}
+                                title="Show QR Code for this link"
+                                className="px-2 py-1 rounded-lg border border-[#DCE3EC] text-[#0A1128] hover:bg-[#E0E8FF] font-semibold transition"
+                              >
+                                <QrCode className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleRevokeLink(link.id)}
+                                className="px-2.5 py-1 rounded-lg border border-red-200 text-red-700 font-semibold hover:bg-red-50 transition"
+                              >
+                                Revoke
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -494,6 +821,48 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
           {activeTab === 'qr' && (
             <div className="flex flex-col items-center justify-center text-center space-y-4 py-2">
+              {qrTargetOptions.length > 0 && (
+                <div className="w-full max-w-sm text-left">
+                  <label className="block text-[11px] font-bold text-[#0A1128] uppercase tracking-wider mb-1">
+                    QR Target Link
+                  </label>
+                  <SelectDropdown<string>
+                    id="qr-target-select"
+                    ariaLabel="QR Target Link"
+                    size="sm"
+                    fullWidth
+                    value={qrSelectionValue}
+                    onChange={(val) => {
+                      if (val === '__public__') {
+                        setQrUseDirectPublic(true);
+                      } else {
+                        setQrUseDirectPublic(false);
+                        setSelectedToken(val);
+                      }
+                    }}
+                    options={qrTargetOptions}
+                  />
+                </div>
+              )}
+
+              {shareTarget.needsShareToken && (
+                <div className="w-full max-w-md p-3.5 rounded-lg bg-[#FFFBEB] border border-[#F59E0B]/30 text-xs text-[#92400E] flex items-center justify-between gap-3 text-left">
+                  <span>
+                    Generate a trackable <code className="font-mono">/s/</code> token so mobile scanners can open this unlisted book without 403 errors.
+                  </span>
+                  {canShare && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void createShareLinkAction('QR Mobile Link')}
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-[#D97706] hover:bg-[#B45309] text-white font-bold text-[11px] transition disabled:opacity-50"
+                    >
+                      Generate QR Token
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="p-4 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg shadow-card">
                 {qrDataUrl ? (
                   <img src={qrDataUrl} alt="QR Code" className="w-52 h-52 object-contain" />
@@ -504,15 +873,35 @@ export const PublishModal: React.FC<PublishModalProps> = ({
               <div>
                 <h4 className="font-bold text-sm text-[#0A1128]">Scan to Open Directly on Mobile</h4>
                 <p className="text-xs text-[#5A657D] mt-0.5">
-                  Readers scanning this QR code open immediately without creating an account
+                  {selectedLinkObj?.requireLogin || visibility === 'restricted'
+                    ? 'Mobile scanners will sign in first, then return straight to this book'
+                    : hasExistingPassword || selectedLinkObj?.hasPasscode
+                      ? 'Mobile scanners enter the passcode directly — no account required'
+                      : 'Readers scanning this QR code open immediately without creating an account'}
                 </p>
-                <p className="text-[11px] font-mono text-[#0145F2] mt-1">{shareUrl}</p>
+                <p className="text-[11px] font-mono text-[#0145F2] mt-1 break-all max-w-md">{shareUrl}</p>
               </div>
               {qrDataUrl && (
                 <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void copyToClipboard(shareUrl, 'qr-url')}
+                    className="flex items-center gap-1.5 bg-[#FFFFFF] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] font-semibold text-xs px-4 py-2.5 rounded-lg transition"
+                  >
+                    {copiedKey === 'qr-url' ? <Check className="w-4 h-4 text-[#0145F2]" /> : <Copy className="w-4 h-4 text-[#0145F2]" />}
+                    <span>{copiedKey === 'qr-url' ? 'URL Copied' : 'Copy URL'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyQrPng()}
+                    className="flex items-center gap-1.5 bg-[#FFFFFF] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] font-semibold text-xs px-4 py-2.5 rounded-lg transition"
+                  >
+                    {copiedKey === 'qr-img' ? <Check className="w-4 h-4 text-[#0145F2]" /> : <QrCode className="w-4 h-4 text-[#0145F2]" />}
+                    <span>{copiedKey === 'qr-img' ? 'Copied!' : 'Copy QR'}</span>
+                  </button>
                   <a
-                    href={qrDataUrl}
-                    download={`${flipbook.slug}-qr.png`}
+                    href={qrDownloadPngUrl || qrDataUrl}
+                    download={`${flipbook.slug || flipbook.id}-qr.png`}
                     className="flex items-center gap-2 bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] font-semibold text-xs px-4 py-2.5 rounded-lg transition shadow-card"
                   >
                     <Download className="w-4 h-4" />
@@ -521,13 +910,21 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   {qrSvgDataUrl && (
                     <a
                       href={qrSvgDataUrl}
-                      download={`${flipbook.slug}-qr.svg`}
+                      download={`${flipbook.slug || flipbook.id}-qr.svg`}
                       className="flex items-center gap-2 bg-[#FFFFFF] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] font-semibold text-xs px-4 py-2.5 rounded-lg transition"
                     >
                       <Download className="w-4 h-4 text-[#0145F2]" />
                       <span>Download SVG</span>
                     </a>
                   )}
+                  <button
+                    type="button"
+                    onClick={handlePrintQrCard}
+                    className="flex items-center gap-1.5 bg-[#FFFFFF] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] font-semibold text-xs px-4 py-2.5 rounded-lg transition"
+                  >
+                    <Printer className="w-4 h-4 text-[#0145F2]" />
+                    <span>Print QR</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -535,27 +932,31 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
           {activeTab === 'access' && (
             <div className="space-y-5">
+              {!canEdit && (
+                <div className="px-4 py-2.5 rounded-lg bg-[#FFFBEB] border border-[#F59E0B]/30 text-xs font-medium text-[#92400E]">
+                  Editor role or higher is required to modify book-wide access policies or member grants. You can still issue and revoke Share Links and QR codes.
+                </div>
+              )}
+
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-[#0A1128] uppercase tracking-wider">
                   Who Can Access This Publication?
                 </label>
                 <div className="grid grid-cols-2 gap-2.5">
                   {([
-                    { vis: 'unlisted', reqLogin: false, title: 'Anyone with Link / QR', desc: 'Zero login required' },
-                    { vis: 'public', reqLogin: false, title: 'Public Showcase', desc: 'Listed + open read' },
-                    { vis: 'restricted', reqLogin: true, title: 'Invited Members Only', desc: 'Requires sign in + grant' },
-                    { vis: 'private', reqLogin: true, title: 'Private Draft', desc: 'Owner only' }
+                    { vis: 'unlisted', title: 'Anyone with Link / QR', desc: 'Hidden from feeds; open via /s/ link' },
+                    { vis: 'public', title: 'Public Showcase', desc: 'Listed + open /view/ read' },
+                    { vis: 'restricted', title: 'Invited Members Only', desc: 'Requires sign in + grant or org' },
+                    { vis: 'private', title: 'Private Draft', desc: 'Owner / workspace editors only' }
                   ] as const).map((opt) => {
                     const selected = visibility === opt.vis;
                     return (
                       <button
                         key={opt.vis}
                         type="button"
-                        onClick={() => {
-                          setVisibility(opt.vis);
-                          setRequireLogin(opt.reqLogin);
-                        }}
-                        className={`p-3 rounded-lg border text-left transition ${
+                        disabled={!canEdit}
+                        onClick={() => handleSelectVisibility(opt.vis)}
+                        className={`p-3 rounded-lg border text-left transition disabled:opacity-60 ${
                           selected
                             ? 'bg-[#E0E8FF] border-[#0145F2] text-[#0A1128]'
                             : 'bg-[#FFFFFF] border-[#DCE3EC] text-[#5A657D] hover:border-[#0145F2]/40'
@@ -571,34 +972,48 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-[#0A1128] uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5 text-[#0145F2]" />
-                    Optional Passcode (No Login)
-                  </label>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-bold text-[#0A1128] uppercase tracking-wider flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-[#0145F2]" />
+                      Book Passcode (No Login)
+                    </label>
+                    {hasExistingPassword && canEdit && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleRemovePasscode()}
+                        className="text-[11px] font-bold text-[#DC2626] hover:underline disabled:opacity-50"
+                      >
+                        Remove Passcode
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="password"
-                    value={passcodeInput}
-                    onChange={(e) => setPasscodeInput(e.target.value)}
-                    placeholder="Set or replace passcode..."
-                    className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg text-xs text-[#0A1128] focus:outline-none focus:border-[#0145F2]"
+                    disabled={!canEdit}
+                    value={bookPasscodeInput}
+                    onChange={(e) => setBookPasscodeInput(e.target.value)}
+                    placeholder={hasExistingPassword ? 'Protected — type new to replace...' : 'Set or replace passcode...'}
+                    className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg text-xs text-[#0A1128] focus:outline-none focus:border-[#0145F2] disabled:bg-[#EDF1F5]"
                   />
                 </div>
 
-                <div className="space-y-2 pt-1">
+                <div className="space-y-2.5 pt-1">
                   {[
                     { label: 'Allow PDF Download', checked: allowDownload, set: setAllowDownload },
                     { label: 'Allow Printing', checked: allowPrint, set: setAllowPrint },
                     { label: 'Allow AI Assistant', checked: allowAiAssistant, set: setAllowAiAssistant }
                   ].map((toggle) => (
-                    <label key={toggle.label} className="flex items-center justify-between text-xs font-semibold text-[#0A1128] cursor-pointer">
+                    <div key={toggle.label} className="flex items-center justify-between text-xs font-semibold text-[#0A1128]">
                       <span>{toggle.label}</span>
-                      <input
-                        type="checkbox"
+                      <Toggle
+                        size="sm"
+                        disabled={!canEdit}
+                        ariaLabel={toggle.label}
                         checked={toggle.checked}
-                        onChange={(e) => toggle.set(e.target.checked)}
-                        className="w-4 h-4 accent-[#0145F2]"
+                        onChange={toggle.set}
                       />
-                    </label>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -608,18 +1023,23 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   <label htmlFor="publish-access-mode" className="block text-xs font-bold text-[#0A1128] uppercase tracking-wider mb-1.5">
                     Access Policy Mode
                   </label>
-                  <select
+                  <SelectDropdown<AccessMode>
                     id="publish-access-mode"
+                    ariaLabel="Access Policy Mode"
+                    size="md"
+                    fullWidth
+                    disabled={!canEdit}
+                    minMenuWidth={240}
                     value={accessMode}
-                    onChange={(e) => setAccessMode(e.target.value as AccessMode)}
-                    className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg text-xs font-semibold text-[#0A1128] focus:outline-none focus:border-[#0145F2]"
-                  >
-                    <option value="public_link">Public / Instant Link</option>
-                    <option value="passcode">Passcode Protected</option>
-                    <option value="lead_gate">Lead-Capture Gate</option>
-                    <option value="org_sso">Organization SSO</option>
-                    <option value="grant_only">Authorized Member Grants Only</option>
-                  </select>
+                    onChange={handleSelectAccessMode}
+                    options={[
+                      { value: 'public_link', label: 'Public / Instant Link' },
+                      { value: 'passcode', label: 'Passcode Protected' },
+                      { value: 'lead_gate', label: 'Lead-Capture Gate' },
+                      { value: 'org_sso', label: 'Organization SSO' },
+                      { value: 'grant_only', label: 'Authorized Member Grants Only' }
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -629,18 +1049,31 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   <input
                     id="publish-allowed-origins"
                     type="text"
+                    disabled={!canEdit}
                     value={allowedOriginsInput}
                     onChange={(e) => setAllowedOriginsInput(e.target.value)}
                     placeholder="https://docs.company.com, https://portal.client.com"
-                    className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg text-xs text-[#0A1128] placeholder:text-[#5A657D] focus:outline-none focus:border-[#0145F2]"
+                    className="w-full px-3.5 py-2.5 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg text-xs text-[#0A1128] placeholder:text-[#5A657D] focus:outline-none focus:border-[#0145F2] disabled:bg-[#EDF1F5]"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  {accessMode === 'org_sso' && !flipbook.orgId && (
+                    <p className="text-[11px] font-semibold text-[#D97706]">
+                      Personal book: create or switch into an Organization workspace to allow org-member SSO reads.
+                    </p>
+                  )}
+                  {hasUnsavedAccessChanges && !(accessMode === 'org_sso' && !flipbook.orgId) && (
+                    <p className="text-[11px] font-semibold text-[#0145F2]">
+                      Unsaved access policy changes
+                    </p>
+                  )}
+                </div>
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || !canEdit}
                   onClick={() => void handleSaveBookSecurity()}
                   className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold transition shadow-card disabled:opacity-50"
                 >
@@ -649,42 +1082,72 @@ export const PublishModal: React.FC<PublishModalProps> = ({
               </div>
 
               <div className="pt-4 border-t border-[#DCE3EC] space-y-3">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#0A1128] uppercase tracking-wider">
-                  <Users className="w-3.5 h-3.5 text-[#0145F2]" />
-                  Authorized Member Access Grants
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#0A1128] uppercase tracking-wider">
+                    <Users className="w-3.5 h-3.5 text-[#0145F2]" />
+                    Authorized Member Access Grants ({grants.length})
+                  </div>
+                  {grants.length > 0 && visibility !== 'restricted' && accessMode !== 'grant_only' && (
+                    <span className="text-[11px] font-semibold text-[#D97706]">
+                      Select &quot;Invited Members Only&quot; above to enforce grants
+                    </span>
+                  )}
                 </div>
-                <form onSubmit={handleAddMemberGrant} className="flex gap-2">
+                <form onSubmit={handleAddMemberGrant} className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2">
                   <input
                     type="email"
+                    disabled={!canEdit}
                     value={memberEmail}
                     onChange={(e) => setMemberEmail(e.target.value)}
                     placeholder="member@company.com"
-                    className="flex-1 px-3.5 py-2.5 bg-[#EDF1F5] border border-[#DCE3EC] rounded-lg text-xs text-[#0A1128] focus:outline-none focus:border-[#0145F2]"
+                    className="px-3.5 py-2.5 bg-[#EDF1F5] border border-[#DCE3EC] rounded-lg text-xs text-[#0A1128] focus:outline-none focus:border-[#0145F2] disabled:opacity-60"
+                  />
+                  <input
+                    type="datetime-local"
+                    disabled={!canEdit}
+                    value={grantExpiresAt}
+                    onChange={(e) => setGrantExpiresAt(e.target.value)}
+                    title="Optional grant expiry"
+                    className="px-3 py-2.5 bg-[#EDF1F5] border border-[#DCE3EC] rounded-lg text-xs text-[#0A1128] focus:outline-none focus:border-[#0145F2] disabled:opacity-60"
                   />
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold transition"
+                    disabled={!canEdit || !memberEmail.trim()}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold transition disabled:opacity-50"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
                     Grant
                   </button>
                 </form>
 
-                {grants.length > 0 && (
+                {grants.length === 0 ? (
+                  <p className="text-xs text-[#5A657D]">
+                    No individual member grants added yet. Add verified email addresses to allow private sign-in access.
+                  </p>
+                ) : (
                   <div className="space-y-1.5 max-h-36 overflow-y-auto">
                     {grants.map((g) => (
                       <div key={g.id} className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#EDF1F5] text-xs">
-                        <span className="font-medium text-[#0A1128]">
-                          {g.granteeEmail || g.granteeUserId || g.granteeGroupId}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleRemoveGrant(g.id)}
-                          className="text-red-700 hover:text-red-800 p-1"
-                          aria-label="Remove grant"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="min-w-0">
+                          <span className="font-medium text-[#0A1128] truncate block">
+                            {g.granteeEmail || g.granteeUserId || g.granteeGroupId}
+                          </span>
+                          {g.expiresAt && (
+                            <span className="text-[10px] text-[#5A657D]">
+                              Expires {new Date(g.expiresAt).toLocaleString()}
+                            </span>
+                          )}
+                        </div>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveGrant(g.id)}
+                            className="text-red-700 hover:text-red-800 p-1 shrink-0"
+                            aria-label="Remove grant"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -695,6 +1158,44 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
           {activeTab === 'embed' && (
             <div className="space-y-4">
+              {!embedTarget.embeddable && embedTarget.reason && (
+                <div className="p-3.5 rounded-lg bg-[#FFFBEB] border border-[#F59E0B]/30 text-xs text-[#92400E] flex items-center justify-between gap-3">
+                  <span>{embedTarget.reason}</span>
+                  {visibility !== 'private' && canShare && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void createShareLinkAction('Website Embed Link')}
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-[#D97706] hover:bg-[#B45309] text-white font-bold text-[11px] transition disabled:opacity-50"
+                    >
+                      Create Embed Token
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="p-3.5 rounded-lg bg-[#EDF1F5] border border-[#DCE3EC] flex items-center justify-between gap-3 text-xs">
+                <div>
+                  <div className="font-bold text-[#0A1128]">
+                    {allowedOriginsInput.trim()
+                      ? `Domain Lock Active (${allowedOriginsInput.split(/[\s,]+/).filter(Boolean).length} origins in CSP)`
+                      : 'Open Embed Policy (Any website via iframe)'}
+                  </div>
+                  <div className="text-[#5A657D]">
+                    {allowedOriginsInput.trim()
+                      ? `CSP frame-ancestors enforced on /embed/ for: ${allowedOriginsInput}`
+                      : 'Optional: restrict iframe origins under Access & Members -> Domain-Locked Embeds.'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('access')}
+                  className="shrink-0 text-xs font-bold text-[#0145F2] hover:underline"
+                >
+                  Configure
+                </button>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#0A1128] uppercase tracking-wider mb-1.5">Width</label>
@@ -721,34 +1222,63 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                 value={iframeSnippet}
                 className="w-full px-4 py-3 bg-[#EDF1F5] border border-[#DCE3EC] text-[#0A1128] font-mono text-xs rounded-lg select-all focus:outline-none"
               />
-              <button
-                onClick={() => copyToClipboard(iframeSnippet, 'embed')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold transition"
-              >
-                {copiedEmbed ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                {copiedEmbed ? 'Copied Snippet' : 'Copy Embed Code'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => void copyToClipboard(iframeSnippet, 'embed-code')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold transition"
+                >
+                  {copiedKey === 'embed-code' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedKey === 'embed-code' ? 'Copied Snippet' : 'Copy Embed Code'}
+                </button>
+                <a
+                  href={embedTarget.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FFFFFF] hover:bg-[#E0E8FF] border border-[#DCE3EC] text-[#0A1128] text-xs font-bold transition"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-[#0145F2]" />
+                  Test Embed View
+                </a>
+              </div>
             </div>
           )}
 
           {activeTab === 'social' && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {([
-                { id: 'twitter', label: 'X / Twitter' },
-                { id: 'linkedin', label: 'LinkedIn' },
-                { id: 'facebook', label: 'Facebook' },
-                { id: 'whatsapp', label: 'WhatsApp' },
-                { id: 'email', label: 'Email' }
-              ] as const).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => shareOnSocial(item.id)}
-                  className="py-3 px-4 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] hover:bg-[#E0E8FF] text-xs font-bold text-[#0A1128] transition"
-                >
-                  Share on {item.label}
-                </button>
-              ))}
+            <div className="space-y-4">
+              {shareTarget.needsShareToken && (
+                <div className="p-3 rounded-lg bg-[#FFFBEB] border border-[#F59E0B]/30 text-xs text-[#92400E] flex items-center justify-between gap-3">
+                  <span>Generate a share token first so social links work for external readers without login.</span>
+                  {canShare && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void createShareLinkAction('Social Share Link')}
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-[#D97706] hover:bg-[#B45309] text-white font-bold text-[11px] transition"
+                    >
+                      Generate Link
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {([
+                  { id: 'twitter', label: 'X / Twitter' },
+                  { id: 'linkedin', label: 'LinkedIn' },
+                  { id: 'facebook', label: 'Facebook' },
+                  { id: 'whatsapp', label: 'WhatsApp' },
+                  { id: 'email', label: 'Email' }
+                ] as const).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => shareOnSocial(item.id)}
+                    className="py-3 px-4 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] hover:bg-[#E0E8FF] text-xs font-bold text-[#0A1128] transition"
+                  >
+                    Share on {item.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>

@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import dotenv from 'dotenv';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Worker, Job } from 'bullmq';
+import { Pool } from 'pg';
 import sharp from 'sharp';
 
 const execFileAsync = promisify(execFile);
@@ -92,28 +94,34 @@ async function generateEmbedding(text: string): Promise<number[] | null> {
   return data?.result?.data?.[0] || null;
 }
 
-async function supabasePatch(table: string, filter: string, body: Record<string, unknown>): Promise<void> {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return;
-  await fetch(`${url.replace(/\/$/, '')}/rest/v1/${table}?${filter}`, {
-    method: 'PATCH',
-    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(8000)
-  });
+dotenv.config({ path: path.resolve(process.cwd(), '../.env.local') });
+const pgPool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL }) : null;
+
+const ALLOWED_PATCH_TABLES = new Set(['conversion_jobs', 'flipbooks']);
+
+async function pgPatchById(table: string, id: string, body: Record<string, unknown>): Promise<void> {
+  if (!pgPool) return;
+  if (!ALLOWED_PATCH_TABLES.has(table)) {
+    throw new Error(`Unsupported target table for pgPatchById: ${table}`);
+  }
+  const entries = Object.entries(body).filter(([col]) => /^[a-z_][a-z0-9_]*$/.test(col));
+  if (entries.length === 0) return;
+  const setSql = entries.map(([col], idx) => `${col} = $${idx + 1}`).join(', ');
+  const values = entries.map(([, val]) => val);
+  await pgPool.query(`UPDATE public.${table} SET ${setSql} WHERE id = $${values.length + 1}`, [...values, id]);
 }
 
-async function supabaseInsert(table: string, rows: unknown): Promise<void> {
-  const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return;
-  await fetch(`${url.replace(/\/$/, '')}/rest/v1/${table}`, {
-    method: 'POST',
-    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(rows),
-    signal: AbortSignal.timeout(10000)
-  });
+async function pgInsertBookChunks(
+  rows: Array<{ flipbook_id: string; page_number: number; content: string; embedding: string | null }>
+): Promise<void> {
+  if (!pgPool || rows.length === 0) return;
+  for (const row of rows) {
+    await pgPool.query(
+      `INSERT INTO public.book_chunks (flipbook_id, page_number, content, embedding)
+       VALUES ($1, $2, $3, $4::vector)`,
+      [row.flipbook_id, row.page_number, row.content, row.embedding]
+    );
+  }
 }
 
 export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
@@ -121,7 +129,7 @@ export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
   const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), `fv-${flipbookId}-`));
 
   try {
-    await supabasePatch('conversion_jobs', `id=eq.${jobId}`, { status: 'processing', progress: 10 });
+    await pgPatchById('conversion_jobs', jobId, { status: 'processing', progress: 10 });
 
     const pdfRes = await fetch(r2SourceUrl, { signal: AbortSignal.timeout(30000) });
     if (!pdfRes.ok) throw new Error(`Failed to fetch source PDF [${pdfRes.status}]`);
@@ -196,7 +204,7 @@ export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
     }
 
     if (chunkRows.length > 0) {
-      await supabaseInsert('book_chunks', chunkRows);
+      await pgInsertBookChunks(chunkRows);
     }
 
     const manifest = {
@@ -214,21 +222,20 @@ export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
       'application/json'
     );
 
-    await supabasePatch('flipbooks', `id=eq.${flipbookId}`, {
+    await pgPatchById('flipbooks', flipbookId, {
       manifest_url: manifestUrl,
       thumbnail_url: coverUrl,
       r2_prefix: buildOrgBookKey(orgId, flipbookId, ''),
       processing_status: 'ready'
     });
-    await supabasePatch('conversion_jobs', `id=eq.${jobId}`, {
+    await pgPatchById('conversion_jobs', jobId, {
       status: 'completed',
-      progress: 100,
-      page_count: manifestPages.length
+      progress: 100
     });
   } catch (err: unknown) {
-    await supabasePatch('conversion_jobs', `id=eq.${jobId}`, {
+    await pgPatchById('conversion_jobs', jobId, {
       status: 'failed',
-      error_message: err instanceof Error ? err.message : 'PDF conversion failed'
+      error: err instanceof Error ? err.message : 'PDF conversion failed'
     });
     throw err;
   } finally {

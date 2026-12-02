@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -19,8 +19,9 @@ export interface FlipbookGridProps {
   density?: GridDensity;
   selectionMode?: boolean;
   selectedIds?: Set<string>;
+  activeMenuBookId?: string | null;
   onToggleSelect?: (id: string) => void;
-  onOpenMenu: (fb: Flipbook) => void;
+  onOpenMenu: (fb: Flipbook, anchorEl?: HTMLElement | null) => void;
   onOpenReader: (fb: Flipbook) => void;
 }
 
@@ -44,11 +45,13 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
   density = 'compact',
   selectionMode = false,
   selectedIds,
+  activeMenuBookId = null,
   onToggleSelect,
   onOpenMenu,
   onOpenReader
 }) => {
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
+  const menuButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const gridClasses =
     density === 'large'
@@ -62,6 +65,7 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
         const VisIcon = meta.icon;
         const coverUrl = fb.thumbnailUrl || fb.pages[0]?.imageUrl;
         const isSelected = Boolean(selectedIds?.has(fb.id));
+        const isMenuOpen = activeMenuBookId === fb.id;
         const viewsCount = fb.viewsCount ?? fb.views ?? 0;
 
         const handleCardClick = () => {
@@ -69,7 +73,7 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
             onToggleSelect(fb.id);
             return;
           }
-          onOpenMenu(fb);
+          onOpenMenu(fb, menuButtonRefs.current[fb.id] ?? null);
         };
 
         return (
@@ -129,27 +133,38 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
               </div>
 
               <button
+                ref={(el) => {
+                  menuButtonRefs.current[fb.id] = el;
+                }}
                 type="button"
+                aria-haspopup="menu"
+                aria-expanded={isMenuOpen}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onOpenMenu(fb);
+                  onOpenMenu(fb, e.currentTarget);
                 }}
                 aria-label={`Open actions for ${fb.title}`}
-                className="absolute top-2.5 right-2.5 w-8 h-8 rounded-lg bg-[#FFFFFF]/95 hover:bg-[#0145F2] text-[#0F172A] hover:text-[#FFFFFF] border border-slate-200/80 flex items-center justify-center shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
+                className={`absolute top-2.5 right-2.5 w-8 h-8 rounded-lg border flex items-center justify-center shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] active:scale-95 ${
+                  isMenuOpen
+                    ? 'bg-[#0145F2] text-[#FFFFFF] border-[#0145F2]'
+                    : 'bg-[#FFFFFF]/95 hover:bg-[#0145F2] text-[#0F172A] hover:text-[#FFFFFF] border-slate-200/80'
+                }`}
               >
                 <MoreHorizontal className="w-4 h-4" />
               </button>
 
-              <div className="absolute bottom-2.5 left-2.5 bg-[#FFFFFF]/95 border border-slate-200/80 text-[#0F172A] text-[10px] font-bold px-2 py-0.5 rounded-lg tabular-nums">
-                {fb.pages.length} {fb.pages.length === 1 ? 'pg' : 'pgs'}
-              </div>
+              <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5">
+                <div className="bg-[#FFFFFF]/95 border border-slate-200/80 text-[#0F172A] text-[10px] font-bold px-2 py-0.5 rounded-lg tabular-nums">
+                  {fb.pages.length} {fb.pages.length === 1 ? 'pg' : 'pgs'}
+                </div>
 
-              <div
-                title={`${viewsCount.toLocaleString()} views`}
-                className="absolute bottom-2.5 right-2.5 bg-[#FFFFFF]/95 border border-slate-200/80 text-[#0F172A] text-[10px] font-bold px-2 py-0.5 rounded-lg inline-flex items-center gap-1 shadow-sm tabular-nums"
-              >
-                <Eye className="w-3 h-3 text-[#0145F2]" />
-                <span>{viewsCount.toLocaleString()}</span>
+                <div
+                  title={`${viewsCount.toLocaleString()} views`}
+                  className="bg-[#FFFFFF]/95 border border-slate-200/80 text-[#0F172A] text-[10px] font-bold px-2 py-0.5 rounded-lg inline-flex items-center gap-1 shadow-xs tabular-nums"
+                >
+                  <Eye className="w-3 h-3 text-[#0145F2]" />
+                  <span>{viewsCount.toLocaleString()}</span>
+                </div>
               </div>
 
               <PagePeelCorner

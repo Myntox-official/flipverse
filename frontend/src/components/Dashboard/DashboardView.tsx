@@ -28,6 +28,7 @@ import { WorkspaceStatsBar } from './WorkspaceStatsBar';
 import { FlipbookGrid, type GridDensity } from './FlipbookGrid';
 import { FlipbookTable } from './FlipbookTable';
 import { CardActionMenu } from './CardActionMenu';
+import { SelectDropdown } from '../ui/Dropdown';
 import { PublishSettingsModal } from './PublishSettingsModal';
 import { UploadFlipbookModal } from './UploadFlipbookModal';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
@@ -109,7 +110,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [viewMode, setViewMode] = useState<LibraryViewMode>('compact');
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [menuBook, setMenuBook] = useState<Flipbook | null>(null);
+  const [menuState, setMenuState] = useState<{ flipbook: Flipbook; anchorEl: HTMLElement | null } | null>(null);
   const [publishSettingsBook, setPublishSettingsBook] = useState<Flipbook | null>(null);
   const [deletingBook, setDeletingBook] = useState<Flipbook | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
@@ -258,7 +259,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           requireLogin: fb.visibility === 'restricted'
         });
         token = created.token;
-        onFlipbookUpdated?.({ ...fb, defaultShareToken: token });
+        onFlipbookUpdated?.({
+          ...fb,
+          defaultShareToken: token,
+          activeShareLinksCount: (fb.activeShareLinksCount ?? 0) + 1
+        });
         await refreshAccess();
       }
       const url = `${window.location.origin}/s/${token}`;
@@ -305,7 +310,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       } else {
         await api.bulkDeleteFlipbooks(ids);
         for (const id of ids) {
-          await onDeleteFlipbook(id).catch(() => {});
+          await onDeleteFlipbook(id).catch((e: unknown) => {
+            console.warn('Local flipbook state cleanup error:', e);
+          });
         }
       }
       setSelectedIds(new Set());
@@ -534,17 +541,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     ))}
                   </div>
 
-                  <select
-                    aria-label="Sort flipbooks"
+                  <SelectDropdown<SortOption>
+                    ariaLabel="Sort flipbooks"
                     value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as SortOption)}
-                    className="min-h-[42px] px-3 py-2 rounded-lg bg-[#FFFFFF] border border-slate-200/80 text-xs font-semibold text-[#0F172A] focus:outline-none focus:border-[#0145F2]"
-                  >
-                    <option value="newest">Newest first</option>
-                    <option value="oldest">Oldest first</option>
-                    <option value="views">Most viewed</option>
-                    <option value="title">Title A–Z</option>
-                  </select>
+                    onChange={setSortBy}
+                    align="right"
+                    minMenuWidth={168}
+                    options={[
+                      { value: 'newest', label: 'Newest first' },
+                      { value: 'oldest', label: 'Oldest first' },
+                      { value: 'views', label: 'Most viewed' },
+                      { value: 'title', label: 'Title A–Z' }
+                    ]}
+                  />
                 </div>
 
                 <div className="flex items-center gap-2 self-start xl:self-auto">
@@ -777,8 +786,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               canShare={canShareBook}
               selectionMode={selectionMode}
               selectedIds={selectedIds}
+              activeMenuBookId={menuState?.flipbook.id ?? null}
               onToggleSelect={toggleSelectId}
-              onOpenMenu={setMenuBook}
+              onOpenMenu={(fb, anchorEl) =>
+                setMenuState((prev) =>
+                  prev?.flipbook.id === fb.id ? null : { flipbook: fb, anchorEl: anchorEl ?? null }
+                )
+              }
               onOpenReader={onSelectFlipbook}
               onEdit={onEditFlipbook}
               onShare={handleShareRequest}
@@ -790,8 +804,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               density={viewMode as GridDensity}
               selectionMode={selectionMode}
               selectedIds={selectedIds}
+              activeMenuBookId={menuState?.flipbook.id ?? null}
               onToggleSelect={toggleSelectId}
-              onOpenMenu={setMenuBook}
+              onOpenMenu={(fb, anchorEl) =>
+                setMenuState((prev) =>
+                  prev?.flipbook.id === fb.id ? null : { flipbook: fb, anchorEl: anchorEl ?? null }
+                )
+              }
               onOpenReader={onSelectFlipbook}
             />
           )}
@@ -799,15 +818,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       <CardActionMenu
-        flipbook={menuBook}
-        canEdit={menuBook ? canManageBook(menuBook) : false}
-        canDelete={menuBook ? canDeleteBook(menuBook) : false}
-        canShare={menuBook ? canShareBook(menuBook) : false}
+        flipbook={menuState?.flipbook ?? null}
+        anchorEl={menuState?.anchorEl ?? null}
+        canEdit={menuState ? canManageBook(menuState.flipbook) : false}
+        canDelete={menuState ? canDeleteBook(menuState.flipbook) : false}
+        canShare={menuState ? canShareBook(menuState.flipbook) : false}
         isEnterpriseViewer={isEnterpriseViewer}
         plan={plan}
         dailyShareUsageText={dailyShareText}
-        isSelected={menuBook ? selectedIds.has(menuBook.id) : false}
-        onClose={() => setMenuBook(null)}
+        isSelected={menuState ? selectedIds.has(menuState.flipbook.id) : false}
+        onClose={() => setMenuState(null)}
         onPublishSettings={(fb) => setPublishSettingsBook(fb)}
         onOpenEditor={onEditFlipbook}
         onPreview={onSelectFlipbook}
@@ -824,6 +844,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onFlipbookUpdated?.(updated);
           notify(`Updated publish settings for "${updated.title}".`);
         }}
+        onOpenShare={(fb) => handleShareRequest(fb)}
       />
 
       <UploadFlipbookModal

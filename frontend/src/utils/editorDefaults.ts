@@ -7,6 +7,15 @@ import type {
   StyleConfig
 } from '../types';
 
+export const DEFAULT_EDITOR_ZOOM = 100;
+export const MIN_EDITOR_ZOOM = 50;
+export const MAX_EDITOR_ZOOM = 200;
+
+export function clampEditorZoom(zoom: number): number {
+  if (!Number.isFinite(zoom)) return DEFAULT_EDITOR_ZOOM;
+  return Math.max(MIN_EDITOR_ZOOM, Math.min(MAX_EDITOR_ZOOM, Math.round(zoom)));
+}
+
 export function createDefaultStyleConfig(title = 'Untitled Publication', subtitle = ''): StyleConfig {
   return {
     titleCard: {
@@ -47,7 +56,8 @@ export function createDefaultStyleConfig(title = 'Untitled Publication', subtitl
       showSearch: true,
       showPageCounter: true,
       showScrubber: true,
-      showPrevNext: true
+      showPrevNext: true,
+      showToc: true
     },
     toc: [],
     backgroundAudio: {
@@ -157,6 +167,7 @@ export function mergeStyleConfig(fb: Partial<Flipbook>): StyleConfig {
       ...(typeof s?.navigation?.allowDownload === 'boolean' ? { showDownload: s.navigation.allowDownload } : {}),
       ...(typeof s?.navigation?.allowPrint === 'boolean' ? { showPrint: s.navigation.allowPrint } : {}),
       ...(typeof s?.navigation?.showSearch === 'boolean' ? { showSearch: s.navigation.showSearch } : {}),
+      ...(typeof s?.navigation?.showToc === 'boolean' ? { showToc: s.navigation.showToc } : {}),
       ...(sc?.controls || {})
     },
     toc: Array.isArray(sc?.toc) ? sc.toc : base.toc,

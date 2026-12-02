@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useClerk, useSession, useUser } from '@clerk/react';
+import { useClerk, useUser } from '@clerk/react';
 import {
   ShieldCheck,
   LogOut,
@@ -23,10 +23,12 @@ import {
   Sparkles
 } from 'lucide-react';
 import { Button } from '../../../components/ui/Button';
+import { api } from '../../../services/api';
+import { authFetch, ensureOkOrThrow } from '../../../services/rbacApi';
+import type { PrivacyExportJob } from '../../../types/api';
 import { formatBytes } from '../../../utils/formatters';
 import type { Permission } from '../../../types/auth.types';
 import { useRbacContext } from '../hooks/useRbacContext';
-import { resolveClerkSupabaseToken, useSupabaseClient } from '../../../lib/supabase';
 
 export interface AccountPrivacyPanelProps {
   onBack?: () => void;
@@ -50,7 +52,6 @@ export const AccountPrivacyPanel: React.FC<AccountPrivacyPanelProps> = ({
   onOpenPricing
 }) => {
   const { user } = useUser();
-  const { session } = useSession();
   const { signOut, openUserProfile } = useClerk();
   const {
     profile,
@@ -63,13 +64,13 @@ export const AccountPrivacyPanel: React.FC<AccountPrivacyPanelProps> = ({
     hasPermission,
     refreshRole
   } = useRbacContext();
-  const supabase = useSupabaseClient();
 
   const [confirmDeleteText, setConfirmDeleteText] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<'signout' | 'delete' | 'refresh' | 'export' | null>(null);
   const [copiedId, setCopiedId] = useState(false);
+  const [exportJob, setExportJob] = useState<PrivacyExportJob | null>(null);
 
   const resolvedUserId = user?.id || profile?.id || '';
   const effectiveRole = activeOrg?.role || userRole || profile?.role || 'viewer';
@@ -102,38 +103,60 @@ export const AccountPrivacyPanel: React.FC<AccountPrivacyPanelProps> = ({
     }
   };
 
-  const handleExportAccountSnapshot = () => {
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadCompletedExport = async (job: PrivacyExportJob) => {
+    const filename = `flipverse-export-${job.id.slice(0, 8)}.json`;
+    if (job.downloadUrl && job.downloadUrl.startsWith('http')) {
+      const a = document.createElement('a');
+      a.href = job.downloadUrl;
+      a.download = filename;
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      return;
+    }
+    const blob = await api.downloadPrivacyExportBlob(job.id);
+    triggerBlobDownload(blob, filename);
+  };
+
+  const handleExportAccountSnapshot = async () => {
     setErrorMessage(null);
     setNoticeMessage(null);
     setBusyAction('export');
     try {
-      const payload = {
-        exportedAt: new Date().toISOString(),
-        account: {
-          userId: resolvedUserId,
-          fullName: displayName,
-          email: primaryEmail,
-          status: isSuspended ? 'suspended' : 'active',
-          plan,
-          role: effectiveRole
-        },
-        quotas: quotas || null,
-        activeOrganization: activeOrg || null,
-        organizations,
-        permissions: CAPABILITY_LABELS.filter((c) => hasPermission(c.key)).map((c) => c.key)
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `flipverse-account-privacy-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(url);
-      setNoticeMessage('Downloaded account & privacy snapshot JSON.');
-    } catch {
-      setErrorMessage('Unable to generate privacy snapshot file.');
+      let job = await api.requestPrivacyExport();
+      setExportJob(job);
+
+      for (let attempt = 0; attempt < 15; attempt++) {
+        if (job.status === 'completed' || job.status === 'failed') break;
+        await new Promise((r) => setTimeout(r, 400));
+        job = await api.getPrivacyExport(job.id);
+        setExportJob(job);
+      }
+
+      if (job.status === 'failed') {
+        throw new Error(job.errorMessage || 'Privacy export job failed.');
+      }
+
+      if (job.status === 'completed') {
+        await handleDownloadCompletedExport(job);
+        setNoticeMessage('Privacy export archive generated and downloaded.');
+      } else {
+        setNoticeMessage('Export queued in background. Click download once complete.');
+      }
+    } catch (err: unknown) {
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to generate privacy archive.');
     } finally {
       setBusyAction(null);
     }
@@ -160,13 +183,10 @@ export const AccountPrivacyPanel: React.FC<AccountPrivacyPanelProps> = ({
     setBusyAction('delete');
 
     try {
-      const token = await resolveClerkSupabaseToken(session);
-      if (supabase && token) {
-        const { error } = await supabase.functions.invoke('delete-account', {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (error) throw new Error(error.message);
-      }
+      const res = await authFetch('/api/auth/account', {
+        method: 'DELETE'
+      });
+      await ensureOkOrThrow(res, '/api/auth/account');
 
       if (user) {
         await user.delete();
@@ -493,11 +513,33 @@ export const AccountPrivacyPanel: React.FC<AccountPrivacyPanelProps> = ({
                 size="md"
                 className="w-full min-h-11 justify-center"
                 isLoading={busyAction === 'export'}
-                onClick={handleExportAccountSnapshot}
+                onClick={() => void handleExportAccountSnapshot()}
                 leftIcon={<Download className="w-4 h-4" />}
               >
-                Export Account Snapshot (JSON)
+                Export Account Archive (JSON)
               </Button>
+              {exportJob && (
+                <div className="p-3 rounded-lg bg-[#EDF1F5] border border-[#DCE3EC] text-[11px] space-y-1">
+                  <div className="flex items-center justify-between font-semibold text-[#0F172A]">
+                    <span>Latest Export: {exportJob.status.toUpperCase()}</span>
+                    {exportJob.fileBytes > 0 && <span>{formatBytes(exportJob.fileBytes)}</span>}
+                  </div>
+                  {exportJob.checksumSha256 && (
+                    <div className="font-mono text-[10px] text-[#475569] truncate">
+                      SHA-256: {exportJob.checksumSha256}
+                    </div>
+                  )}
+                  {exportJob.status === 'completed' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadCompletedExport(exportJob)}
+                      className="text-[#0145F2] font-semibold hover:underline pt-0.5"
+                    >
+                      Download Archive Again
+                    </button>
+                  )}
+                </div>
+              )}
             </section>
 
             <section className="bg-[#FFFFFF] rounded-lg border border-red-200 shadow-[0_8px_30px_rgb(15,23,42,0.04)] overflow-hidden">
@@ -507,7 +549,7 @@ export const AccountPrivacyPanel: React.FC<AccountPrivacyPanelProps> = ({
               </div>
               <div className="p-6 space-y-4">
                 <p className="text-xs text-[#475569] leading-relaxed">
-                  Permanently deletes your Clerk identity, Supabase profile, flipbooks, hotspots, analytics events, and private cloud PDF assets. This action cannot be undone.
+                  Permanently deletes your Clerk identity, Neon profile, flipbooks, hotspots, analytics events, and private Cloudflare R2 assets. This action cannot be undone.
                 </p>
 
                 <div className="space-y-2">

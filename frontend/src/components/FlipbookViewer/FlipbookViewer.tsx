@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { motion } from 'framer-motion';
 import {
   ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Maximize, Minimize,
   Volume2, VolumeX, Grid, List, Search, Share2, Download, Printer,
@@ -20,7 +19,9 @@ import { mergeStyleConfig } from '../../utils/editorDefaults';
 import { sound } from '../../services/soundEffects';
 import { AiDrawer } from './AiDrawer';
 import { TurnstileWidget } from '../Common/TurnstileWidget';
-import { computeSpreadPair, computeSpreadDimensions } from '../../utils/spreadLayout';
+import { computeSpreadPair, computeSpreadDimensions, computeSinglePageDimensions } from '../../utils/spreadLayout';
+import { BookPageTurnStage, type PageTurnAnimationState } from './BookPageTurnStage';
+import { PagePeelCorner } from '../InteractiveBook/PagePeelCorner';
 import {
   computeVisiblePageWindow,
   hydratePagesFromManifest,
@@ -30,8 +31,34 @@ import {
 import { sanitizeUrl } from '../../utils/security';
 import { publicSupabase } from '../../lib/supabase';
 import { api } from '../../services/api';
-import { rbacApi } from '../../services/rbacApi';
+import { authFetch, rbacApi } from '../../services/rbacApi';
+import { normalizeResponseError } from '../../lib/errors/appError';
 import { WebGLBookRenderer } from './WebGLBookRenderer';
+import { RangeSlider } from '../ui/RangeSlider';
+
+function toEmbedVideoUrl(rawUrl: string): string | null {
+  try {
+    const u = new URL(rawUrl);
+    if (/youtube\.com$/i.test(u.hostname) || /^www\.youtube\.com$/i.test(u.hostname)) {
+      const vid = u.searchParams.get('v');
+      if (vid) return `https://www.youtube.com/embed/${encodeURIComponent(vid)}?autoplay=1`;
+      const parts = u.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'embed' && parts[1]) return rawUrl;
+      if (parts[0] === 'shorts' && parts[1]) return `https://www.youtube.com/embed/${encodeURIComponent(parts[1])}?autoplay=1`;
+    }
+    if (/^youtu\.be$/i.test(u.hostname)) {
+      const id = u.pathname.replace(/^\/+/, '').split('/')[0];
+      if (id) return `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1`;
+    }
+    if (/vimeo\.com$/i.test(u.hostname)) {
+      const id = u.pathname.replace(/^\/+/, '').split('/')[0];
+      if (id && /^\d+$/.test(id)) return `https://player.vimeo.com/video/${id}?autoplay=1`;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 interface FlipbookViewerProps {
   flipbook: Flipbook;
@@ -42,18 +69,6 @@ interface FlipbookViewerProps {
   onPageChange?: (page: number) => void;
   onHotspotClick?: (hotspot: Hotspot) => void;
   onShare?: () => void;
-}
-
-interface FlipAnimation {
-  id: number;
-  direction: 'next' | 'prev';
-  targetPage: number;
-  fromLeft: number | null;
-  fromRight: number | null;
-  toLeft: number | null;
-  toRight: number | null;
-  turningFront: number | null;
-  turningBack: number | null;
 }
 
 const DEFAULT_VIEWER_SETTINGS: FlipbookSettings = {
@@ -105,18 +120,24 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   onShare
 }) => {
   const [manifestPages, setManifestPages] = useState<FlipbookPage[] | null>(null);
+  const [unlockedFlipbook, setUnlockedFlipbook] = useState<Flipbook | null>(null);
+  const sourceFlipbook = unlockedFlipbook ?? rawFlipbook;
 
   useEffect(() => {
-    if ((rawFlipbook.pages && rawFlipbook.pages.length > 0) || !rawFlipbook.manifestUrl) {
+    setUnlockedFlipbook(null);
+  }, [rawFlipbook.id]);
+
+  useEffect(() => {
+    if ((sourceFlipbook.pages && sourceFlipbook.pages.length > 0) || !sourceFlipbook.manifestUrl) {
       setManifestPages(null);
       return;
     }
-    let cancelled = false;
-    const manifestUrl = rawFlipbook.manifestUrl;
-    void fetch(manifestUrl)
+    const controller = new AbortController();
+    const manifestUrl = sourceFlipbook.manifestUrl;
+    void fetch(manifestUrl, { signal: controller.signal })
       .then((res) => (res.ok ? (res.json() as Promise<FlipbookManifestPayload>) : null))
       .then((payload) => {
-        if (cancelled || !payload) return;
+        if (controller.signal.aborted || !payload) return;
         const hydrated = hydratePagesFromManifest(payload, manifestUrl);
         if (hydrated.length > 0) {
           setManifestPages(hydrated);
@@ -124,16 +145,16 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
       })
       .catch(() => undefined);
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [rawFlipbook.id, rawFlipbook.manifestUrl, rawFlipbook.pages]);
+  }, [sourceFlipbook.id, sourceFlipbook.manifestUrl, sourceFlipbook.pages]);
 
-  const effectiveStyle = useMemo(() => mergeStyleConfig(rawFlipbook), [rawFlipbook]);
+  const effectiveStyle = useMemo(() => mergeStyleConfig(sourceFlipbook), [sourceFlipbook]);
 
   const { effectivePages, pageMetaByNumber } = useMemo(() => {
-    const basePages = rawFlipbook.pages && rawFlipbook.pages.length > 0 ? rawFlipbook.pages : manifestPages || [];
+    const basePages = sourceFlipbook.pages && sourceFlipbook.pages.length > 0 ? sourceFlipbook.pages : manifestPages || [];
     const metaMap = new Map<number, PageManifestItem>();
-    const manifest = rawFlipbook.pageManifest;
+    const manifest = sourceFlipbook.pageManifest;
     if (!manifest || manifest.length === 0) {
       basePages.forEach((p, idx) => {
         const pageNum = p.pageNumber || idx + 1;
@@ -170,54 +191,65 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
       };
     });
     return { effectivePages: mapped, pageMetaByNumber: metaMap };
-  }, [rawFlipbook.pages, rawFlipbook.pageManifest, manifestPages]);
+  }, [sourceFlipbook.pages, sourceFlipbook.pageManifest, manifestPages]);
 
   const flipbook = useMemo<Flipbook>(() => ({
-    ...rawFlipbook,
+    ...sourceFlipbook,
     pages: effectivePages,
-    hotspots: rawFlipbook.hotspots || {},
+    hotspots: sourceFlipbook.hotspots || {},
     settings: {
       branding: {
         ...DEFAULT_VIEWER_SETTINGS.branding,
-        ...(rawFlipbook.settings?.branding || {})
+        ...(sourceFlipbook.settings?.branding || {})
       },
       lookAndFeel: {
         ...DEFAULT_VIEWER_SETTINGS.lookAndFeel,
-        ...(rawFlipbook.settings?.lookAndFeel || {}),
+        ...(sourceFlipbook.settings?.lookAndFeel || {}),
         hardCover: effectiveStyle.pageEffect.hardCover,
         sound: effectiveStyle.pageEffect.pageSoundEnabled
       },
       navigation: {
         ...DEFAULT_VIEWER_SETTINGS.navigation,
-        ...(rawFlipbook.settings?.navigation || {})
+        ...(sourceFlipbook.settings?.navigation || {})
       },
       leadCapture: {
         ...DEFAULT_VIEWER_SETTINGS.leadCapture,
-        ...(rawFlipbook.settings?.leadCapture || {})
+        ...(sourceFlipbook.settings?.leadCapture || {})
       }
     }
-  }), [rawFlipbook, effectivePages, effectiveStyle]);
+  }), [sourceFlipbook, effectivePages, effectiveStyle]);
   const effectiveAllowDownload = flipbook.allowDownload ?? flipbook.settings.navigation.allowDownload;
   const effectiveAllowPrint = flipbook.allowPrint ?? flipbook.settings.navigation.allowPrint;
   const effectiveAllowAi = allowAiAssistant ?? flipbook.allowAiAssistant ?? true;
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const [isUnlocked, setIsUnlocked] = useState<boolean>(flipbook.status !== 'password' || readerMode === 'shared');
+  const [isUnlocked, setIsUnlocked] = useState<boolean>(
+    isEditorPreview || flipbook.status !== 'password' || readerMode === 'shared'
+  );
   const [passwordInput, setPasswordInput] = useState<string>('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [isVerifyingPasscode, setIsVerifyingPasscode] = useState<boolean>(false);
   const [signedPdfUrl, setSignedPdfUrl] = useState<string | null>(null);
 
-  const [flipAnim, setFlipAnim] = useState<FlipAnimation | null>(null);
-  const [isTransitioningEffect, setIsTransitioningEffect] = useState<boolean>(false);
+  const [flipAnim, setFlipAnim] = useState<PageTurnAnimationState | null>(null);
+  const [transitionDirection, setTransitionDirection] = useState<'next' | 'prev'>('next');
   const flipIdRef = useRef<number>(0);
   const completedFlipIdRef = useRef<number>(0);
+
+  const rawMode = sourceFlipbook.styleConfig?.pageEffect?.mode;
+  const legacyEffect = flipbook.settings.lookAndFeel.flipEffect;
+  const flipEffect =
+    rawMode ||
+    (legacyEffect === 'webgl' || legacyEffect === 'fade' ? legacyEffect : undefined) ||
+    legacyEffect ||
+    'magazine';
+  const isSinglePageMode = flipEffect === 'onepage';
+  const flipSpeedMs = Math.max(150, Math.min(2000, effectiveStyle.pageEffect.flipSpeedMs || 620));
 
   const firstPage = flipbook.pages[0];
   const [detectedPageRatio, setDetectedPageRatio] = useState<number | null>(null);
   const pageRatio = (firstPage?.width && firstPage?.height && firstPage.height > 0)
     ? (firstPage.width / firstPage.height)
     : (detectedPageRatio ?? (1 / 1.414));
-  const spreadRatio = pageRatio * 2;
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const [bookSize, setBookSize] = useState<{ width: number; height: number }>({
@@ -238,14 +270,18 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
       const availW = Math.max(240, rect.width - horizontalPad);
       const availH = Math.max(160, rect.height - verticalPad);
 
-      setBookSize(computeSpreadDimensions(availW, availH, pageRatio));
+      if (isSinglePageMode) {
+        setBookSize(computeSinglePageDimensions(availW, availH, pageRatio));
+      } else {
+        setBookSize(computeSpreadDimensions(availW, availH, pageRatio));
+      }
     };
 
     updateSize();
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [pageRatio]);
+  }, [pageRatio, isSinglePageMode]);
 
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -277,6 +313,8 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   const [leadCaptured, setLeadCaptured] = useState<boolean>(false);
   const [leadEmail, setLeadEmail] = useState<string>('');
   const [leadName, setLeadName] = useState<string>('');
+  const [leadFieldValues, setLeadFieldValues] = useState<Record<string, string>>({});
+  const [leadSubmitError, setLeadSubmitError] = useState<string | null>(null);
   const [showLeadModal, setShowLeadModal] = useState<boolean>(false);
 
   const [showAiDrawer, setShowAiDrawer] = useState<boolean>(false);
@@ -287,14 +325,6 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const totalPages = flipbook.pages.length || 1;
-  const legacyEffect = flipbook.settings.lookAndFeel.flipEffect;
-  const rawMode = effectiveStyle.pageEffect.mode;
-  const flipEffect =
-    legacyEffect === 'webgl' || legacyEffect === 'fade'
-      ? legacyEffect
-      : rawMode === 'album'
-        ? 'magazine'
-        : rawMode || legacyEffect || 'magazine';
   const visiblePageWindow = useMemo(
     () => new Set(computeVisiblePageWindow(currentPage, totalPages, 2)),
     [currentPage, totalPages]
@@ -306,6 +336,12 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   }, [flipEffect]);
 
   useEffect(() => {
+    if (flipbook.readerInputConfig && !flipbook.readerInputConfig.allowNotes && flipbook.readerInputConfig.allowFeedback) {
+      setReaderInputType('feedback');
+    }
+  }, [flipbook.readerInputConfig]);
+
+  useEffect(() => {
     setSoundEnabled(effectiveStyle.pageEffect.pageSoundEnabled ?? true);
   }, [effectiveStyle.pageEffect.pageSoundEnabled]);
 
@@ -313,11 +349,15 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     const audio = bgAudioRef.current;
     if (!audio) return;
     audio.volume = Math.max(0, Math.min(1, effectiveStyle.backgroundAudio.volume ?? 0.4));
+    if (!effectiveStyle.backgroundAudio.enabled) {
+      audio.pause();
+      setBgAudioPlaying(false);
+      return;
+    }
     if (
       effectiveStyle.backgroundAudio.enabled &&
       effectiveStyle.backgroundAudio.autoplay &&
-      isUnlocked &&
-      !isEditorPreview
+      isUnlocked
     ) {
       audio.play().then(() => setBgAudioPlaying(true)).catch(() => setBgAudioPlaying(false));
     }
@@ -326,24 +366,50 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     effectiveStyle.backgroundAudio.audioUrl,
     effectiveStyle.backgroundAudio.volume,
     effectiveStyle.backgroundAudio.autoplay,
-    isUnlocked,
-    isEditorPreview
+    isUnlocked
   ]);
+
+  const effectiveLeadConfig = useMemo(() => {
+    if (flipbook.leadFormConfig?.enabled) {
+      return flipbook.leadFormConfig;
+    }
+    if (flipbook.settings.leadCapture.enabled) {
+      return {
+        enabled: true,
+        triggerPage: flipbook.settings.leadCapture.promptPage || 2,
+        title: flipbook.settings.leadCapture.title || 'Continue Reading',
+        description: flipbook.settings.leadCapture.description || '',
+        fields: [
+          ...(flipbook.settings.leadCapture.requireName
+            ? [{ id: 'full_name', label: 'Full Name', type: 'text' as const, required: true }]
+            : []),
+          { id: 'email', label: 'Work Email', type: 'email' as const, required: true }
+        ],
+        allowSkip: false,
+        submitButtonLabel: 'Access Publication'
+      };
+    }
+    return null;
+  }, [flipbook.leadFormConfig, flipbook.settings.leadCapture]);
 
   useEffect(() => {
     if (
       readerMode !== 'shared' &&
-      flipbook.settings.leadCapture.enabled &&
+      effectiveLeadConfig?.enabled &&
       !leadCaptured &&
-      currentPage >= flipbook.settings.leadCapture.promptPage
+      currentPage >= (effectiveLeadConfig.triggerPage || 1)
     ) {
       setShowLeadModal(true);
     }
-  }, [readerMode, currentPage, flipbook.settings.leadCapture, leadCaptured]);
+  }, [readerMode, currentPage, effectiveLeadConfig, leadCaptured]);
 
   const computeSpread = useCallback((page: number): [number | null, number | null] => {
+    if (isSinglePageMode) {
+      const bounded = Math.max(1, Math.min(totalPages, page));
+      return [bounded, null];
+    }
     return computeSpreadPair(page, totalPages);
-  }, [totalPages]);
+  }, [totalPages, isSinglePageMode]);
 
   useEffect(() => {
     if (!isUnlocked || isEditorPreview) return;
@@ -362,6 +428,51 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     };
   }, [flipbook.id, isUnlocked, isEditorPreview, totalPages]);
 
+  const dwellStartRef = useRef<number>(Date.now());
+  const currentPageRef = useRef<number>(1);
+  currentPageRef.current = currentPage;
+
+  const consumeDwellSeconds = useCallback((): number => {
+    const now = Date.now();
+    const elapsed = Math.round((now - dwellStartRef.current) / 1000);
+    dwellStartRef.current = now;
+    return elapsed > 0 && elapsed <= 3600 ? elapsed : 0;
+  }, []);
+
+  useEffect(() => {
+    if (isEditorPreview || !isUnlocked) return;
+    dwellStartRef.current = Date.now();
+
+    const flushDwell = () => {
+      const secs = consumeDwellSeconds();
+      if (secs >= 2) {
+        api.recordAnalytics({
+          flipbookId: flipbook.id,
+          orgId: flipbook.orgId,
+          event: 'page_turn',
+          pageNumber: currentPageRef.current,
+          durationSeconds: secs
+        }).catch(() => {});
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushDwell();
+      } else {
+        dwellStartRef.current = Date.now();
+      }
+    };
+
+    window.addEventListener('pagehide', flushDwell);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushDwell);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      flushDwell();
+    };
+  }, [flipbook.id, flipbook.orgId, isEditorPreview, isUnlocked, consumeDwellSeconds]);
+
   const completeFlip = useCallback((id: number, targetPage: number) => {
     if (completedFlipIdRef.current >= id) return;
     completedFlipIdRef.current = id;
@@ -369,24 +480,31 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     setFlipAnim(null);
     onPageChange?.(targetPage);
     if (!isEditorPreview) {
-      api.recordAnalytics({ flipbookId: flipbook.id, event: 'page_turn', pageNumber: targetPage }).catch(() => {});
+      const durationSeconds = consumeDwellSeconds();
+      api.recordAnalytics({
+        flipbookId: flipbook.id,
+        orgId: flipbook.orgId,
+        event: 'page_turn',
+        pageNumber: targetPage,
+        ...(durationSeconds > 0 ? { durationSeconds } : {})
+      }).catch(() => {});
       rbacApi.saveReaderState(flipbook.id, bookmarks, targetPage).catch(() => {});
     }
     if (zoom === 1) {
       setPan({ x: 0, y: 0 });
     }
-  }, [onPageChange, zoom, isEditorPreview, flipbook.id, bookmarks]);
+  }, [onPageChange, zoom, isEditorPreview, flipbook.id, flipbook.orgId, bookmarks, consumeDwellSeconds]);
 
   useEffect(() => {
     if (!flipAnim) return;
     const safetyTimer = setTimeout(() => {
       completeFlip(flipAnim.id, flipAnim.targetPage);
-    }, 900);
+    }, flipSpeedMs + 280);
     return () => clearTimeout(safetyTimer);
-  }, [flipAnim, completeFlip]);
+  }, [flipAnim, flipSpeedMs, completeFlip]);
 
   const goToPage = useCallback((target: number) => {
-    if (flipAnim || isTransitioningEffect) return;
+    if (flipAnim) return;
     const bounded = Math.max(1, Math.min(totalPages, target));
     const [fromLeft, fromRight] = computeSpread(currentPage);
     const [toLeft, toRight] = computeSpread(bounded);
@@ -400,13 +518,30 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     const targetSpreadPage = toLeft ?? bounded;
     const direction: 'next' | 'prev' = targetSpreadPage > (fromLeft ?? currentPage) ? 'next' : 'prev';
 
-    if (flipEffect === 'slider' || flipEffect === 'fade') {
-      setIsTransitioningEffect(true);
-      setTimeout(() => {
-        setCurrentPage(targetSpreadPage);
-        setIsTransitioningEffect(false);
-        onPageChange?.(targetSpreadPage);
-      }, 280);
+    if (
+      flipEffect === 'slider' ||
+      flipEffect === 'fade' ||
+      flipEffect === 'coverflow' ||
+      flipEffect === 'cards' ||
+      isSinglePageMode
+    ) {
+      setTransitionDirection(direction);
+      setCurrentPage(targetSpreadPage);
+      onPageChange?.(targetSpreadPage);
+      if (!isEditorPreview) {
+        const durationSeconds = consumeDwellSeconds();
+        api.recordAnalytics({
+          flipbookId: flipbook.id,
+          orgId: flipbook.orgId,
+          event: 'page_turn',
+          pageNumber: targetSpreadPage,
+          ...(durationSeconds > 0 ? { durationSeconds } : {})
+        }).catch(() => {});
+        rbacApi.saveReaderState(flipbook.id, bookmarks, targetSpreadPage).catch(() => {});
+      }
+      if (zoom === 1) {
+        setPan({ x: 0, y: 0 });
+      }
       return;
     }
 
@@ -422,24 +557,45 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
       turningFront: direction === 'next' ? fromRight : fromLeft,
       turningBack: direction === 'next' ? toLeft : toRight
     });
-  }, [flipAnim, isTransitioningEffect, totalPages, currentPage, soundEnabled, computeSpread, flipEffect, onPageChange]);
+  }, [
+    flipAnim,
+    totalPages,
+    currentPage,
+    soundEnabled,
+    computeSpread,
+    flipEffect,
+    isSinglePageMode,
+    zoom,
+    onPageChange,
+    isEditorPreview,
+    flipbook.id,
+    bookmarks
+  ]);
 
   const nextPage = useCallback(() => {
-    if (flipAnim || isTransitioningEffect) return;
+    if (flipAnim) return;
+    if (isSinglePageMode) {
+      if (currentPage < totalPages) goToPage(currentPage + 1);
+      return;
+    }
     const [currentLeft] = computeSpread(currentPage);
     const nextLeft = (currentLeft ?? 1) + 2;
     if (nextLeft <= totalPages) {
       goToPage(nextLeft);
     }
-  }, [computeSpread, currentPage, totalPages, goToPage, flipAnim, isTransitioningEffect]);
+  }, [computeSpread, currentPage, totalPages, goToPage, flipAnim, isSinglePageMode]);
 
   const prevPage = useCallback(() => {
-    if (flipAnim || isTransitioningEffect) return;
+    if (flipAnim) return;
+    if (isSinglePageMode) {
+      if (currentPage > 1) goToPage(currentPage - 1);
+      return;
+    }
     const [currentLeft] = computeSpread(currentPage);
     if ((currentLeft ?? 1) > 1) {
       goToPage(Math.max(1, (currentLeft ?? 1) - 2));
     }
-  }, [computeSpread, currentPage, goToPage, flipAnim, isTransitioningEffect]);
+  }, [computeSpread, currentPage, goToPage, flipAnim, isSinglePageMode]);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0].clientX;
@@ -466,7 +622,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (showSearch || showLeadModal || !isUnlocked || flipAnim || isTransitioningEffect) return;
+      if (showSearch || showLeadModal || !isUnlocked || flipAnim) return;
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
         if (flipbook.settings.navigation.direction === 'rtl') prevPage();
         else nextPage();
@@ -484,11 +640,11 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [nextPage, prevPage, showSearch, showLeadModal, isUnlocked, flipAnim, isTransitioningEffect, flipbook.settings.navigation.direction]);
+  }, [nextPage, prevPage, showSearch, showLeadModal, isUnlocked, flipAnim, flipbook.settings.navigation.direction]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
-    if (isPlaying && isUnlocked && !flipAnim && !isTransitioningEffect) {
+    if (isPlaying && isUnlocked && !flipAnim) {
       const delay = (flipbook.settings.navigation.autoFlipDelay || 5) * 1000;
       timer = setInterval(() => {
         const [left] = computeSpread(currentPage);
@@ -500,7 +656,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
       }, delay);
     }
     return () => clearInterval(timer);
-  }, [isPlaying, isUnlocked, currentPage, totalPages, flipbook.settings.navigation.autoFlipDelay, nextPage, flipAnim, isTransitioningEffect, computeSpread]);
+  }, [isPlaying, isUnlocked, currentPage, totalPages, flipbook.settings.navigation.autoFlipDelay, nextPage, flipAnim, computeSpread]);
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
@@ -587,7 +743,8 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
         }
       }
 
-      const res = await fetch(`/api/flipbooks/${encodeURIComponent(flipbook.id)}/verify-passcode`, {
+      const endpoint = `/api/flipbooks/${encodeURIComponent(flipbook.id)}/verify-passcode`;
+      const res = await authFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -596,11 +753,17 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
         })
       });
 
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok || !body.unlocked) {
-        throw new Error(body.error || 'Incorrect password. Please try again.');
+      if (!res.ok) {
+        throw await normalizeResponseError(res, endpoint);
+      }
+      const body = (await res.json()) as { unlocked?: boolean; flipbook?: Flipbook; signedUrl?: string; message?: string; error?: string };
+      if (!body.unlocked) {
+        throw new Error(body.message || body.error || 'Incorrect password. Please try again.');
       }
 
+      if (body.flipbook) {
+        setUnlockedFlipbook(body.flipbook as Flipbook);
+      }
       if (body.signedUrl) setSignedPdfUrl(body.signedUrl);
       setIsUnlocked(true);
       setPasswordError(null);
@@ -628,23 +791,42 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     }
   };
 
-  const handleLeadSubmit = (e: React.FormEvent) => {
+  const handleLeadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!leadEmail.trim()) return;
+    setLeadSubmitError(null);
+    const fields = effectiveLeadConfig?.fields || [];
+    const emailField = fields.find((f) => f.type === 'email');
+    const nameField = fields.find((f) => f.id === 'full_name' || f.label.toLowerCase().includes('name'));
+    const resolvedEmail = (emailField ? leadFieldValues[emailField.id] : leadEmail || '').trim();
+    const resolvedName = (nameField ? leadFieldValues[nameField.id] : leadName || '').trim();
 
-    fetch(`/api/flipbooks/${flipbook.id}/lead`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: leadEmail,
-        name: leadName,
-        pageNumber: currentPage,
-        turnstileToken: turnstileToken || undefined
-      })
-    }).catch(() => {});
+    if (isEditorPreview) {
+      setLeadCaptured(true);
+      setShowLeadModal(false);
+      return;
+    }
 
-    setLeadCaptured(true);
-    setShowLeadModal(false);
+    const customFields: Record<string, string> = {};
+    for (const f of fields) {
+      const val = (leadFieldValues[f.id] ?? '').trim();
+      if (val && f.id !== emailField?.id && f.id !== nameField?.id) {
+        customFields[f.label || f.id] = val;
+      }
+    }
+
+    try {
+      await api.recordLead(
+        flipbook.id,
+        resolvedEmail,
+        resolvedName || undefined,
+        currentPage,
+        Object.keys(customFields).length > 0 ? customFields : undefined
+      );
+      setLeadCaptured(true);
+      setShowLeadModal(false);
+    } catch (err: unknown) {
+      setLeadSubmitError(err instanceof Error ? err.message : 'Unable to submit details.');
+    }
   };
 
   const handlePrint = () => {
@@ -654,11 +836,18 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
   const handleDownload = () => {
     if (!effectiveAllowDownload) return;
-    const downloadTarget = signedPdfUrl || flipbook.pdfUrl || flipbook.pages[0]?.imageUrl || '';
+    const pdfTarget = signedPdfUrl || flipbook.pdfUrl;
+    const fallbackImg = flipbook.pages[0]?.highResUrl || flipbook.pages[0]?.imageUrl || '';
+    const downloadTarget = pdfTarget || fallbackImg;
     if (downloadTarget) {
+      if (!isEditorPreview) {
+        api.recordAnalytics({ flipbookId: flipbook.id, orgId: flipbook.orgId, event: 'download', pageNumber: currentPage }).catch(() => {});
+      }
       const a = document.createElement('a');
       a.href = downloadTarget;
-      a.download = `${flipbook.title.replace(/\s+/g, '_')}.pdf`;
+      a.download = pdfTarget
+        ? `${flipbook.title.replace(/\s+/g, '_')}.pdf`
+        : `${flipbook.title.replace(/\s+/g, '_')}-cover.jpg`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -687,10 +876,31 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   };
 
   const handleInteractionClick = (interaction: FlipbookInteraction) => {
+    if (!isEditorPreview) {
+      api.recordAnalytics({
+        flipbookId: flipbook.id,
+        orgId: flipbook.orgId,
+        event: 'hotspot_click',
+        hotspotId: interaction.id,
+        pageNumber: currentPage
+      }).catch(() => {});
+    }
     if (interaction.type === 'link') {
-      const safe = sanitizeUrl(String(interaction.payload?.url ?? ''));
-      if (safe) window.open(safe, '_blank', 'noopener,noreferrer');
-      return;
+      const targetPage = Number(interaction.payload?.pageNumber);
+      const rawUrl = String(interaction.payload?.url ?? '').trim();
+      if (targetPage && Number.isInteger(targetPage) && targetPage >= 1 && !rawUrl) {
+        goToPage(targetPage);
+        return;
+      }
+      const safe = sanitizeUrl(rawUrl);
+      if (safe) {
+        if (interaction.payload?.openInNewTab === false) {
+          window.location.href = safe;
+        } else {
+          window.open(safe, '_blank', 'noopener,noreferrer');
+        }
+        return;
+      }
     }
     setActiveInteraction(interaction);
   };
@@ -714,8 +924,19 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           }
         });
         setReaderInputNotice('Submitted for this page.');
+      } else if (!isEditorPreview) {
+        await api.submitReaderInput(flipbook.id, {
+          pageId,
+          inputType: readerInputType,
+          readerIdentifier: readerInputEmail.trim() || undefined,
+          content: {
+            text: readerInputText.trim(),
+            pageNumber: currentPage
+          }
+        });
+        setReaderInputNotice('Submitted for this page.');
       } else {
-        setReaderInputNotice('Preview saved locally.');
+        setReaderInputNotice('Preview note captured locally.');
       }
       setReaderInputText('');
     } catch (err: unknown) {
@@ -731,8 +952,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
       backgroundColor: '#EDF1F5'
     };
     if (bg.type === 'solid') {
-      if (!bg.color || bg.color.toLowerCase() === '#0f172a') return defaultCanvas;
-      return { backgroundColor: bg.color };
+      return { backgroundColor: bg.color || '#EDF1F5' };
     }
     if (bg.type === 'gradient') {
       return {
@@ -743,20 +963,27 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   };
 
   const [currentLeft, currentRight] = computeSpread(currentPage);
-  const canGoPrev = (currentLeft ?? 1) > 1;
-  const canGoNext = (currentLeft ?? 1) + 2 <= totalPages;
+  const canGoPrev = isSinglePageMode ? currentPage > 1 : (currentLeft ?? 1) > 1;
+  const canGoNext = isSinglePageMode ? currentPage < totalPages : (currentLeft ?? 1) + 2 <= totalPages;
 
   const renderPage = (
     pageNum: number | null,
-    isLeft: boolean,
+    side: 'left' | 'right' | 'single',
     isTurningSheet: boolean = false
   ) => {
+    const isLeft = side === 'left';
+    const isRight = side === 'right';
+    const radiusClass =
+      side === 'left'
+        ? 'rounded-l-lg rounded-r-[2px] border-r border-[#DCE3EC]'
+        : side === 'right'
+          ? 'rounded-r-lg rounded-l-[2px] border-l border-[#DCE3EC]'
+          : 'rounded-lg border border-[#DCE3EC]';
+
     if (!pageNum) {
       return (
         <div
-          className={`w-full h-full bg-[#EDF1F5] flex flex-col items-center justify-center p-6 text-center select-none ${
-            isLeft ? 'rounded-lg border-r border-[#DCE3EC]' : 'rounded-lg border-l border-[#DCE3EC]'
-          }`}
+          className={`w-full h-full bg-[#EDF1F5] flex flex-col items-center justify-center p-6 text-center select-none ${radiusClass}`}
         >
           <div className="w-10 h-10 rounded-lg bg-[#E0E8FF] flex items-center justify-center text-[#0145F2] mb-2">
             <BookOpen className="w-5 h-5" />
@@ -783,11 +1010,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
     return (
       <div
-        className={`relative w-full h-full bg-[#FFFFFF] select-none overflow-hidden ${
-          isLeft
-            ? 'rounded-lg border-r border-[#DCE3EC]'
-            : 'rounded-lg border-l border-[#DCE3EC]'
-        }`}
+        className={`relative w-full h-full bg-[#FFFFFF] select-none overflow-hidden ${radiusClass}`}
       >
         {isBlank ? (
           <div className="w-full h-full flex items-center justify-center bg-[#FFFFFF] text-xs text-[#5A657D]">
@@ -821,14 +1044,21 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           />
         )}
 
-        {isLeft ? (
-          <div className="absolute top-0 right-0 bottom-0 w-7 bg-[#0A1128]/5 pointer-events-none" />
-        ) : (
-          <div className="absolute top-0 left-0 bottom-0 w-7 bg-[#0A1128]/5 pointer-events-none" />
+        {isLeft && (
+          <div
+            className="absolute top-0 right-0 bottom-0 w-9 pointer-events-none"
+            style={{ background: 'linear-gradient(270deg, rgba(10,17,40,0.09) 0%, rgba(10,17,40,0.025) 45%, rgba(10,17,40,0) 100%)' }}
+          />
+        )}
+        {isRight && (
+          <div
+            className="absolute top-0 left-0 bottom-0 w-9 pointer-events-none"
+            style={{ background: 'linear-gradient(90deg, rgba(10,17,40,0.09) 0%, rgba(10,17,40,0.025) 45%, rgba(10,17,40,0) 100%)' }}
+          />
         )}
 
         {flipbook.settings.lookAndFeel.hardCover && (
-          <div className="absolute inset-0 border-2 border-[#DCE3EC] pointer-events-none rounded-lg" />
+          <div className={`absolute inset-0 border-2 border-[#DCE3EC] pointer-events-none ${radiusClass}`} />
         )}
 
         {!isTurningSheet && (
@@ -850,29 +1080,21 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
         {flipbook.settings.lookAndFeel.cornerCurl && !isTurningSheet && (
           <>
-            {isLeft && canGoPrev && (
-              <div
-                onClick={(e) => {
-                  e.stopPropagation();
-                  prevPage();
-                }}
-                title="Click to flip back"
-                className="absolute bottom-0 left-0 w-16 h-16 z-20 cursor-pointer group flex items-end justify-start p-1"
-              >
-                <div className="w-9 h-9 rounded-lg bg-[#E0E8FF] shadow-card transform -rotate-6 group-hover:-rotate-12 group-hover:scale-110 transition-all duration-200 border-t border-r border-[#0145F2]/30 animate-corner-pulse" />
-              </div>
+            {(isLeft || side === 'single') && canGoPrev && (
+              <PagePeelCorner
+                side="left"
+                ariaLabel="Turn to previous page"
+                onActivate={prevPage}
+                cornerRadiusPx={8}
+              />
             )}
             {!isLeft && canGoNext && (
-              <div
-                onClick={(e) => {
-                  e.stopPropagation();
-                  nextPage();
-                }}
-                title="Click to flip next"
-                className="absolute bottom-0 right-0 w-16 h-16 z-20 cursor-pointer group flex items-end justify-end p-1"
-              >
-                <div className="w-9 h-9 rounded-lg bg-[#E0E8FF] shadow-card transform rotate-6 group-hover:rotate-12 group-hover:scale-110 transition-all duration-200 border-t border-l border-[#0145F2]/30 animate-corner-pulse" />
-              </div>
+              <PagePeelCorner
+                side="right"
+                ariaLabel="Turn to next page"
+                onActivate={nextPage}
+                cornerRadiusPx={8}
+              />
             )}
           </>
         )}
@@ -1091,7 +1313,9 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                 ? 'bottom-20 left-4'
                 : effectiveStyle.logo.position === 'bottom-right'
                   ? 'bottom-20 right-4'
-                  : 'top-4 left-4'
+                  : effectiveStyle.titleCard.visible && effectiveStyle.titleCard.position === 'top-left'
+                    ? 'top-20 left-4'
+                    : 'top-4 left-4'
           }`}
         >
           {sanitizeUrl(effectiveStyle.logo.linkUrl || '') ? (
@@ -1150,139 +1374,34 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           }}
         >
           <div
-            className={`relative flex items-center justify-center ${
-              flipbook.settings.lookAndFeel.shadows ? 'shadow-book' : ''
-            }`}
+            className="relative flex items-center justify-center"
             style={{
               width: `${bookSize.width}px`,
               height: `${bookSize.height}px`,
               transformStyle: 'preserve-3d',
             }}
           >
-            {flipAnim ? (
-              <div className="relative w-full h-full flex" style={{ transformStyle: 'preserve-3d' }}>
-                <div className="w-1/2 h-full relative" style={{ transformStyle: 'preserve-3d' }}>
-                  {renderPage(
-                    flipAnim.direction === 'next' ? flipAnim.fromLeft : flipAnim.toLeft,
-                    true
-                  )}
-                  <motion.div
-                    className="absolute inset-0 pointer-events-none rounded-lg"
-                    initial={{ opacity: flipAnim.direction === 'next' ? 0 : 0.35 }}
-                    animate={{ opacity: flipAnim.direction === 'next' ? 0.15 : 0 }}
-                    transition={{ duration: 0.62, ease: [0.22, 1, 0.36, 1] }}
-                    style={{
-                      backgroundColor: 'rgba(10, 17, 40, 0.12)',
-                    }}
-                  />
-                </div>
-
-                <div className="w-1/2 h-full relative" style={{ transformStyle: 'preserve-3d' }}>
-                  {renderPage(
-                    flipAnim.direction === 'next' ? flipAnim.toRight : flipAnim.fromRight,
-                    false
-                  )}
-                  <motion.div
-                    className="absolute inset-0 pointer-events-none rounded-lg"
-                    initial={{ opacity: flipAnim.direction === 'next' ? 0.35 : 0 }}
-                    animate={{ opacity: flipAnim.direction === 'next' ? 0 : 0.15 }}
-                    transition={{ duration: 0.62, ease: [0.22, 1, 0.36, 1] }}
-                    style={{
-                      backgroundColor: 'rgba(10, 17, 40, 0.12)',
-                    }}
-                  />
-                </div>
-
-                <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[2px] bg-[#DCE3EC] z-20 pointer-events-none" />
-
-                <motion.div
-                  key={flipAnim.id}
-                  className="absolute top-0 bottom-0 w-1/2 z-40"
-                  style={{
-                    left: flipAnim.direction === 'next' ? '50%' : '0',
-                    transformOrigin: flipAnim.direction === 'next' ? 'left center' : 'right center',
-                    transformStyle: 'preserve-3d',
-                    willChange: 'transform',
-                  }}
-                  initial={{ rotateY: 0 }}
-                  animate={{ rotateY: flipAnim.direction === 'next' ? -180 : 180 }}
-                  transition={{
-                    duration: 0.62,
-                    ease: [0.22, 1, 0.36, 1],
-                  }}
-                  onAnimationComplete={() => completeFlip(flipAnim.id, flipAnim.targetPage)}
-                >
-                  <div
-                    className="absolute inset-0 w-full h-full"
-                    style={{
-                      backfaceVisibility: 'hidden',
-                      WebkitBackfaceVisibility: 'hidden',
-                    }}
-                  >
-                    {renderPage(flipAnim.turningFront, flipAnim.direction === 'prev', true)}
-                    <motion.div
-                      className={`absolute inset-0 pointer-events-none ${
-                        flipAnim.direction === 'prev' ? 'rounded-lg' : 'rounded-lg'
-                      }`}
-                      initial={{ opacity: 0.04 }}
-                      animate={{ opacity: 0.35 }}
-                      transition={{ duration: 0.31, ease: 'easeIn' }}
-                      style={{
-                        backgroundColor: 'rgba(1, 69, 242, 0.06)',
-                      }}
-                    />
-                  </div>
-
-                  <div
-                    className="absolute inset-0 w-full h-full"
-                    style={{
-                      backfaceVisibility: 'hidden',
-                      WebkitBackfaceVisibility: 'hidden',
-                      transform: 'rotateY(180deg)',
-                    }}
-                  >
-                    {renderPage(flipAnim.turningBack, flipAnim.direction === 'next', true)}
-                    <motion.div
-                      className={`absolute inset-0 pointer-events-none ${
-                        flipAnim.direction === 'next' ? 'rounded-lg' : 'rounded-lg'
-                      }`}
-                      initial={{ opacity: 0.35 }}
-                      animate={{ opacity: 0.04 }}
-                      transition={{ duration: 0.62, ease: [0.22, 1, 0.36, 1] }}
-                      style={{
-                        backgroundColor: 'rgba(1, 69, 242, 0.06)',
-                      }}
-                    />
-                  </div>
-                </motion.div>
-              </div>
-            ) : (
-              <div
-                className={`relative w-full h-full flex transition-all duration-300 ${
-                  isTransitioningEffect && flipEffect === 'fade' ? 'opacity-0 scale-95' : 'opacity-100 scale-100'
-                } ${
-                  isTransitioningEffect && flipEffect === 'slider' ? '-translate-x-full' : 'translate-x-0'
-                }`}
-              >
-                <div
-                  onClick={() => canGoPrev && prevPage()}
-                  className={`w-1/2 h-full relative ${canGoPrev ? 'cursor-pointer' : ''}`}
-                  title={canGoPrev ? 'Click left page to flip back' : ''}
-                >
-                  {renderPage(currentLeft, true)}
-                </div>
-
-                <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[2px] bg-[#DCE3EC] z-20 pointer-events-none" />
-
-                <div
-                  onClick={() => canGoNext && nextPage()}
-                  className={`w-1/2 h-full relative ${canGoNext ? 'cursor-pointer' : ''}`}
-                  title={canGoNext ? 'Click right page to flip next' : ''}
-                >
-                  {renderPage(currentRight, false)}
-                </div>
-              </div>
-            )}
+            <BookPageTurnStage
+              effectMode={flipEffect}
+              flipSpeedMs={flipSpeedMs}
+              hardCover={effectiveStyle.pageEffect.hardCover}
+              shadows={flipbook.settings.lookAndFeel.shadows}
+              isSinglePage={isSinglePageMode}
+              currentPage={currentPage}
+              currentLeft={currentLeft}
+              currentRight={currentRight}
+              flipAnim={flipAnim}
+              slideDirection={transitionDirection}
+              transitionKey={isSinglePageMode ? `single-${currentPage}` : `spread-${currentLeft ?? 1}-${currentRight ?? 'end'}`}
+              canGoPrev={canGoPrev}
+              canGoNext={canGoNext}
+              onPrevSpread={prevPage}
+              onNextSpread={nextPage}
+              onFlipComplete={completeFlip}
+              renderPage={(pageNum, side, isTurningSheet) =>
+                renderPage(pageNum, side, isTurningSheet)
+              }
+            />
           </div>
         </div>
 
@@ -1362,7 +1481,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                     goToPage(entry.pageNumber);
                     setShowToc(false);
                   }}
-                  style={{ paddingLeft: `${12 + Math.max(0, (entry.level || 1) - 1) * 14}px` }}
+                  style={{ paddingLeft: `${12 + Math.max(0, entry.level ?? 0) * 14}px` }}
                   className={`w-full text-left pr-3 py-2.5 rounded-lg text-sm flex items-center justify-between transition ${
                     entry.pageNumber === currentPage
                       ? 'bg-[#0145F2] text-[#FFFFFF] font-medium'
@@ -1499,62 +1618,94 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
               </button>
             </div>
             <div className="p-4 bg-[#EDF1F5]">
-              {activeInteraction.type === 'image' && sanitizeUrl(String(activeInteraction.payload?.url ?? '')) && (
-                <div className="space-y-2">
-                  <img
-                    src={sanitizeUrl(String(activeInteraction.payload?.url ?? '')) || ''}
-                    alt={String(activeInteraction.payload?.alt ?? 'Hotspot preview')}
-                    className="w-full max-h-[60vh] object-contain rounded-lg bg-[#FFFFFF]"
-                  />
-                  {Boolean(activeInteraction.payload?.caption) && (
-                    <p className="text-xs text-[#5A657D] text-center">{String(activeInteraction.payload.caption)}</p>
-                  )}
-                </div>
+              {activeInteraction.type === 'image' && (
+                (() => {
+                  const imgSrc = sanitizeUrl(String(activeInteraction.payload?.url ?? activeInteraction.payload?.imageUrl ?? ''));
+                  return imgSrc ? (
+                    <div className="space-y-2">
+                      <img
+                        src={imgSrc}
+                        alt={String(activeInteraction.payload?.alt ?? 'Hotspot preview')}
+                        className="w-full max-h-[60vh] object-contain rounded-lg bg-[#FFFFFF]"
+                      />
+                      {Boolean(activeInteraction.payload?.caption) && (
+                        <p className="text-xs text-[#5A657D] text-center">{String(activeInteraction.payload.caption)}</p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#5A657D] text-center py-6">No image configured for this hotspot.</p>
+                  );
+                })()
               )}
               {activeInteraction.type === 'text' && (
                 <div className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-4 text-sm text-[#0A1128] whitespace-pre-wrap leading-relaxed">
                   {String(activeInteraction.payload?.text ?? 'No text content provided.')}
                 </div>
               )}
-              {activeInteraction.type === 'video' && sanitizeUrl(String(activeInteraction.payload?.url ?? '')) && (
-                <video
-                  controls
-                  autoPlay
-                  src={sanitizeUrl(String(activeInteraction.payload?.url ?? '')) || ''}
-                  className="w-full rounded-lg bg-black max-h-[60vh]"
-                />
+              {activeInteraction.type === 'video' && (
+                (() => {
+                  const rawVid = sanitizeUrl(String(activeInteraction.payload?.url ?? activeInteraction.payload?.videoUrl ?? ''));
+                  const embedVid = rawVid ? toEmbedVideoUrl(rawVid) : null;
+                  if (embedVid) {
+                    return (
+                      <div className="aspect-video w-full overflow-hidden rounded-lg bg-black">
+                        <iframe
+                          src={embedVid}
+                          title={String(activeInteraction.payload?.label ?? activeInteraction.payload?.title ?? 'Video')}
+                          className="w-full h-full border-0"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                        />
+                      </div>
+                    );
+                  }
+                  return rawVid ? (
+                    <video controls autoPlay src={rawVid} className="w-full rounded-lg bg-black max-h-[60vh]" />
+                  ) : (
+                    <p className="text-xs text-[#5A657D] text-center py-6">No video URL configured for this hotspot.</p>
+                  );
+                })()
               )}
-              {activeInteraction.type === 'audio' && sanitizeUrl(String(activeInteraction.payload?.url ?? '')) && (
-                <div className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-6 text-center space-y-3">
-                  <Volume2 className="w-8 h-8 text-[#0145F2] mx-auto" />
-                  <audio
-                    controls
-                    autoPlay
-                    src={sanitizeUrl(String(activeInteraction.payload?.url ?? '')) || ''}
-                    className="w-full"
-                  />
-                </div>
+              {activeInteraction.type === 'audio' && (
+                (() => {
+                  const audSrc = sanitizeUrl(String(activeInteraction.payload?.url ?? activeInteraction.payload?.audioUrl ?? ''));
+                  return audSrc ? (
+                    <div className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-6 text-center space-y-3">
+                      <Volume2 className="w-8 h-8 text-[#0145F2] mx-auto" />
+                      <audio controls autoPlay loop={Boolean(activeInteraction.payload?.loop)} src={audSrc} className="w-full" />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#5A657D] text-center py-6">No audio track configured for this hotspot.</p>
+                  );
+                })()
               )}
-              {activeInteraction.type === 'web' && sanitizeUrl(String(activeInteraction.payload?.url ?? '')) && (
-                <div className="space-y-3">
-                  <iframe
-                    src={sanitizeUrl(String(activeInteraction.payload?.url ?? '')) || ''}
-                    title={String(activeInteraction.payload?.label ?? 'Embedded Web Content')}
-                    sandbox="allow-scripts allow-same-origin allow-popups"
-                    className="w-full h-80 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF]"
-                  />
-                  <div className="flex justify-end">
-                    <a
-                      href={sanitizeUrl(String(activeInteraction.payload?.url ?? '')) || '#'}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0145F2] hover:underline"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      Open in new tab
-                    </a>
-                  </div>
-                </div>
+              {activeInteraction.type === 'web' && (
+                (() => {
+                  const webSrc = sanitizeUrl(String(activeInteraction.payload?.url ?? ''));
+                  return webSrc ? (
+                    <div className="space-y-3">
+                      <iframe
+                        src={webSrc}
+                        title={String(activeInteraction.payload?.label ?? activeInteraction.payload?.title ?? 'Embedded Web Content')}
+                        sandbox="allow-scripts allow-same-origin allow-popups"
+                        className="w-full h-80 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF]"
+                      />
+                      <div className="flex justify-end">
+                        <a
+                          href={webSrc}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0145F2] hover:underline"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          Open in new tab
+                        </a>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-[#5A657D] text-center py-6">No HTTPS embed URL configured for this hotspot.</p>
+                  );
+                })()
               )}
             </div>
           </div>
@@ -1639,49 +1790,95 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
         </div>
       )}
 
-      {showLeadModal && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#0A1128]/20 backdrop-blur-md p-4 no-print">
-          <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg shadow-card p-7 text-center">
+      {showLeadModal && effectiveLeadConfig && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#0A1128]/25 backdrop-blur-md p-4 no-print">
+          <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg shadow-card p-7 text-center relative">
+            {(effectiveLeadConfig.allowSkip || isEditorPreview) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLeadCaptured(true);
+                  setShowLeadModal(false);
+                }}
+                aria-label="Skip lead capture"
+                className="absolute top-3.5 right-3.5 p-1 rounded-lg text-[#5A657D] hover:text-[#0A1128] hover:bg-[#EDF1F5]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
             <div className="w-12 h-12 bg-[#E0E8FF] text-[#0145F2] rounded-lg flex items-center justify-center mx-auto mb-4">
               <Eye className="w-6 h-6" />
             </div>
             <h3 className="text-xl font-bold text-[#0A1128] mb-2">
-              {flipbook.settings.leadCapture.title || 'Subscribe to Continue'}
+              {effectiveLeadConfig.title || 'Continue Reading'}
             </h3>
             <p className="text-[#5A657D] text-xs mb-6">
-              {flipbook.settings.leadCapture.description || 'Enter your details below to unlock the complete publication.'}
+              {effectiveLeadConfig.description || 'Enter your details below to unlock the complete publication.'}
             </p>
-            <form onSubmit={handleLeadSubmit} className="space-y-3">
-              {flipbook.settings.leadCapture.requireName && (
-                <input
-                  type="text"
-                  placeholder="Full Name"
-                  value={leadName}
-                  onChange={e => setLeadName(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] text-[#0A1128] text-sm focus:outline-none focus:border-[#0145F2] focus:ring-4 focus:ring-[#E0E8FF]"
-                  required
+            <form onSubmit={(e) => void handleLeadSubmit(e)} className="space-y-3 text-left">
+              {effectiveLeadConfig.fields.map((field) => (
+                <div key={field.id}>
+                  <label className="block text-xs font-semibold text-[#475569] mb-1">
+                    {field.label}
+                    {field.required && <span className="text-red-500 ml-0.5">*</span>}
+                  </label>
+                  <input
+                    type={field.type}
+                    required={field.required && !isEditorPreview}
+                    placeholder={field.label}
+                    value={leadFieldValues[field.id] ?? ''}
+                    onChange={(e) =>
+                      setLeadFieldValues((prev) => ({ ...prev, [field.id]: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] text-[#0A1128] text-sm focus:outline-none focus:border-[#0145F2] focus:ring-4 focus:ring-[#E0E8FF]"
+                  />
+                </div>
+              ))}
+              {!isEditorPreview && (
+                <TurnstileWidget
+                  onVerify={token => setTurnstileToken(token)}
+                  theme="light"
+                  className="my-2 flex justify-center"
                 />
               )}
-              <input
-                type="email"
-                placeholder="Work or Personal Email"
-                value={leadEmail}
-                onChange={e => setLeadEmail(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] text-[#0A1128] text-sm focus:outline-none focus:border-[#0145F2] focus:ring-4 focus:ring-[#E0E8FF]"
-                required
-              />
-              <TurnstileWidget
-                onVerify={token => setTurnstileToken(token)}
-                theme="light"
-                className="my-2 flex justify-center"
-              />
+              {leadSubmitError && <p className="text-xs font-medium text-red-600">{leadSubmitError}</p>}
               <button
                 type="submit"
                 className="w-full bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] font-semibold py-2.5 px-4 rounded-lg text-sm transition shadow-card"
               >
-                Access Publication
+                {effectiveLeadConfig.submitButtonLabel || 'Access Publication'}
               </button>
+              {(effectiveLeadConfig.allowSkip || isEditorPreview) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeadCaptured(true);
+                    setShowLeadModal(false);
+                  }}
+                  className="w-full text-xs text-[#5A657D] hover:text-[#0A1128] py-1 text-center"
+                >
+                  {isEditorPreview ? 'Dismiss preview gate' : 'Skip for now'}
+                </button>
+              )}
             </form>
+          </div>
+        </div>
+      )}
+
+      {effectiveStyle.controls.showScrubber && totalPages > 1 && (
+        <div className="relative z-30 px-6 pb-2 flex items-center justify-center no-print">
+          <div className="w-full max-w-md bg-[#FFFFFF]/90 backdrop-blur-md border border-[#DCE3EC] rounded-lg px-3.5 py-1.5 shadow-xs flex items-center gap-3">
+            <span className="text-[11px] font-bold text-[#475569] tabular-nums shrink-0">
+              {currentPage}/{totalPages}
+            </span>
+            <RangeSlider
+              ariaLabel="Jump to page"
+              min={1}
+              max={totalPages}
+              step={1}
+              value={currentPage}
+              onChange={(val) => goToPage(val)}
+            />
           </div>
         </div>
       )}
@@ -1698,7 +1895,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
             </button>
           )}
 
-          {(flipbook.settings.navigation.showToc || effectiveStyle.toc.length > 0) && (
+          {(effectiveStyle.controls.showToc ?? (flipbook.settings.navigation.showToc || effectiveStyle.toc.length > 0)) && (
             <button
               onClick={() => setShowToc(!showToc)}
               title="Table of Contents"

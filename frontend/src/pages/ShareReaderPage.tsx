@@ -22,12 +22,14 @@ import type { LeadFormConfig } from '../types';
 
 export interface ShareReaderPageProps {
   token: string;
+  embedded?: boolean;
   onGoHome: () => void;
   onRequireLogin: (returnToPath: string) => void;
 }
 
 export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
   token,
+  embedded = false,
   onGoHome,
   onRequireLogin
 }) => {
@@ -41,8 +43,7 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
 
   const [leadGateOpen, setLeadGateOpen] = useState(false);
   const [leadSubmitted, setLeadSubmitted] = useState(false);
-  const [leadEmail, setLeadEmail] = useState('');
-  const [leadName, setLeadName] = useState('');
+  const [leadFieldValues, setLeadFieldValues] = useState<Record<string, string>>({});
   const [leadSubmitting, setLeadSubmitting] = useState(false);
   const [leadError, setLeadError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -92,14 +93,29 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
 
   const handleLeadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!leadEmail.trim() || leadSubmitting) return;
+    if (leadSubmitting) return;
+    const fields = state?.flipbook?.leadFormConfig?.fields || [];
+    const emailField = fields.find((f) => f.type === 'email');
+    const nameField = fields.find((f) => f.id === 'full_name' || f.label.toLowerCase().includes('name'));
+    const resolvedEmail = (emailField ? leadFieldValues[emailField.id] : leadFieldValues.email || '').trim();
+    const resolvedName = (nameField ? leadFieldValues[nameField.id] : leadFieldValues.full_name || '').trim();
+    const customFields: Record<string, string> = {};
+    for (const f of fields) {
+      const val = (leadFieldValues[f.id] ?? '').trim();
+      if (val && f.id !== emailField?.id && f.id !== nameField?.id) {
+        customFields[f.label || f.id] = val;
+      }
+    }
+    if (!resolvedEmail && Object.keys(customFields).length === 0) return;
+
     setLeadSubmitting(true);
     setLeadError(null);
     try {
       await api.submitSharedLead(token, {
-        email: leadEmail.trim(),
-        fullName: leadName.trim() || undefined,
+        email: resolvedEmail || undefined,
+        fullName: resolvedName || undefined,
         pageNumber: currentPage,
+        customFields: Object.keys(customFields).length > 0 ? customFields : undefined
       });
       setLeadSubmitted(true);
       setLeadGateOpen(false);
@@ -129,7 +145,7 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
         setState(res);
         setPasscode('');
       } else {
-        setUnlockError(res.error || 'Incorrect passcode. Please try again.');
+        setUnlockError(res.message || res.error || 'Incorrect passcode. Please try again.');
       }
     } catch (err: unknown) {
       setUnlockError(err instanceof Error ? err.message : 'Verification failed. Please try again.');
@@ -171,37 +187,39 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
 
     return (
       <div className="h-screen w-screen flex flex-col bg-[#EDF1F5] overflow-hidden">
-        <header className="h-14 shrink-0 bg-[#FFFFFF] border-b border-[#DCE3EC] px-4 sm:px-6 flex items-center justify-between">
-          <div className="flex items-center gap-3 min-w-0">
-            <BrandLogo size="sm" onClick={onGoHome} />
-            <div className="h-5 w-px bg-[#DCE3EC] hidden sm:block" />
-            <div className="min-w-0">
-              <h1 className="text-sm font-bold text-[#0A1128] truncate">
-                {effectiveFlipbook.title}
-              </h1>
+        {!embedded && (
+          <header className="h-14 shrink-0 bg-[#FFFFFF] border-b border-[#DCE3EC] px-4 sm:px-6 flex items-center justify-between">
+            <div className="flex items-center gap-3 min-w-0">
+              <BrandLogo size="sm" onClick={onGoHome} />
+              <div className="h-5 w-px bg-[#DCE3EC] hidden sm:block" />
+              <div className="min-w-0">
+                <h1 className="text-sm font-bold text-[#0A1128] truncate">
+                  {effectiveFlipbook.title}
+                </h1>
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2.5">
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#E0E8FF] text-[#0145F2]">
-              <BookOpen className="w-3.5 h-3.5" />
-              {state.shareLink?.requireLogin ? 'Verified Reader' : 'Direct Shared Read'}
-            </span>
-            {isSignedIn && role && (
-              <span className="hidden md:inline-flex px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-[#EDF1F5] border border-[#DCE3EC] text-[#5A657D]">
-                {role}
+            <div className="flex items-center gap-2.5">
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#E0E8FF] text-[#0145F2]">
+                <BookOpen className="w-3.5 h-3.5" />
+                {state.shareLink?.requireLogin ? 'Verified Reader' : 'Direct Shared Read'}
               </span>
-            )}
-            <button
-              type="button"
-              onClick={onGoHome}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#EDF1F5] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] transition"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Flipverse
-            </button>
-          </div>
-        </header>
+              {isSignedIn && role && (
+                <span className="hidden md:inline-flex px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-[#EDF1F5] border border-[#DCE3EC] text-[#5A657D]">
+                  {role}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={onGoHome}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#EDF1F5] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Flipverse
+              </button>
+            </div>
+          </header>
+        )}
 
         <div className="flex-1 min-h-0 relative">
           <FlipbookViewer
@@ -237,39 +255,43 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
                 </div>
 
                 <form onSubmit={e => void handleLeadSubmit(e)} className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#5A657D] mb-1" htmlFor="lead-name">
-                      Full Name
-                    </label>
-                    <div className="relative">
-                      <User size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#5A657D] pointer-events-none" />
-                      <input
-                        id="lead-name"
-                        type="text"
-                        value={leadName}
-                        onChange={e => setLeadName(e.target.value)}
-                        placeholder="Your name"
-                        className="w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-[#DCE3EC] text-[#0A1128] placeholder-[#DCE3EC] focus:outline-none focus:border-[#0145F2] focus:ring-2 focus:ring-[#E0E8FF]"
-                      />
+                  {(state.flipbook?.leadFormConfig?.fields?.length
+                    ? state.flipbook.leadFormConfig.fields
+                    : [
+                        { id: 'full_name', label: 'Full Name', type: 'text' as const, required: false },
+                        { id: 'email', label: 'Email', type: 'email' as const, required: true }
+                      ]
+                  ).map((field) => (
+                    <div key={field.id}>
+                      <label className="block text-xs font-semibold text-[#5A657D] mb-1" htmlFor={`lead-${field.id}`}>
+                        {field.label}
+                        {field.required && <span className="text-red-500 ml-0.5">*</span>}
+                      </label>
+                      <div className="relative">
+                        {field.type === 'email' && (
+                          <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#5A657D] pointer-events-none" />
+                        )}
+                        {(field.id === 'full_name' || field.label.toLowerCase().includes('name')) && (
+                          <User size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#5A657D] pointer-events-none" />
+                        )}
+                        <input
+                          id={`lead-${field.id}`}
+                          type={field.type}
+                          required={field.required}
+                          value={leadFieldValues[field.id] ?? ''}
+                          onChange={e =>
+                            setLeadFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))
+                          }
+                          placeholder={field.label}
+                          className={`w-full ${
+                            field.type === 'email' || field.id === 'full_name' || field.label.toLowerCase().includes('name')
+                              ? 'pl-9'
+                              : 'pl-3'
+                          } pr-3 py-2.5 text-sm rounded-lg border border-[#DCE3EC] text-[#0A1128] placeholder-[#94A3B8] focus:outline-none focus:border-[#0145F2] focus:ring-2 focus:ring-[#E0E8FF]`}
+                        />
+                      </div>
                     </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#5A657D] mb-1" htmlFor="lead-email">
-                      Email <span className="text-red-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#5A657D] pointer-events-none" />
-                      <input
-                        id="lead-email"
-                        type="email"
-                        required
-                        value={leadEmail}
-                        onChange={e => setLeadEmail(e.target.value)}
-                        placeholder="you@example.com"
-                        className="w-full pl-9 pr-3 py-2.5 text-sm rounded-lg border border-[#DCE3EC] text-[#0A1128] placeholder-[#DCE3EC] focus:outline-none focus:border-[#0145F2] focus:ring-2 focus:ring-[#E0E8FF]"
-                      />
-                    </div>
-                  </div>
+                  ))}
 
                   {leadError && (
                     <p className="text-xs text-red-500">{leadError}</p>
@@ -281,7 +303,7 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
                     size="md"
                     className="w-full"
                     isLoading={leadSubmitting}
-                    disabled={!leadEmail.trim() || leadSubmitting}
+                    disabled={leadSubmitting}
                   >
                     {state.flipbook?.leadFormConfig?.submitButtonLabel ?? 'Continue Reading'}
                   </Button>
@@ -424,7 +446,7 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
                     : 'Publication Unavailable'}
             </h2>
             <p className="text-xs sm:text-sm text-[#5A657D] leading-relaxed">
-              {state?.error || 'This link is no longer active or you do not have permission to view it.'}
+              {state?.message || state?.error || 'This link is no longer active or you do not have permission to view it.'}
             </p>
           </div>
           <Button variant="outline" size="md" onClick={onGoHome}>

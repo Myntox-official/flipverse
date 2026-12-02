@@ -393,7 +393,7 @@ BEGIN
       RETURN jsonb_build_object('allowed', false, 'code', 'FORBIDDEN_ROLE', 'reason', 'Organization editor or admin role required to share ebooks.');
     END IF;
 
-    INSERT INTO public.ebook_share_events (user_id, ebook_id, org_id, share_token, share_date_utc)
+    INSERT INTO public.ebook_share_events (user_id, ebook_id, org_id, share_token, shared_date)
     VALUES (p_user_id, p_ebook_id, p_org_id, p_share_token, v_today);
 
     RETURN jsonb_build_object('allowed', true, 'limit', NULL, 'used', NULL, 'remaining', NULL);
@@ -412,7 +412,7 @@ BEGIN
     FROM public.ebook_share_events
     WHERE user_id = p_user_id
       AND org_id IS NULL
-      AND share_date_utc = v_today;
+      AND shared_date = v_today;
 
     IF v_daily_used >= 200 THEN
       RETURN jsonb_build_object(
@@ -424,7 +424,7 @@ BEGIN
       );
     END IF;
 
-    INSERT INTO public.ebook_share_events (user_id, ebook_id, org_id, share_token, share_date_utc)
+    INSERT INTO public.ebook_share_events (user_id, ebook_id, org_id, share_token, shared_date)
     VALUES (p_user_id, p_ebook_id, NULL, p_share_token, v_today);
 
     RETURN jsonb_build_object(
@@ -443,7 +443,7 @@ BEGIN
     );
   END IF;
 
-  INSERT INTO public.ebook_share_events (user_id, ebook_id, org_id, share_token, share_date_utc)
+  INSERT INTO public.ebook_share_events (user_id, ebook_id, org_id, share_token, shared_date)
   VALUES (p_user_id, p_ebook_id, NULL, p_share_token, v_today);
 
   RETURN jsonb_build_object('allowed', true, 'limit', NULL, 'used', NULL, 'remaining', NULL);

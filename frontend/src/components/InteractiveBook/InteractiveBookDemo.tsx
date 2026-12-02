@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { InteractiveBook } from './InteractiveBook';
 import type { Flipbook } from '../../types';
 import { api } from '../../services/api';
+import { RangeSlider } from '../ui/RangeSlider';
 import {
   Sliders, RotateCcw, BookOpen, Palette,
   Settings2, ArrowLeft, Lightbulb, Zap, HelpCircle, ArrowUpRight,
@@ -388,28 +389,26 @@ export const InteractiveBookDemo: React.FC<InteractiveBookDemoProps> = ({
               <span>Page Width</span>
               <span className="font-mono text-[#0145F2] font-bold tabular-nums">{bookWidth}px</span>
             </label>
-            <input
+            <RangeSlider
               id="book-width-range"
-              type="range"
+              ariaLabel="Page Width"
               min={260}
               max={380}
               value={bookWidth}
-              onChange={(e) => setBookWidth(Number(e.target.value))}
-              className="w-full accent-[#0145F2]"
+              onChange={setBookWidth}
             />
 
             <label htmlFor="book-height-range" className="text-xs font-semibold text-[#475569] flex items-center justify-between pt-1">
               <span>Page Height</span>
               <span className="font-mono text-[#0145F2] font-bold tabular-nums">{bookHeight}px</span>
             </label>
-            <input
+            <RangeSlider
               id="book-height-range"
-              type="range"
+              ariaLabel="Page Height"
               min={380}
               max={540}
               value={bookHeight}
-              onChange={(e) => setBookHeight(Number(e.target.value))}
-              className="w-full accent-[#0145F2]"
+              onChange={setBookHeight}
             />
           </div>
 
@@ -423,42 +422,39 @@ export const InteractiveBookDemo: React.FC<InteractiveBookDemoProps> = ({
               <span>Shadow Blur</span>
               <span className="font-mono text-[#0145F2] font-bold tabular-nums">{shadowBlur}px</span>
             </label>
-            <input
+            <RangeSlider
               id="shadow-blur-range"
-              type="range"
+              ariaLabel="Shadow Blur"
               min={10}
               max={65}
               value={shadowBlur}
-              onChange={(e) => setShadowBlur(Number(e.target.value))}
-              className="w-full accent-[#0145F2]"
+              onChange={setShadowBlur}
             />
 
             <label htmlFor="shadow-offset-range" className="text-xs font-semibold text-[#475569] flex items-center justify-between pt-1">
               <span>Shadow Vertical Offset</span>
               <span className="font-mono text-[#0145F2] font-bold tabular-nums">{shadowOffsetY}px</span>
             </label>
-            <input
+            <RangeSlider
               id="shadow-offset-range"
-              type="range"
+              ariaLabel="Shadow Vertical Offset"
               min={10}
               max={50}
               value={shadowOffsetY}
-              onChange={(e) => setShadowOffsetY(Number(e.target.value))}
-              className="w-full accent-[#0145F2]"
+              onChange={setShadowOffsetY}
             />
 
             <label htmlFor="shadow-spread-range" className="text-xs font-semibold text-[#475569] flex items-center justify-between pt-1">
               <span>Shadow Spread</span>
               <span className="font-mono text-[#0145F2] font-bold tabular-nums">{shadowSpread}px</span>
             </label>
-            <input
+            <RangeSlider
               id="shadow-spread-range"
-              type="range"
+              ariaLabel="Shadow Spread"
               min={0}
               max={15}
               value={shadowSpread}
-              onChange={(e) => setShadowSpread(Number(e.target.value))}
-              className="w-full accent-[#0145F2]"
+              onChange={setShadowSpread}
             />
 
             <div className="pt-1.5">
@@ -497,28 +493,26 @@ export const InteractiveBookDemo: React.FC<InteractiveBookDemoProps> = ({
               <span>Stiffness (Momentum)</span>
               <span className="font-mono text-[#0145F2] font-bold tabular-nums">{stiffness}</span>
             </label>
-            <input
+            <RangeSlider
               id="spring-stiffness-range"
-              type="range"
+              ariaLabel="Stiffness (Momentum)"
               min={40}
               max={120}
               value={stiffness}
-              onChange={(e) => setStiffness(Number(e.target.value))}
-              className="w-full accent-[#0145F2]"
+              onChange={setStiffness}
             />
 
             <label htmlFor="spring-damping-range" className="text-xs font-semibold text-[#475569] flex items-center justify-between pt-1">
               <span>Damping (Friction)</span>
               <span className="font-mono text-[#0145F2] font-bold tabular-nums">{damping}</span>
             </label>
-            <input
+            <RangeSlider
               id="spring-damping-range"
-              type="range"
+              ariaLabel="Damping (Friction)"
               min={8}
               max={25}
               value={damping}
-              onChange={(e) => setDamping(Number(e.target.value))}
-              className="w-full accent-[#0145F2]"
+              onChange={setDamping}
             />
           </div>
 

@@ -1,0 +1,114 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
+	"time"
+
+	"flipbook/server-go/internal/config"
+	"flipbook/server-go/internal/platform/clerk"
+	"flipbook/server-go/internal/platform/logger"
+	"flipbook/server-go/internal/platform/postgres"
+	"flipbook/server-go/internal/platform/r2"
+	"flipbook/server-go/internal/repository"
+	"flipbook/server-go/internal/service"
+	transporthttp "flipbook/server-go/internal/transport/http"
+	"flipbook/server-go/internal/transport/http/handler"
+	"flipbook/server-go/internal/worker"
+)
+
+func main() {
+	config.LoadDotEnv(".env.local", ".env", "../.env.local", "../.env")
+	cfg, err := config.Load()
+	if err != nil {
+		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("config validation failed", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+
+	log := logger.New(cfg.Env, os.Stdout)
+	rootCtx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+
+	pool, err := postgres.NewPool(rootCtx, cfg.DatabaseURL)
+	if err != nil {
+		log.Error("neon postgres pool init failed", slog.String("error", err.Error()))
+		os.Exit(1)
+	}
+	if pool != nil {
+		defer pool.Close()
+	}
+
+	txm := postgres.NewTxManager(pool)
+	clerkClient := clerk.NewClient(cfg)
+	r2Client := r2.NewClient(cfg)
+
+	// Repositories
+	userRepo := repository.NewUserRepo(txm)
+	wsRepo := repository.NewWorkspaceRepo(txm)
+	webhookRepo := repository.NewWebhookEventRepo(txm)
+	auditRepo := repository.NewAuditRepo(txm)
+	mediaRepo := repository.NewMediaRepo(txm)
+	flipbookRepo := repository.NewFlipbookRepo(txm, cfg.DataDir)
+	exportRepo := repository.NewPrivacyExportRepo(txm)
+
+	// Services
+	authSvc := service.NewAuthService(cfg, txm, userRepo, wsRepo, clerkClient)
+	wsSvc := service.NewWorkspaceService(txm, wsRepo, auditRepo)
+	storageSvc := service.NewStorageService(r2Client, mediaRepo)
+	webhookSvc := service.NewWebhookService(txm, webhookRepo, userRepo)
+	privacySvc := service.NewPrivacyService(exportRepo, userRepo, wsRepo, flipbookRepo, r2Client, log)
+
+	// Background workers (bounded via rootCtx)
+	var wg sync.WaitGroup
+	cleanupWorker := worker.NewR2OrphanCleanup(r2Client, mediaRepo, log)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		cleanupWorker.Run(rootCtx)
+	}()
+	purgeWorker := worker.NewCascadePurge(flipbookRepo, exportRepo, r2Client, log)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		purgeWorker.Run(rootCtx)
+	}()
+
+	// HTTP Transport
+	router := transporthttp.NewRouter(cfg, log, clerkClient, transporthttp.Handlers{
+		Health:   handler.NewHealthHandler(cfg, pool, r2Client),
+		Auth:     handler.NewAuthHandler(authSvc),
+		Webhook:  handler.NewClerkWebhookHandler(cfg, webhookSvc),
+		WS:       handler.NewWorkspaceHandler(cfg, wsSvc),
+		Media:    handler.NewMediaHandler(cfg, storageSvc, wsSvc),
+		Flipbook: handler.NewFlipbookHandler(cfg, r2Client, flipbookRepo, txm),
+		Platform: handler.NewPlatformHandler(cfg, txm, flipbookRepo),
+		Privacy:  handler.NewPrivacyHandler(privacySvc),
+	})
+	srv := transporthttp.NewServer(cfg, router)
+
+	go func() {
+		log.Info("api server listening", slog.String("port", cfg.Port), slog.String("env", cfg.Env))
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("http server error", slog.String("error", err.Error()))
+			cancel()
+		}
+	}()
+
+	<-rootCtx.Done()
+	log.Info("shutdown signal received; draining connections")
+
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer shutdownCancel()
+	if err := transporthttp.Shutdown(shutdownCtx, srv); err != nil {
+		log.Error("http shutdown error", slog.String("error", err.Error()))
+	}
+	wg.Wait()
+	privacySvc.Wait()
+	log.Info("server shutdown complete")
+}

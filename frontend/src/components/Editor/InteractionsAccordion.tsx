@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Link, Image as ImageIcon, Type, Video, Volume2, Globe, Trash2, ChevronRight, MousePointer } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '../../stores/useEditorStore';
@@ -14,23 +15,27 @@ interface ToolDef {
 }
 
 const TOOLS: ToolDef[] = [
-  { type: 'link', label: 'Link', icon: <Link size={14} />, color: 'text-blue-500' },
-  { type: 'image', label: 'Image', icon: <ImageIcon size={14} />, color: 'text-green-500' },
-  { type: 'text', label: 'Text', icon: <Type size={14} />, color: 'text-purple-500' },
-  { type: 'video', label: 'Video', icon: <Video size={14} />, color: 'text-red-500' },
-  { type: 'audio', label: 'Audio', icon: <Volume2 size={14} />, color: 'text-yellow-500' },
-  { type: 'web', label: 'Web', icon: <Globe size={14} />, color: 'text-indigo-500' },
+  { type: 'link', label: 'Link', icon: <Link size={14} />, color: 'text-[#0145F2]' },
+  { type: 'image', label: 'Image', icon: <ImageIcon size={14} />, color: 'text-emerald-600' },
+  { type: 'text', label: 'Text', icon: <Type size={14} />, color: 'text-violet-600' },
+  { type: 'video', label: 'Video', icon: <Video size={14} />, color: 'text-rose-600' },
+  { type: 'audio', label: 'Audio', icon: <Volume2 size={14} />, color: 'text-amber-600' },
+  { type: 'web', label: 'Web', icon: <Globe size={14} />, color: 'text-indigo-600' }
 ];
 
 function toolLabel(type: InteractionType): string {
-  return TOOLS.find(t => t.type === type)?.label ?? type;
+  return TOOLS.find((t) => t.type === type)?.label ?? type;
 }
 
 function toolIcon(type: InteractionType): React.ReactNode {
-  return TOOLS.find(t => t.type === type)?.icon ?? <MousePointer size={14} />;
+  return TOOLS.find((t) => t.type === type)?.icon ?? <MousePointer size={14} />;
 }
 
-export const InteractionsAccordion: React.FC = () => {
+export interface InteractionsAccordionProps {
+  onNotify?: (msg: string, kind?: 'success' | 'error') => void;
+}
+
+export const InteractionsAccordion: React.FC<InteractionsAccordionProps> = ({ onNotify }) => {
   const {
     ebookId,
     activeTool,
@@ -40,9 +45,9 @@ export const InteractionsAccordion: React.FC = () => {
     interactions,
     pageManifest,
     currentPageIndex,
-    removeInteractionLocal,
+    removeInteractionLocal
   } = useEditorStore(
-    useShallow(s => ({
+    useShallow((s) => ({
       ebookId: s.ebookId,
       activeTool: s.activeTool,
       setActiveTool: s.setActiveTool,
@@ -51,13 +56,13 @@ export const InteractionsAccordion: React.FC = () => {
       interactions: s.interactions,
       pageManifest: s.pageManifest,
       currentPageIndex: s.currentPageIndex,
-      removeInteractionLocal: s.removeInteractionLocal,
+      removeInteractionLocal: s.removeInteractionLocal
     }))
   );
 
   const currentPage = pageManifest[currentPageIndex];
   const currentPageInteractions = useMemo(
-    () => currentPage ? interactions.filter(i => i.pageId === currentPage.pageId) : [],
+    () => (currentPage ? interactions.filter((i) => i.pageId === currentPage.pageId) : []),
     [interactions, currentPage]
   );
 
@@ -73,8 +78,9 @@ export const InteractionsAccordion: React.FC = () => {
       await api.deleteInteraction(ebookId, interaction.id);
       removeInteractionLocal(interaction.id);
       if (selectedInteractionId === interaction.id) setSelectedInteractionId(null);
+      onNotify?.('Hotspot removed.');
     } catch (err: unknown) {
-      console.error(getErrorMessage(err, "Operation failed"));
+      onNotify?.(getErrorMessage(err, 'Failed to remove hotspot'), 'error');
     }
   };
 
@@ -85,102 +91,129 @@ export const InteractionsAccordion: React.FC = () => {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="p-3 border-b border-[#DCE3EC]">
-        <p className="text-xs font-semibold text-[#5A657D] uppercase tracking-wider mb-2">Add Hotspot</p>
-        <div className="grid grid-cols-3 gap-1.5">
-          {TOOLS.map(tool => (
-            <button
-              key={tool.type}
-              type="button"
-              onClick={() => handleToolClick(tool.type)}
-              aria-pressed={activeTool === tool.type}
-              className={
-                `flex flex-col items-center gap-1 p-2 rounded-lg border text-xs font-medium transition-colors ` +
-                (activeTool === tool.type
-                  ? 'border-[#0145F2] bg-[#0145F2]/10 text-[#0145F2]'
-                  : 'border-[#DCE3EC] bg-white text-[#5A657D] hover:border-[#0145F2]/40 hover:text-[#0A1128]')
-              }
-            >
-              <span className={activeTool === tool.type ? 'text-[#0145F2]' : tool.color}>
-                {tool.icon}
-              </span>
-              {tool.label}
-            </button>
-          ))}
+      <div className="p-3.5 border-b border-slate-200/80">
+        <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider mb-2.5">Add Hotspot</p>
+        <div className="grid grid-cols-3 gap-2">
+          {TOOLS.map((tool) => {
+            const active = activeTool === tool.type;
+            return (
+              <motion.button
+                key={tool.type}
+                type="button"
+                whileTap={{ scale: 0.95 }}
+                onClick={() => handleToolClick(tool.type)}
+                aria-pressed={active}
+                className={
+                  `flex flex-col items-center gap-1.5 p-2.5 rounded-lg border text-xs font-bold transition-all duration-150 ` +
+                  (active
+                    ? 'border-[#0145F2] bg-[#EEF3FF] text-[#0145F2] shadow-xs ring-2 ring-[#0145F2]/15'
+                    : 'border-slate-200/80 bg-[#FFFFFF] text-[#475569] hover:border-[#0145F2]/40 hover:bg-[#EDF1F5]/50 hover:text-[#0F172A]')
+                }
+              >
+                <span className={active ? 'text-[#0145F2]' : tool.color}>{tool.icon}</span>
+                <span>{tool.label}</span>
+              </motion.button>
+            );
+          })}
         </div>
-        {activeTool && (
-          <p className="mt-2 text-xs text-[#0145F2] font-medium">
-            Click on the page canvas to place a {toolLabel(activeTool)} hotspot
-          </p>
-        )}
+        <AnimatePresence>
+          {activeTool && (
+            <motion.p
+              initial={{ opacity: 0, height: 0, marginTop: 0 }}
+              animate={{ opacity: 1, height: 'auto', marginTop: 10 }}
+              exit={{ opacity: 0, height: 0, marginTop: 0 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              className="text-xs text-[#0145F2] font-semibold bg-[#EEF3FF] border border-[#D6E2FF] px-2.5 py-1.5 rounded-lg overflow-hidden"
+            >
+              Click the page canvas to drop a {toolLabel(activeTool)} hotspot
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3">
-        <p className="text-xs font-semibold text-[#5A657D] uppercase tracking-wider mb-2">
-          Page {currentPageIndex + 1} Hotspots
+      <div className="flex-1 overflow-y-auto p-3.5">
+        <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider mb-2.5 flex items-center justify-between">
+          <span>Page {currentPageIndex + 1} Hotspots</span>
           {currentPageInteractions.length > 0 && (
-            <span className="ml-1 normal-case font-normal">({currentPageInteractions.length})</span>
+            <span className="px-1.5 py-0.5 rounded bg-[#EEF3FF] text-[#0145F2] text-[10px] tabular-nums">
+              {currentPageInteractions.length}
+            </span>
           )}
         </p>
 
         {currentPageInteractions.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-8 text-center">
-            <MousePointer size={28} className="text-[#DCE3EC] mb-2" />
-            <p className="text-xs text-[#5A657D]">No hotspots on this page</p>
-            <p className="text-xs text-[#5A657D]/70 mt-0.5">Select a tool above, then click the canvas</p>
+          <div className="flex flex-col items-center justify-center py-8 px-4 rounded-lg bg-[#EDF1F5]/70 border border-slate-200/75 text-center">
+            <MousePointer size={26} className="text-[#94A3B8] mb-2" />
+            <p className="text-xs font-semibold text-[#475569]">No hotspots on this page</p>
+            <p className="text-[11px] text-[#64748B] mt-0.5">Choose a tool above, then click the page</p>
           </div>
         ) : (
           <ul className="space-y-1.5">
-            {currentPageInteractions.map(interaction => (
-              <li key={interaction.id}>
-                <button
-                  type="button"
-                  onClick={() => handleSelect(interaction.id)}
-                  className={
-                    `w-full flex items-center gap-2 px-2.5 py-2 rounded-lg border text-left transition-colors ` +
-                    (selectedInteractionId === interaction.id
-                      ? 'border-[#0145F2] bg-[#0145F2]/5 text-[#0145F2]'
-                      : 'border-[#DCE3EC] bg-white text-[#0A1128] hover:border-[#0145F2]/30')
-                  }
-                >
-                  <span className="shrink-0 text-[#5A657D]">{toolIcon(interaction.type)}</span>
-                  <span className="flex-1 text-xs font-medium truncate">
-                    {toolLabel(interaction.type)}
-                    <span className="ml-1 text-[#5A657D] font-normal">
-                      {String(interaction.payload?.label ?? interaction.payload?.url ?? '').slice(0, 24) || '—'}
-                    </span>
-                  </span>
-                  <ChevronRight size={12} className={selectedInteractionId === interaction.id ? 'opacity-100' : 'opacity-0'} />
-                  <button
-                    type="button"
-                    aria-label="Delete hotspot"
-                    onClick={e => void handleDelete(interaction, e)}
-                    className="shrink-0 p-1 rounded text-[#5A657D] hover:text-red-500 hover:bg-red-50 transition-colors"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {interactions.filter(i => currentPage && i.pageId !== currentPage.pageId).length > 0 && (
-          <div className="mt-4">
-            <p className="text-xs font-semibold text-[#5A657D] uppercase tracking-wider mb-2">Other Pages</p>
-            <ul className="space-y-1">
-              {pageManifest.map((page, idx) => {
-                const count = interactions.filter(i => i.pageId === page.pageId).length;
-                if (count === 0 || idx === currentPageIndex) return null;
+            <AnimatePresence initial={false}>
+              {currentPageInteractions.map((interaction) => {
+                const selected = selectedInteractionId === interaction.id;
                 return (
-                  <li key={page.pageId} className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#EDF1F5] text-xs text-[#5A657D]">
-                    <span>Page {idx + 1}</span>
-                    <span className="font-medium">{count} hotspot{count !== 1 ? 's' : ''}</span>
-                  </li>
+                  <motion.li
+                    key={interaction.id}
+                    layout
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, x: -12 }}
+                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                  >
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleSelect(interaction.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSelect(interaction.id);
+                        }
+                      }}
+                      className={
+                        `w-full flex items-center gap-2 px-3 py-2 rounded-lg border text-left cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] ` +
+                        (selected
+                          ? 'border-[#0145F2] bg-[#EEF3FF] text-[#0145F2] shadow-xs'
+                          : 'border-slate-200/80 bg-white text-[#0F172A] hover:border-slate-300 hover:bg-[#EDF1F5]/50')
+                      }
+                    >
+                      <span className={selected ? 'shrink-0 text-[#0145F2]' : 'shrink-0 text-[#64748B]'}>
+                        {toolIcon(interaction.type)}
+                      </span>
+                      <span className="flex-1 text-xs font-bold truncate">
+                        {toolLabel(interaction.type)}
+                        <span className="ml-1.5 text-[#64748B] font-normal">
+                          {String(
+                            interaction.payload?.label ??
+                              interaction.payload?.title ??
+                              interaction.payload?.text ??
+                              interaction.payload?.url ??
+                              interaction.payload?.imageUrl ??
+                              interaction.payload?.videoUrl ??
+                              interaction.payload?.audioUrl ??
+                              ''
+                          ).slice(0, 24) || '—'}
+                        </span>
+                      </span>
+                      <ChevronRight
+                        size={13}
+                        className={`transition-opacity shrink-0 ${selected ? 'opacity-100 text-[#0145F2]' : 'opacity-0'}`}
+                      />
+                      <button
+                        type="button"
+                        aria-label="Delete hotspot"
+                        onClick={(e) => void handleDelete(interaction, e)}
+                        className="shrink-0 p-1 rounded-lg text-[#64748B] hover:text-[#DC2626] hover:bg-red-50 transition-colors active:scale-95"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </motion.li>
                 );
               })}
-            </ul>
-          </div>
+            </AnimatePresence>
+          </ul>
         )}
       </div>
     </div>

@@ -3,9 +3,22 @@ import { useAuth } from '@clerk/react';
 import type { Flipbook, User, PlanTier, PlanLimits } from '@/types';
 import type { AuthModalMode } from '@/types/auth.types';
 import { api } from '@/services/api';
+import { ApiRequestError, subscribeHttpClientEvents } from '@/services/rbacApi';
+import { AppError } from '@/lib/errors/appError';
+import { ERROR_CODES } from '@/lib/errors/errorCodes';
+import { useNetworkAndTabSync } from '@/hooks/useNetworkSync';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/layout/Footer';
 import { LandingPage } from '@/pages/LandingPage';
+import { FeatureErrorBoundary } from '@/components/Errors/ErrorBoundaries';
+import {
+  AuthErrorPage,
+  ConflictResolutionModal,
+  ForbiddenPlanPage,
+  MaintenancePage,
+  NotFoundPage,
+  SystemBanners
+} from '@/components/Errors/ErrorPages';
 import {
   useProfile,
   useRbacContext,
@@ -52,6 +65,9 @@ const BillingSuccessPage = lazy(() =>
 const PricingPage = lazy(() =>
   import('@/pages/PricingPage').then((m) => ({ default: m.PricingPage }))
 );
+const InviteAcceptPage = lazy(() =>
+  import('@/pages/InviteAcceptPage').then((m) => ({ default: m.InviteAcceptPage }))
+);
 
 const RouteFallback: React.FC = () => (
   <div className="w-full min-h-[50vh] flex items-center justify-center p-8">
@@ -73,16 +89,53 @@ type AppView =
   | 'account'
   | 'read'
   | 'signin'
-  | 'signup';
+  | 'signup'
+  | 'not-found'
+  | 'forbidden'
+  | 'auth-error'
+  | 'maintenance';
 
-function parseShareTokenFromPath(pathname: string): string | null {
+function classifyPathToView(pathname: string): AppView {
+  if (pathname === '/' || pathname === '') return 'landing';
+  if (pathname.startsWith(APP_ROUTES.BILLING_SUCCESS)) return 'billing-success';
+  if (pathname.startsWith(APP_ROUTES.BILLING)) return 'billing';
+  if (pathname.startsWith(APP_ROUTES.PRICING)) return 'pricing';
+  if (pathname.startsWith(APP_ROUTES.DASHBOARD) || pathname.startsWith('/my-flipbooks')) return 'dashboard';
+  if (pathname.startsWith(APP_ROUTES.ACCOUNT)) return 'account';
+  if (pathname.startsWith('/3d-book') || pathname.startsWith('/interactive-book')) return '3d-book';
+  if (pathname.startsWith('/sign-in')) return 'signin';
+  if (pathname.startsWith('/sign-up')) return 'signup';
+  if (pathname.startsWith(APP_ROUTES.ERROR_AUTH)) return 'auth-error';
+  if (pathname.startsWith(APP_ROUTES.ERROR_FORBIDDEN)) return 'forbidden';
+  if (pathname.startsWith(APP_ROUTES.MAINTENANCE)) return 'maintenance';
+  if (
+    pathname.startsWith('/view/') ||
+    pathname.startsWith('/embed/') ||
+    pathname.startsWith('/editor/') ||
+    pathname.startsWith('/s/') ||
+    pathname.startsWith('/read/') ||
+    pathname === APP_ROUTES.INVITE_ACCEPT
+  ) {
+    return 'landing';
+  }
+  return 'not-found';
+}
+
+function parseShareTokenFromPath(pathname: string, search: string = ''): { token: string; embedded: boolean } | null {
+  const params = new URLSearchParams(search);
+  const queryToken = params.get('token')?.trim();
+  const isEmbedFlag = params.get('embed') === '1';
+
+  if (pathname.startsWith('/embed/') && queryToken) {
+    return { token: queryToken, embedded: true };
+  }
   if (pathname.startsWith('/s/')) {
     const rest = pathname.slice('/s/'.length).split('/')[0];
-    return rest ? decodeURIComponent(rest) : null;
+    return rest ? { token: decodeURIComponent(rest), embedded: isEmbedFlag } : null;
   }
   if (pathname.startsWith('/read/')) {
     const rest = pathname.slice('/read/'.length).split('/')[0];
-    return rest ? decodeURIComponent(rest) : null;
+    return rest ? { token: decodeURIComponent(rest), embedded: isEmbedFlag } : null;
   }
   return null;
 }
@@ -93,32 +146,37 @@ export function App() {
     profile,
     accessSnapshot,
     activeOrgId,
+    setActiveOrgId,
     organizations,
     hasPermission,
     refreshRole: refreshProfile
   } = useRbacContext();
   const prevOrgIdRef = useRef<string | null>(activeOrgId);
 
-  const initialShareToken = typeof window !== 'undefined' ? parseShareTokenFromPath(window.location.pathname) : null;
+  const initialShareMatch =
+    typeof window !== 'undefined' ? parseShareTokenFromPath(window.location.pathname, window.location.search) : null;
 
   const [currentView, setCurrentView] = useState<AppView>(() => {
-    if (initialShareToken) return 'read';
+    if (initialShareMatch) return 'read';
     if (typeof window !== 'undefined') {
       const p = window.location.pathname;
       if (p === '/admin' || p.startsWith('/admin/')) {
         window.history.replaceState(null, '', '/');
         return 'landing';
       }
-      if (p.startsWith(APP_ROUTES.BILLING_SUCCESS)) return 'billing-success';
-      if (p.startsWith(APP_ROUTES.BILLING)) return 'billing';
-      if (p.startsWith(APP_ROUTES.PRICING)) return 'pricing';
-      if (p.startsWith(APP_ROUTES.DASHBOARD) || p.startsWith('/my-flipbooks')) return 'dashboard';
-      if (p.startsWith('/sign-in')) return 'signin';
-      if (p.startsWith('/sign-up')) return 'signup';
+      return classifyPathToView(p);
     }
     return 'landing';
   });
-  const [activeShareToken, setActiveShareToken] = useState<string | null>(initialShareToken);
+  const [activeShareToken, setActiveShareToken] = useState<string | null>(initialShareMatch?.token || null);
+  const [isShareEmbedded, setIsShareEmbedded] = useState<boolean>(Boolean(initialShareMatch?.embedded));
+  const [directAccessError, setDirectAccessError] = useState<{
+    status?: number;
+    code?: string;
+    message: string;
+    returnToPath: string;
+    embedded?: boolean;
+  } | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
 
@@ -133,6 +191,31 @@ export function App() {
   const [flipbooksError, setFlipbooksError] = useState<string | null>(null);
   const [plansError, setPlansError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
+  const [isSlowLoading, setIsSlowLoading] = useState<boolean>(false);
+  const [cancelSlowFn, setCancelSlowFn] = useState<(() => void) | undefined>(undefined);
+  const [sessionExpiredBanner, setSessionExpiredBanner] = useState<boolean>(false);
+  const [maintenanceError, setMaintenanceError] = useState<AppError | null>(null);
+  const [pendingConflict, setPendingConflict] = useState<{
+    draft: Flipbook;
+    currentVersion?: number;
+  } | null>(null);
+
+  const { isOnline } = useNetworkAndTabSync({
+    onSessionExpired: () => setSessionExpiredBanner(true),
+    onOrgSwitched: (orgId) => setActiveOrgId(orgId)
+  });
+
+  useEffect(() => {
+    subscribeHttpClientEvents({
+      onSessionExpired: () => setSessionExpiredBanner(true),
+      onServiceUnavailable: (err) => setMaintenanceError(err),
+      onSlowLoadingChange: (slow, cancelFn) => {
+        setIsSlowLoading(slow);
+        setCancelSlowFn(() => cancelFn);
+      }
+    });
+    return () => subscribeHttpClientEvents(null);
+  }, []);
 
   const openAuthModal = (mode: AuthModalMode = 'signin') => {
     setAuthModalMode(mode);
@@ -173,11 +256,17 @@ export function App() {
     if (isSignedIn && (currentView === 'signin' || currentView === 'signup')) {
       const params = new URLSearchParams(window.location.search);
       const returnTo = params.get('returnTo');
-      const token = returnTo ? parseShareTokenFromPath(returnTo) : null;
-      if (token) {
-        setActiveShareToken(token);
+      const shareMatch = returnTo ? parseShareTokenFromPath(returnTo.split('?')[0], returnTo.includes('?') ? `?${returnTo.split('?')[1]}` : '') : null;
+      if (shareMatch) {
+        setActiveShareToken(shareMatch.token);
+        setIsShareEmbedded(shareMatch.embedded);
+        setDirectAccessError(null);
         setCurrentView('read');
-        window.history.replaceState(null, '', `/s/${encodeURIComponent(token)}`);
+        window.history.replaceState(null, '', returnTo || `/s/${encodeURIComponent(shareMatch.token)}`);
+      } else if (returnTo && (returnTo.startsWith('/view/') || returnTo.startsWith('/embed/'))) {
+        setDirectAccessError(null);
+        window.history.replaceState(null, '', returnTo);
+        setReloadNonce((n) => n + 1);
       } else if (returnTo && returnTo.startsWith(APP_ROUTES.PRICING)) {
         setCurrentView('pricing');
         window.history.replaceState(null, '', returnTo);
@@ -191,10 +280,35 @@ export function App() {
   useEffect(() => {
     const handlePopState = () => {
       const path = window.location.pathname;
-      const token = parseShareTokenFromPath(path);
-      if (token) {
-        setActiveShareToken(token);
+      const shareMatch = parseShareTokenFromPath(path, window.location.search);
+      if (shareMatch) {
+        setActiveShareToken(shareMatch.token);
+        setIsShareEmbedded(shareMatch.embedded);
+        setDirectAccessError(null);
         setCurrentView('read');
+      } else if (path.startsWith('/view/')) {
+        const id = path.slice('/view/'.length);
+        const match = flipbooks.find(f => f.id === id || f.slug === id);
+        if (match) {
+          setDirectAccessError(null);
+          setActiveFlipbook(match);
+          setCurrentView('viewer');
+        }
+      } else if (path.startsWith('/embed/')) {
+        const id = path.slice('/embed/'.length);
+        const match = flipbooks.find(f => f.id === id || f.slug === id);
+        if (match) {
+          setDirectAccessError(null);
+          setActiveFlipbook(match);
+          setCurrentView('embed');
+        }
+      } else if (path.startsWith('/editor/')) {
+        const id = path.slice('/editor/'.length);
+        const match = flipbooks.find(f => f.id === id || f.slug === id);
+        if (match) {
+          setActiveFlipbook(match);
+          setCurrentView('editor');
+        }
       } else if (path === '/admin' || path.startsWith('/admin/')) {
         window.history.replaceState(null, '', '/');
         setCurrentView(isSignedIn ? 'dashboard' : 'landing');
@@ -214,12 +328,14 @@ export function App() {
         setCurrentView('signup');
       } else {
         setActiveShareToken(null);
-        setCurrentView('landing');
+        setIsShareEmbedded(false);
+        setDirectAccessError(null);
+        setCurrentView(classifyPathToView(path));
       }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [isSignedIn]);
+  }, [isSignedIn, flipbooks]);
 
   const authenticatedUser: User | null = useMemo(() => {
     if (!isSignedIn || !profile) return null;
@@ -272,30 +388,56 @@ export function App() {
         }
 
         const path = window.location.pathname;
-        if (path.startsWith('/read/') || path.startsWith('/s/')) {
-          const tok = parseShareTokenFromPath(path);
-          if (tok) {
-            setActiveShareToken(tok);
-            setCurrentView('read');
-          }
+        const shareMatch = parseShareTokenFromPath(path, window.location.search);
+        if (shareMatch) {
+          setActiveShareToken(shareMatch.token);
+          setIsShareEmbedded(shareMatch.embedded);
+          setDirectAccessError(null);
+          setCurrentView('read');
         } else if (path.startsWith('/view/')) {
-          const id = path.replace('/view/', '');
+          const id = decodeURIComponent(path.replace('/view/', ''));
           let match: Flipbook | null = (fetchedBooks || []).find(f => f.id === id || f.slug === id) || null;
           if (!match) {
-            match = await api.getFlipbookById(id).catch(() => null);
+            try {
+              match = await api.getFlipbookById(id);
+            } catch (err: unknown) {
+              const apiErr = err instanceof ApiRequestError ? err : null;
+              setDirectAccessError({
+                status: apiErr?.status,
+                code: apiErr?.code,
+                message: err instanceof Error ? err.message : 'Unable to access this publication.',
+                returnToPath: path,
+                embedded: false
+              });
+              setCurrentView('viewer');
+            }
           }
           if (match) {
+            setDirectAccessError(null);
             setActiveFlipbook(match);
             setCurrentView('viewer');
             api.recordAnalytics({ flipbookId: match.id, event: 'view' }).catch(() => {});
           }
         } else if (path.startsWith('/embed/')) {
-          const id = path.replace('/embed/', '');
+          const id = decodeURIComponent(path.replace('/embed/', ''));
           let match: Flipbook | null = (fetchedBooks || []).find(f => f.id === id || f.slug === id) || null;
           if (!match) {
-            match = await api.getFlipbookById(id).catch(() => null);
+            try {
+              match = await api.getFlipbookById(id);
+            } catch (err: unknown) {
+              const apiErr = err instanceof ApiRequestError ? err : null;
+              setDirectAccessError({
+                status: apiErr?.status,
+                code: apiErr?.code,
+                message: err instanceof Error ? err.message : 'Unable to embed this publication.',
+                returnToPath: path + window.location.search,
+                embedded: true
+              });
+              setCurrentView('embed');
+            }
           }
           if (match) {
+            setDirectAccessError(null);
             setActiveFlipbook(match);
             setCurrentView('embed');
             api.recordAnalytics({ flipbookId: match.id, event: 'view' }).catch(() => {});
@@ -316,6 +458,11 @@ export function App() {
           setCurrentView('signin');
         } else if (path.startsWith('/sign-up')) {
           setCurrentView('signup');
+        } else {
+          const classified = classifyPathToView(path);
+          if (classified !== 'landing') {
+            setCurrentView(classified);
+          }
         }
       } catch (e) {
         console.error('Initialization error', e);
@@ -341,10 +488,25 @@ export function App() {
     await refreshProfile().catch(() => {});
   };
 
-  const handleUpdateFlipbook = async (updated: Flipbook) => {
-    const saved = await api.updateFlipbook(updated.id, updated);
-    setFlipbooks(prev => prev.map(f => (f.id === saved.id ? saved : f)));
-    setActiveFlipbook(saved);
+  const handleUpdateFlipbook = async (updated: Flipbook, forceOverwrite = false) => {
+    try {
+      const payload = forceOverwrite ? { ...updated, version: undefined } : updated;
+      const saved = await api.updateFlipbook(
+        updated.id,
+        payload,
+        forceOverwrite ? undefined : updated.version
+      );
+      setPendingConflict(null);
+      setFlipbooks(prev => prev.map(f => (f.id === saved.id ? saved : f)));
+      setActiveFlipbook(saved);
+    } catch (err: unknown) {
+      if (err instanceof AppError && (err.status === 409 || err.code === ERROR_CODES.CONFLICT_STALE_VERSION)) {
+        const curVer = typeof err.meta?.currentVersion === 'number' ? err.meta.currentVersion : undefined;
+        setPendingConflict({ draft: updated, currentVersion: curVer });
+        return;
+      }
+      throw err;
+    }
   };
 
   const handleDeleteFlipbook = async (id: string) => {
@@ -365,11 +527,23 @@ export function App() {
     }
   };
 
+  if (typeof window !== 'undefined' && window.location.pathname === '/invite/accept') {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <InviteAcceptPage
+          onGoHome={navigateHome}
+          onRequireAuth={(mode, returnTo) => navigateToAuthPage(mode, returnTo)}
+        />
+      </Suspense>
+    );
+  }
+
   if (currentView === 'read' && activeShareToken) {
     return (
       <Suspense fallback={<RouteFallback />}>
         <ShareReaderPage
           token={activeShareToken}
+          embedded={isShareEmbedded}
           onGoHome={navigateHome}
           onRequireLogin={(returnToPath) => navigateToAuthPage('signin', returnToPath)}
         />
@@ -388,19 +562,74 @@ export function App() {
     );
   }
 
+  if ((currentView === 'viewer' || currentView === 'embed') && directAccessError && !activeFlipbook) {
+    const isAuthRequired = directAccessError.status === 401;
+    return (
+      <div className="min-h-screen bg-[#EDF1F5] flex flex-col">
+        {!directAccessError.embedded && (
+          <header className="h-16 bg-[#FFFFFF] border-b border-[#DCE3EC] px-6 flex items-center justify-between">
+            <BrandLogo size="sm" onClick={navigateHome} />
+          </header>
+        )}
+        <div className="flex-1 flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-[#FFFFFF] rounded-lg border border-[#DCE3EC] shadow-card p-8 text-center space-y-4">
+            <h2 className="text-xl font-extrabold text-[#0A1128]">
+              {isAuthRequired ? 'Sign In Required' : 'Publication Unavailable'}
+            </h2>
+            <p className="text-xs sm:text-sm text-[#5A657D] leading-relaxed">
+              {directAccessError.message}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              {isAuthRequired && (
+                <button
+                  type="button"
+                  onClick={() => navigateToAuthPage('signin', directAccessError.returnToPath)}
+                  className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-white text-xs font-bold transition"
+                >
+                  Sign In to Read
+                </button>
+              )}
+              {!directAccessError.embedded && (
+                <button
+                  type="button"
+                  onClick={navigateHome}
+                  className="px-4 py-2 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] hover:bg-[#EDF1F5] text-[#0A1128] text-xs font-bold transition"
+                >
+                  Return to Flipverse
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (currentView === 'viewer' && activeFlipbook) {
+    const canShareActiveViewerBook = Boolean(
+      authenticatedUser &&
+        !authenticatedUser.isSuspended &&
+        (activeFlipbook.orgId
+          ? hasPermission('ebook:share')
+          : activeFlipbook.userId === authenticatedUser.id && hasPermission('ebook:share'))
+    );
     return (
       <Suspense fallback={<RouteFallback />}>
         <div className="w-screen h-screen overflow-hidden">
           <FlipbookViewer
             flipbook={activeFlipbook}
-            onShare={() => setPublishingFlipbook(activeFlipbook)}
+            onShare={canShareActiveViewerBook ? () => setPublishingFlipbook(activeFlipbook) : undefined}
           />
           {publishingFlipbook && (
             <PublishModal
               flipbook={publishingFlipbook}
               isOpen={true}
               onClose={() => setPublishingFlipbook(null)}
+              onFlipbookUpdated={(updated) => {
+                setFlipbooks(prev => prev.map(f => (f.id === updated.id ? updated : f)));
+                setActiveFlipbook(updated);
+                setPublishingFlipbook(updated);
+              }}
             />
           )}
         </div>
@@ -438,6 +667,19 @@ export function App() {
           <EditorStudio
             flipbook={activeFlipbook}
             onSave={handleUpdateFlipbook}
+            onFlipbookSync={(updated) => {
+              setFlipbooks(prev =>
+                prev.some(f => f.id === updated.id)
+                  ? prev.map(f => (f.id === updated.id ? updated : f))
+                  : [updated, ...prev]
+              );
+              if (activeFlipbook?.id === updated.id) {
+                setActiveFlipbook(updated);
+              }
+            }}
+            onDuplicated={(copy) => {
+              setFlipbooks(prev => [copy, ...prev.filter(f => f.id !== copy.id)]);
+            }}
             onPublish={() => setPublishingFlipbook(activeFlipbook)}
             onBack={() => setCurrentView('dashboard')}
             userPlan={currentUserPlan}
@@ -455,7 +697,28 @@ export function App() {
             />
           )}
         </ProtectedRoute>
-        <AuthModal
+        <ConflictResolutionModal
+        isOpen={Boolean(pendingConflict)}
+        itemTitle={pendingConflict?.draft.title}
+        currentVersion={pendingConflict?.currentVersion}
+        onClose={() => setPendingConflict(null)}
+        onReloadLatest={async () => {
+          if (!pendingConflict) return;
+          const id = pendingConflict.draft.id;
+          setPendingConflict(null);
+          const fresh = await api.getFlipbookById(id).catch(() => null);
+          if (fresh) {
+            setFlipbooks((prev) => prev.map((f) => (f.id === fresh.id ? fresh : f)));
+            setActiveFlipbook(fresh);
+          }
+        }}
+        onOverwriteMine={() => {
+          if (!pendingConflict) return;
+          void handleUpdateFlipbook(pendingConflict.draft, true);
+        }}
+      />
+
+      <AuthModal
           isOpen={authModalOpen}
           mode={authModalMode}
           onClose={() => setAuthModalOpen(false)}
@@ -505,7 +768,13 @@ export function App() {
     <div className="min-h-screen flex flex-col bg-[#EDF1F5] text-[#0A1128] font-sans selection:bg-[#E0E8FF] selection:text-[#0145F2]">
 
       <Navbar
-        currentView={currentView === 'viewer' ? 'dashboard' : currentView}
+        currentView={
+          currentView === 'viewer'
+            ? 'dashboard'
+            : currentView === 'not-found' || currentView === 'forbidden' || currentView === 'auth-error' || currentView === 'maintenance'
+              ? 'landing'
+              : currentView
+        }
         onNavigate={(view) => {
           if (view === 'pricing') {
             window.history.pushState(null, '', APP_ROUTES.PRICING);
@@ -548,7 +817,67 @@ export function App() {
         />
       )}
 
+      <SystemBanners
+        isOffline={!isOnline}
+        isSlowLoading={isSlowLoading}
+        sessionExpired={sessionExpiredBanner}
+        onCancelSlow={cancelSlowFn}
+        onReauth={() => navigateToAuthPage('signin', window.location.pathname + window.location.search)}
+        onDismissSessionBanner={() => setSessionExpiredBanner(false)}
+      />
+
       <main className="flex-1">
+        {(currentView === 'maintenance' || (maintenanceError && currentView === 'landing' && flipbooksError)) && (
+          <MaintenancePage
+            message={maintenanceError?.message}
+            requestId={maintenanceError?.requestId}
+            onRetry={() => {
+              setMaintenanceError(null);
+              setReloadNonce((n) => n + 1);
+            }}
+          />
+        )}
+
+        {currentView === 'not-found' && (
+          <NotFoundPage
+            isSignedIn={Boolean(isSignedIn)}
+            path={typeof window !== 'undefined' ? window.location.pathname : undefined}
+            onGoDashboard={() => {
+              window.history.pushState(null, '', APP_ROUTES.DASHBOARD);
+              setCurrentView('dashboard');
+            }}
+            onGoHome={navigateHome}
+          />
+        )}
+
+        {currentView === 'forbidden' && (
+          <ForbiddenPlanPage
+            onUpgrade={() => {
+              window.history.pushState(null, '', APP_ROUTES.PRICING);
+              setCurrentView('pricing');
+            }}
+            onGoBack={() => {
+              if (isSignedIn) {
+                window.history.pushState(null, '', APP_ROUTES.DASHBOARD);
+                setCurrentView('dashboard');
+              } else {
+                navigateHome();
+              }
+            }}
+          />
+        )}
+
+        {currentView === 'auth-error' && (
+          <AuthErrorPage
+            redirectTo={
+              typeof window !== 'undefined'
+                ? (new URLSearchParams(window.location.search).get('redirectTo') ?? undefined)
+                : '/'
+            }
+            onSignIn={(safeRedirect) => navigateToAuthPage('signin', safeRedirect)}
+            onGoHome={navigateHome}
+          />
+        )}
         {currentView === 'landing' && (
           <LandingPage
             onOpenDashboard={() => {
@@ -565,6 +894,8 @@ export function App() {
             }}
             onOpenShareToken={(token) => {
               setActiveShareToken(token);
+              setIsShareEmbedded(false);
+              setDirectAccessError(null);
               setCurrentView('read');
               window.history.pushState(null, '', `/s/${encodeURIComponent(token)}`);
             }}
@@ -587,8 +918,9 @@ export function App() {
             fallbackDescription="Sign in to access your organizations, invitations, shared books, and workspace."
           >
             {authenticatedUser && (
-              <Suspense fallback={<RouteFallback />}>
-                <DashboardView
+              <FeatureErrorBoundary featureName="Workspace Dashboard" onGoHome={navigateHome}>
+                <Suspense fallback={<RouteFallback />}>
+                  <DashboardView
                   flipbooks={flipbooks}
                   user={authenticatedUser}
                   plans={plans}
@@ -623,7 +955,8 @@ export function App() {
                   onOpenPlayground={() => setCurrentView('3d-book')}
                   onGoHome={navigateHome}
                 />
-              </Suspense>
+                </Suspense>
+              </FeatureErrorBoundary>
             )}
           </ProtectedRoute>
         )}
@@ -633,12 +966,14 @@ export function App() {
             onOpenAuth={openAuthModal}
             onGoToLibrary={navigateHome}
           >
-            <Suspense fallback={<RouteFallback />}>
-              <AnalyticsView
-                flipbookId={activeAnalyticsId}
-                onBack={() => setCurrentView('dashboard')}
-              />
-            </Suspense>
+            <FeatureErrorBoundary featureName="Analytics" onGoHome={navigateHome}>
+              <Suspense fallback={<RouteFallback />}>
+                <AnalyticsView
+                  flipbookId={activeAnalyticsId}
+                  onBack={() => setCurrentView('dashboard')}
+                />
+              </Suspense>
+            </FeatureErrorBoundary>
           </ProtectedRoute>
         )}
 
@@ -673,22 +1008,24 @@ export function App() {
 
         {currentView === 'billing' && (
           <ProtectedRoute onOpenAuth={openAuthModal} onGoToLibrary={navigateHome}>
-            <Suspense fallback={<RouteFallback />}>
-              <BillingPage
-                onBackToDashboard={() => {
-                  window.history.pushState(null, '', APP_ROUTES.DASHBOARD);
-                  setCurrentView('dashboard');
-                }}
-                onBillingSuccess={() => {
-                  window.history.pushState(null, '', APP_ROUTES.BILLING_SUCCESS);
-                  setCurrentView('billing-success');
-                }}
-                onOpenPricing={() => {
-                  window.history.pushState(null, '', APP_ROUTES.PRICING);
-                  setCurrentView('pricing');
-                }}
-              />
-            </Suspense>
+            <FeatureErrorBoundary featureName="Billing & Subscriptions" onGoHome={navigateHome}>
+              <Suspense fallback={<RouteFallback />}>
+                <BillingPage
+                  onBackToDashboard={() => {
+                    window.history.pushState(null, '', APP_ROUTES.DASHBOARD);
+                    setCurrentView('dashboard');
+                  }}
+                  onBillingSuccess={() => {
+                    window.history.pushState(null, '', APP_ROUTES.BILLING_SUCCESS);
+                    setCurrentView('billing-success');
+                  }}
+                  onOpenPricing={() => {
+                    window.history.pushState(null, '', APP_ROUTES.PRICING);
+                    setCurrentView('pricing');
+                  }}
+                />
+              </Suspense>
+            </FeatureErrorBoundary>
           </ProtectedRoute>
         )}
 
@@ -711,20 +1048,22 @@ export function App() {
 
         {currentView === 'account' && (
           <ProtectedRoute onOpenAuth={openAuthModal}>
-            <AccountPrivacyPanel
-              onBack={() => {
-                window.history.pushState(null, '', APP_ROUTES.DASHBOARD);
-                setCurrentView('dashboard');
-              }}
-              onOpenBilling={() => {
-                window.history.pushState(null, '', APP_ROUTES.BILLING);
-                setCurrentView('billing');
-              }}
-              onOpenPricing={() => {
-                window.history.pushState(null, '', APP_ROUTES.PRICING);
-                setCurrentView('pricing');
-              }}
-            />
+            <FeatureErrorBoundary featureName="Account & Privacy" onGoHome={navigateHome}>
+              <AccountPrivacyPanel
+                onBack={() => {
+                  window.history.pushState(null, '', APP_ROUTES.DASHBOARD);
+                  setCurrentView('dashboard');
+                }}
+                onOpenBilling={() => {
+                  window.history.pushState(null, '', APP_ROUTES.BILLING);
+                  setCurrentView('billing');
+                }}
+                onOpenPricing={() => {
+                  window.history.pushState(null, '', APP_ROUTES.PRICING);
+                  setCurrentView('pricing');
+                }}
+              />
+            </FeatureErrorBoundary>
           </ProtectedRoute>
         )}
       </main>
@@ -751,6 +1090,27 @@ export function App() {
           onOpenAuth={navigateToAuthPage}
         />
       )}
+
+      <ConflictResolutionModal
+        isOpen={Boolean(pendingConflict)}
+        itemTitle={pendingConflict?.draft.title}
+        currentVersion={pendingConflict?.currentVersion}
+        onClose={() => setPendingConflict(null)}
+        onReloadLatest={async () => {
+          if (!pendingConflict) return;
+          const id = pendingConflict.draft.id;
+          setPendingConflict(null);
+          const fresh = await api.getFlipbookById(id).catch(() => null);
+          if (fresh) {
+            setFlipbooks((prev) => prev.map((f) => (f.id === fresh.id ? fresh : f)));
+            setActiveFlipbook(fresh);
+          }
+        }}
+        onOverwriteMine={() => {
+          if (!pendingConflict) return;
+          void handleUpdateFlipbook(pendingConflict.draft, true);
+        }}
+      />
 
       <AuthModal
         isOpen={authModalOpen}

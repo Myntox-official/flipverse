@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useAuth, useUser } from '@clerk/react';
 import { rbacApi, setActiveOrgIdGetter, setAuthTokenGetter } from '../../../services/rbacApi';
+import { broadcastCrossTabEvent } from '../../../hooks/useNetworkSync';
 import { useEditorStore } from '../../../stores/useEditorStore';
 import type {
   AccessQuotaSummary,
@@ -52,7 +53,7 @@ export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children
   activeOrgIdRef.current = activeOrgId;
 
   if (isLoaded && isSignedIn) {
-    setAuthTokenGetter(() => getTokenRef.current());
+    setAuthTokenGetter((force) => getTokenRef.current({ skipCache: Boolean(force) }));
     setActiveOrgIdGetter(() => activeOrgIdRef.current);
   } else if (isLoaded && !isSignedIn) {
     setAuthTokenGetter(null);
@@ -66,7 +67,13 @@ export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
+  const wasSignedInRef = useRef(false);
   useEffect(() => {
+    if (isLoaded && wasSignedInRef.current && !isSignedIn) {
+      broadcastCrossTabEvent({ type: 'AUTH_SIGNED_OUT' });
+    }
+    wasSignedInRef.current = Boolean(isSignedIn);
+
     if (isLoaded && !isSignedIn) {
       setAccessSnapshot(null);
       if (activeOrgId) setActiveOrgId(null);

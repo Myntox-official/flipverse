@@ -1,30 +1,49 @@
 {
   "schemaVersion": 1,
-  "ok": true,
+  "ok": false,
   "command": "finalize",
-  "status": "pass",
+  "status": "fail",
   "type": "architecture",
   "quality": "showcase",
   "specification": {
-    "path": "/Users/abby/Flipbook/.archify/architecture-flipverse-platform-20261126-234800/candidate.json",
-    "sha256": "ab8eba385ce3b30ce66e0827146568658de969a5ef18811f66020541c29653ee",
-    "bytes": 4875
+    "path": "/Users/abby/Flipbook/.archify/architecture-flipverse-platform-20261202-104000/candidate.json",
+    "sha256": "c30b4c4f20b0c8e49eee14456f55c6eea388a23de0fcd80451876e8bae5a845c",
+    "bytes": 4921
   },
   "artifact": {
     "path": "/Users/abby/Flipbook/docs/diagrams/flipverse-architecture.html",
-    "sha256": "bfe92c0b771bcfc19bf76a48fd1675e1eca9df01a59e6c1667e93af214235fed",
-    "bytes": 955454
+    "sha256": "fd72ca93ff1617d648a63b0e1d3e807d258b7da4c7a803e8c615803322dee2b0",
+    "bytes": 955387
   },
   "gates": {
     "validate": "pass",
     "deliver": "pass",
     "check": "pass",
-    "browser-check": "pass"
+    "browser-check": "fail"
   },
-  "diagnostics": [],
+  "failedStage": "browser-check",
+  "diagnostics": [
+    {
+      "code": "viewer/evidence-path-conflict",
+      "severity": "error",
+      "message": "browser-check will not replace the existing unowned evidence path \"/Users/abby/Flipbook/docs/diagrams/flipverse-architecture.browser-check.json\".",
+      "subject": {
+        "artifact": "/Users/abby/Flipbook/docs/diagrams/flipverse-architecture.html",
+        "evidencePath": "/Users/abby/Flipbook/docs/diagrams/flipverse-architecture.browser-check.json"
+      },
+      "evidence": {
+        "reason": {
+          "code": "ownership-artifact-mismatch"
+        }
+      },
+      "supportedFixes": [
+        "move the conflicting file aside, or choose a separate --out-dir, then rerun browser-check"
+      ]
+    }
+  ],
   "diagnosticSummary": {
-    "total": 0,
-    "shown": 0,
+    "total": 1,
+    "shown": 1,
     "truncated": false
   },
   "evidence": {
@@ -33,19 +52,22 @@
     "browserCheckReceipt": "/Users/abby/Flipbook/docs/diagrams/flipverse-architecture.browser-check.json"
   },
   "update": {
-    "status": "current",
+    "status": "update_available",
     "installedVersion": "3.3.2",
-    "availableVersion": "3.3.2",
-    "releaseNotes": null,
-    "checkedAt": "2026-11-26T18:18:52.583Z",
+    "availableVersion": "3.3.4",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.4",
+    "severity": "normal",
+    "summary": "Defaults Explainer to lightweight offer mode with opt-in proactive and opt-out on-demand, and links contributor card replies to archify.si.",
+    "checkedAt": "2026-12-02T05:12:16.386Z",
     "source": "network",
-    "noticeRequired": false,
-    "noticeText": null
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.2 → 3.3.4. A newer release is available. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.4. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:5fe3dc8ea44ba520fb85bdd7ab7f0ceff6ee8c8957eef91d6540dc947d8c5f99"
   },
   "visualReview": "not-requested",
-  "durationMs": 3728,
+  "durationMs": 1728,
   "browserCheck": {
     "requested": true,
-    "ran": true
+    "ran": false
   }
 }

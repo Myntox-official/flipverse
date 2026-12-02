@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "6d244c75-2d9b-4135-8438-de77bf968eba",
+  "receiptId": "4b1febe5-4b1b-4993-8433-c4292c9161c2",
   "status": "current",
   "command": "deliver",
   "type": "dataflow",
-  "input": "/Users/abby/Flipbook/.archify/dataflow-flipverse-pipeline-20261127-000500/candidate.json",
+  "input": "/Users/abby/Flipbook/.archify/dataflow-flipverse-pipeline-20261202-104000/candidate.json",
   "output": "/Users/abby/Flipbook/docs/diagrams/flipverse-pdf-pipeline.html",
   "specification": {
-    "sha256": "21de03b401940c6f9a8c96262e58cdf37c7496442a9c0beb6dff1a6e8618ad2c",
-    "bytes": 6070
+    "sha256": "e00604f9c943e8f21ba42578bbec7dfb366483d0bc4b7d38bb9942f025988377",
+    "bytes": 6059
   },
   "artifact": {
-    "sha256": "d64269b657ef494cc17222b21ea3dfe5d19891e04d5621e36770e118d9e232e5",
-    "bytes": 939711
+    "sha256": "2c369e2a6331aeaef51a3893edf94481aa32bfd696d36779514beec768e5cbed",
+    "bytes": 946437
   }
 }

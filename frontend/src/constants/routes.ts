@@ -7,8 +7,12 @@ export const APP_ROUTES = {
   PRICING: '/pricing',
   BILLING: '/billing',
   BILLING_SUCCESS: '/billing/success',
+  INVITE_ACCEPT: '/invite/accept',
   SIGN_IN: '/sign-in',
-  SIGN_UP: '/sign-up'
+  SIGN_UP: '/sign-up',
+  ERROR_AUTH: '/error/auth',
+  ERROR_FORBIDDEN: '/error/forbidden',
+  MAINTENANCE: '/maintenance'
 } as const;
 
 export const USER_ROLES = {

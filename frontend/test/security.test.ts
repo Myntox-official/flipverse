@@ -31,16 +31,21 @@ assert.strictEqual(validatePasswordStrength('StrongPass!2026').valid, true);
 console.log('✔ Strong password complexity validation verified');
 
 // 4. PDF Magic Bytes (%PDF-) & Path Traversal Sanitization
-const fakeExeBlob = new Blob([new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03])], { type: 'application/pdf' });
-const realPdfBlob = new Blob([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], { type: 'application/pdf' });
+(async () => {
+  const fakeExeBlob = new Blob([new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03])], { type: 'application/pdf' });
+  const realPdfBlob = new Blob([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], { type: 'application/pdf' });
 
-const exeCheck = await hasValidPdfMagicBytes(fakeExeBlob);
-const pdfCheck = await hasValidPdfMagicBytes(realPdfBlob);
-assert.strictEqual(exeCheck, false, 'Must reject MZ executable disguised as PDF');
-assert.strictEqual(pdfCheck, true, 'Must accept valid %PDF- signature');
+  const exeCheck = await hasValidPdfMagicBytes(fakeExeBlob);
+  const pdfCheck = await hasValidPdfMagicBytes(realPdfBlob);
+  assert.strictEqual(exeCheck, false, 'Must reject MZ executable disguised as PDF');
+  assert.strictEqual(pdfCheck, true, 'Must accept valid %PDF- signature');
 
-assert.strictEqual(sanitizeFilename('../../etc/passwd'), 'passwd');
-assert.strictEqual(sanitizeFilename('..\\..\\evil.pdf'), 'evil.pdf');
-console.log('✔ PDF magic-byte & path-traversal checks verified');
+  assert.strictEqual(sanitizeFilename('../../etc/passwd'), 'passwd');
+  assert.strictEqual(sanitizeFilename('..\\..\\evil.pdf'), 'evil.pdf');
+  console.log('✔ PDF magic-byte & path-traversal checks verified');
 
-console.log('🎉 ALL FRONTEND SECURITY TESTS PASSED!');
+  console.log('🎉 ALL FRONTEND SECURITY TESTS PASSED!');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

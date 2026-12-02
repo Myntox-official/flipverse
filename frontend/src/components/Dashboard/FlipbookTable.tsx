@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { BookOpen, Check, Edit3, Eye, Lock, MoreHorizontal, Share2, Trash2 } from 'lucide-react';
 import type { Flipbook } from '../../types';
 import { getVisibilityMeta } from './FlipbookGrid';
@@ -10,8 +10,9 @@ export interface FlipbookTableProps {
   canShare?: (fb: Flipbook) => boolean;
   selectionMode?: boolean;
   selectedIds?: Set<string>;
+  activeMenuBookId?: string | null;
   onToggleSelect?: (id: string) => void;
-  onOpenMenu: (fb: Flipbook) => void;
+  onOpenMenu: (fb: Flipbook, anchorEl?: HTMLElement | null) => void;
   onOpenReader: (fb: Flipbook) => void;
   onEdit: (fb: Flipbook) => void;
   onShare: (fb: Flipbook) => void;
@@ -25,6 +26,7 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
   canShare,
   selectionMode = false,
   selectedIds,
+  activeMenuBookId = null,
   onToggleSelect,
   onOpenMenu,
   onOpenReader,
@@ -32,6 +34,7 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
   onShare,
   onDelete
 }) => {
+  const menuButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   return (
     <div className="bg-[#FFFFFF] rounded-lg border border-slate-200/80 shadow-[0_8px_24px_rgb(15,23,42,0.04)] overflow-x-auto">
       <table className="w-full text-left text-xs text-[#0F172A] min-w-[720px]">
@@ -91,7 +94,7 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                     <div className="min-w-0">
                       <button
                         type="button"
-                        onClick={() => onOpenMenu(fb)}
+                        onClick={() => onOpenMenu(fb, menuButtonRefs.current[fb.id] ?? null)}
                         title={fb.title}
                         className="font-bold text-sm text-[#0A1128] hover:text-[#0145F2] text-left truncate max-w-[200px] sm:max-w-[240px] block"
                       >
@@ -158,10 +161,19 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                       </button>
                     )}
                     <button
+                      ref={(el) => {
+                        menuButtonRefs.current[fb.id] = el;
+                      }}
                       type="button"
-                      onClick={() => onOpenMenu(fb)}
+                      aria-haspopup="menu"
+                      aria-expanded={activeMenuBookId === fb.id}
+                      onClick={(e) => onOpenMenu(fb, e.currentTarget)}
                       title="More actions"
-                      className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#0145F2] hover:bg-[#E0E8FF] transition"
+                      className={`p-1.5 rounded-lg transition active:scale-95 ${
+                        activeMenuBookId === fb.id
+                          ? 'bg-[#0145F2] text-[#FFFFFF]'
+                          : 'text-[#5A657D] hover:text-[#0145F2] hover:bg-[#E0E8FF]'
+                      }`}
                     >
                       <MoreHorizontal className="w-4 h-4" />
                     </button>

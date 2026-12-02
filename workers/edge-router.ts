@@ -122,7 +122,7 @@ export function generateOpenGraphHtml(params: {
     </a>
   </div>
   <script>
-    window.location.replace("${safeUrl}");
+    window.location.replace(${JSON.stringify(canonicalUrl).replace(/</g, '\\u003c')});
   </script>
 </body>
 </html>`;
@@ -208,7 +208,7 @@ export async function handleRequest(
   }
 
   if (
-    (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) &&
+    (url.pathname.startsWith('/api/') || url.pathname.startsWith('/v1/') || url.pathname.startsWith('/uploads/')) &&
     env.API_BACKEND_URL
   ) {
     const targetUrl = new URL(url.pathname + url.search, env.API_BACKEND_URL);

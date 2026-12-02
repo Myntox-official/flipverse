@@ -4,6 +4,22 @@ export interface ApiEnvelope<T> {
   code?: string;
 }
 
+export interface PrivacyExportJob {
+  id: string;
+  userId: string;
+  workspaceId?: string | null;
+  status: 'pending' | 'processing' | 'completed' | 'failed' | 'expired';
+  objectKey?: string | null;
+  fileBytes: number;
+  checksumSha256?: string | null;
+  errorMessage?: string | null;
+  downloadUrl?: string;
+  expiresAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+}
+
 export interface PresignedUploadResponse {
   flipbookId: string;
   r2Key: string;

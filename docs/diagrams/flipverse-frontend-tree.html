@@ -6211,7 +6211,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <div class="pulse-dot"></div>
         <h1>Flipverse Frontend Module Tree</h1>
       </div>
-      <p class="subtitle">Client SPA organization across routes, feature modules, interactive 3D studio components, hooks, Zustand state, and security guards.</p>
+      <p class="subtitle">Client SPA organization across routes, feature modules, interactive 3D studio, httpClient resilience, Zustand state, and error boundaries.</p>
     </div>
 
 
@@ -6221,9 +6221,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
-      <svg viewBox="0 0 764 1122" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-tree-ui="" data-tree-direction="right" data-reader-fit="intrinsic-height" data-reader-min-text="10">
+      <svg viewBox="0 0 764 1108" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-tree-ui="" data-tree-direction="right" data-reader-fit="intrinsic-height" data-reader-min-text="10">
         <title id="archify-diagram-title">Flipverse Frontend Module Tree</title>
-        <desc id="archify-diagram-description">Client SPA organization across routes, feature modules, interactive 3D studio components, hooks, Zustand state, and security guards.</desc>
+        <desc id="archify-diagram-description">Client SPA organization across routes, feature modules, interactive 3D studio, httpClient resilience, Zustand state, and error boundaries.</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -6289,190 +6289,190 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Containment links -->
-        <path data-edge-from="src" data-edge-to="pages" data-edge-key="0" data-tree-ancestors="src" data-composition-points="228,108;276,108" d="M 228 108 L 276 108" class="a-default tree-edge tree-edge-trunk" data-animate="edge" style="--step:1" stroke-width="1.8"/>
-        <path data-edge-from="src" data-edge-to="features" data-edge-key="1" data-tree-ancestors="src" data-composition-points="228,107.5;252,107.5;252,218.5;276,218.5" d="M 228 107.5 L 242 107.5 Q 252 107.5 252 117.5 L 252 208.5 Q 252 218.5 262 218.5 L 276 218.5" class="a-default tree-edge tree-edge-trunk" data-animate="edge" style="--step:1" stroke-width="1.8"/>
-        <path data-edge-from="features" data-edge-to="feat_auth" data-edge-key="2" data-tree-ancestors="features src" data-composition-points="472,219;520,219" d="M 472 219 L 520 219" class="a-default tree-edge tree-edge-hued tree-hue-database" data-animate="edge" style="--step:2" stroke-width="1.5"/>
-        <path data-edge-from="features" data-edge-to="feat_home" data-edge-key="3" data-tree-ancestors="features src" data-composition-points="472,218.5;496,218.5;496,329.5;520,329.5" d="M 472 218.5 L 486 218.5 Q 496 218.5 496 228.5 L 496 319.5 Q 496 329.5 506 329.5 L 520 329.5" class="a-default tree-edge tree-edge-hued tree-hue-database" data-animate="edge" style="--step:2" stroke-width="1.5"/>
-        <path data-edge-from="src" data-edge-to="components" data-edge-key="4" data-tree-ancestors="src" data-composition-points="228,107.5;252,107.5;252,440.5;276,440.5" d="M 228 107.5 L 242 107.5 Q 252 107.5 252 117.5 L 252 430.5 Q 252 440.5 262 440.5 L 276 440.5" class="a-default tree-edge tree-edge-trunk" data-animate="edge" style="--step:1" stroke-width="1.8"/>
-        <path data-edge-from="components" data-edge-to="comp_dash" data-edge-key="5" data-tree-ancestors="components src" data-composition-points="472,441;520,441" d="M 472 441 L 520 441" class="a-default tree-edge tree-edge-hued tree-hue-cloud" data-animate="edge" style="--step:2" stroke-width="1.5"/>
-        <path data-edge-from="components" data-edge-to="comp_studio" data-edge-key="6" data-tree-ancestors="components src" data-composition-points="472,440.5;496,440.5;496,560;520,560" d="M 472 440.5 L 486 440.5 Q 496 440.5 496 450.5 L 496 550 Q 496 560 506 560 L 520 560" class="a-default tree-edge tree-edge-hued tree-hue-cloud" data-animate="edge" style="--step:2" stroke-width="1.5"/>
-        <path data-edge-from="components" data-edge-to="comp_pub" data-edge-key="7" data-tree-ancestors="components src" data-composition-points="472,440.5;496,440.5;496,688;520,688" d="M 472 440.5 L 486 440.5 Q 496 440.5 496 450.5 L 496 678 Q 496 688 506 688 L 520 688" class="a-default tree-edge tree-edge-hued tree-hue-cloud" data-animate="edge" style="--step:2" stroke-width="1.5"/>
-        <path data-edge-from="components" data-edge-to="comp_ui" data-edge-key="8" data-tree-ancestors="components src" data-composition-points="472,440.5;496,440.5;496,816;520,816" d="M 472 440.5 L 486 440.5 Q 496 440.5 496 450.5 L 496 806 Q 496 816 506 816 L 520 816" class="a-default tree-edge tree-edge-hued tree-hue-cloud" data-animate="edge" style="--step:2" stroke-width="1.5"/>
-        <path data-edge-from="src" data-edge-to="state" data-edge-key="9" data-tree-ancestors="src" data-composition-points="228,107.5;252,107.5;252,936;276,936" d="M 228 107.5 L 242 107.5 Q 252 107.5 252 117.5 L 252 926 Q 252 936 262 936 L 276 936" class="a-default tree-edge tree-edge-trunk" data-animate="edge" style="--step:1" stroke-width="1.8"/>
-        <path data-edge-from="state" data-edge-to="hooks" data-edge-key="10" data-tree-ancestors="state src" data-composition-points="472,936;520,936" d="M 472 936 L 520 936" class="a-default tree-edge tree-edge-hued tree-hue-frontend" data-animate="edge" style="--step:2" stroke-width="1.5"/>
-        <path data-edge-from="state" data-edge-to="services" data-edge-key="11" data-tree-ancestors="state src" data-composition-points="472,936;496,936;496,1046.5;520,1046.5" d="M 472 936 L 486 936 Q 496 936 496 946 L 496 1036.5 Q 496 1046.5 506 1046.5 L 520 1046.5" class="a-default tree-edge tree-edge-hued tree-hue-frontend" data-animate="edge" style="--step:2" stroke-width="1.5"/>
+        <path data-edge-from="src" data-edge-to="pages" data-edge-key="0" data-tree-ancestors="src" data-composition-points="228,101;276,101" d="M 228 101 L 276 101" class="a-default tree-edge tree-edge-trunk" data-animate="edge" style="--step:1" stroke-width="1.8"/>
+        <path data-edge-from="src" data-edge-to="features" data-edge-key="1" data-tree-ancestors="src" data-composition-points="228,100.5;252,100.5;252,204.5;276,204.5" d="M 228 100.5 L 242 100.5 Q 252 100.5 252 110.5 L 252 194.5 Q 252 204.5 262 204.5 L 276 204.5" class="a-default tree-edge tree-edge-trunk" data-animate="edge" style="--step:1" stroke-width="1.8"/>
+        <path data-edge-from="features" data-edge-to="feat_auth" data-edge-key="2" data-tree-ancestors="features src" data-composition-points="476,205;524,205" d="M 476 205 L 524 205" class="a-default tree-edge tree-edge-hued tree-hue-database" data-animate="edge" style="--step:2" stroke-width="1.5"/>
+        <path data-edge-from="features" data-edge-to="feat_home" data-edge-key="3" data-tree-ancestors="features src" data-composition-points="476,204.5;500,204.5;500,315.5;524,315.5" d="M 476 204.5 L 490 204.5 Q 500 204.5 500 214.5 L 500 305.5 Q 500 315.5 510 315.5 L 524 315.5" class="a-default tree-edge tree-edge-hued tree-hue-database" data-animate="edge" style="--step:2" stroke-width="1.5"/>
+        <path data-edge-from="src" data-edge-to="components" data-edge-key="4" data-tree-ancestors="src" data-composition-points="228,100.5;252,100.5;252,426.5;276,426.5" d="M 228 100.5 L 242 100.5 Q 252 100.5 252 110.5 L 252 416.5 Q 252 426.5 262 426.5 L 276 426.5" class="a-default tree-edge tree-edge-trunk" data-animate="edge" style="--step:1" stroke-width="1.8"/>
+        <path data-edge-from="components" data-edge-to="comp_dash" data-edge-key="5" data-tree-ancestors="components src" data-composition-points="476,427;524,427" d="M 476 427 L 524 427" class="a-default tree-edge tree-edge-hued tree-hue-cloud" data-animate="edge" style="--step:2" stroke-width="1.5"/>
+        <path data-edge-from="components" data-edge-to="comp_studio" data-edge-key="6" data-tree-ancestors="components src" data-composition-points="476,426.5;500,426.5;500,546;524,546" d="M 476 426.5 L 490 426.5 Q 500 426.5 500 436.5 L 500 536 Q 500 546 510 546 L 524 546" class="a-default tree-edge tree-edge-hued tree-hue-cloud" data-animate="edge" style="--step:2" stroke-width="1.5"/>
+        <path data-edge-from="components" data-edge-to="comp_pub" data-edge-key="7" data-tree-ancestors="components src" data-composition-points="476,426.5;500,426.5;500,674;524,674" d="M 476 426.5 L 490 426.5 Q 500 426.5 500 436.5 L 500 664 Q 500 674 510 674 L 524 674" class="a-default tree-edge tree-edge-hued tree-hue-cloud" data-animate="edge" style="--step:2" stroke-width="1.5"/>
+        <path data-edge-from="components" data-edge-to="comp_ui" data-edge-key="8" data-tree-ancestors="components src" data-composition-points="476,426.5;500,426.5;500,802;524,802" d="M 476 426.5 L 490 426.5 Q 500 426.5 500 436.5 L 500 792 Q 500 802 510 802 L 524 802" class="a-default tree-edge tree-edge-hued tree-hue-cloud" data-animate="edge" style="--step:2" stroke-width="1.5"/>
+        <path data-edge-from="src" data-edge-to="state" data-edge-key="9" data-tree-ancestors="src" data-composition-points="228,100.5;252,100.5;252,922;276,922" d="M 228 100.5 L 242 100.5 Q 252 100.5 252 110.5 L 252 912 Q 252 922 262 922 L 276 922" class="a-default tree-edge tree-edge-trunk" data-animate="edge" style="--step:1" stroke-width="1.8"/>
+        <path data-edge-from="state" data-edge-to="hooks" data-edge-key="10" data-tree-ancestors="state src" data-composition-points="476,922;524,922" d="M 476 922 L 524 922" class="a-default tree-edge tree-edge-hued tree-hue-frontend" data-animate="edge" style="--step:2" stroke-width="1.5"/>
+        <path data-edge-from="state" data-edge-to="services" data-edge-key="11" data-tree-ancestors="state src" data-composition-points="476,922;500,922;500,1032.5;524,1032.5" d="M 476 922 L 490 922 Q 500 922 500 932 L 500 1022.5 Q 500 1032.5 510 1032.5 L 524 1032.5" class="a-default tree-edge tree-edge-hued tree-hue-frontend" data-animate="edge" style="--step:2" stroke-width="1.5"/>
 
         <!-- Nodes -->
         <g id="node-src" data-node-id="src" data-node-label="frontend/src/" tabindex="0" role="button" aria-label="Focus frontend/src/, App.tsx · constants/routes.ts, Root" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="App.tsx · constants/routes.ts" data-node-context="Root" data-emphasis="" data-tree-depth="0" class="tree-hue-root">
           <title>frontend/src/ · App.tsx · constants/routes.ts · Root</title>
-          <rect data-tree-stack="" x="37" y="76" width="196" height="73" rx="10" class="tree-stack-frontend" stroke-width="1.2"/>
-          <rect x="32" y="71" width="196" height="73" rx="10" class="c-mask"/>
-          <rect x="32" y="71" width="196" height="73" rx="10" class="c-frontend tree-root" data-animate="node" style="--step:0" stroke-width="0"/>
+          <rect data-tree-stack="" x="37" y="69" width="196" height="73" rx="10" class="tree-stack-frontend" stroke-width="1.2"/>
+          <rect x="32" y="64" width="196" height="73" rx="10" class="c-mask"/>
+          <rect x="32" y="64" width="196" height="73" rx="10" class="c-frontend tree-root" data-animate="node" style="--step:0" stroke-width="0"/>
 
 
-          <text data-node-label="" x="130" class="t-primary tree-label" font-size="14.5" font-weight="750" text-anchor="middle"><tspan x="130" y="95.5">frontend/src/</tspan></text>
-          <text data-detail="context" x="130" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="130" y="114.5">App.tsx ·</tspan><tspan x="130" y="128.5">constants/routes.ts</tspan></text>
+          <text data-node-label="" x="130" class="t-primary tree-label" font-size="14.5" font-weight="750" text-anchor="middle"><tspan x="130" y="88.5">frontend/src/</tspan></text>
+          <text data-detail="context" x="130" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="130" y="107.5">App.tsx ·</tspan><tspan x="130" y="121.5">constants/routes.ts</tspan></text>
         </g>
-        <g id="node-pages" data-node-id="pages" data-node-label="pages/" tabindex="0" role="button" aria-label="Focus pages/, Landing, Pricing, Billing, BillingSuccess, ShareReader, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="Landing, Pricing, Billing, BillingSuccess, ShareReader" data-node-context="Leaf" data-tree-depth="1" data-tree-ancestors="src" class="tree-hue-backend">
-          <title>pages/ · Landing, Pricing, Billing, BillingSuccess, ShareReader · Leaf</title>
+        <g id="node-pages" data-node-id="pages" data-node-label="pages/" tabindex="0" role="button" aria-label="Focus pages/, Landing, Pricing, Billing, ShareReader, InviteAccept, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="Landing, Pricing, Billing, ShareReader, InviteAccept" data-node-context="Leaf" data-tree-depth="1" data-tree-ancestors="src" class="tree-hue-backend">
+          <title>pages/ · Landing, Pricing, Billing, ShareReader, InviteAccept · Leaf</title>
 
-          <rect x="276" y="64" width="196" height="87" rx="10" class="c-mask"/>
-          <rect x="276" y="64" width="196" height="87" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:1" stroke-width="1"/>
+          <rect x="276" y="64" width="200" height="73" rx="10" class="c-mask"/>
+          <rect x="276" y="64" width="200" height="73" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:1" stroke-width="1"/>
 
-          <circle cx="276" cy="107.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="374" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="374" y="88.5">pages/</tspan></text>
-          <text data-detail="context" x="374" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="374" y="107.5">Landing, Pricing,</tspan><tspan x="374" y="121.5">Billing, BillingSuccess,</tspan><tspan x="374" y="135.5">ShareReader</tspan></text>
+          <circle cx="276" cy="100.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="376" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="376" y="88.5">pages/</tspan></text>
+          <text data-detail="context" x="376" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="376" y="107.5">Landing, Pricing, Billing,</tspan><tspan x="376" y="121.5">ShareReader, InviteAccept</tspan></text>
         </g>
         <g id="node-features" data-node-id="features" data-node-label="features/" tabindex="0" role="button" aria-label="Focus features/, Domain modules, Branch" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Domain modules" data-node-context="Branch" data-tree-depth="1" data-tree-ancestors="src" class="tree-hue-database">
           <title>features/ · Domain modules · Branch</title>
-          <rect data-tree-stack="" x="281" y="194" width="196" height="59" rx="10" class="tree-stack-backend" stroke-width="1.2"/>
-          <rect x="276" y="189" width="196" height="59" rx="10" class="c-mask"/>
-          <rect x="276" y="189" width="196" height="59" rx="10" class="c-backend tree-branch" data-animate="node" style="--step:1" stroke-width="1.2"/>
+          <rect data-tree-stack="" x="281" y="180" width="200" height="59" rx="10" class="tree-stack-backend" stroke-width="1.2"/>
+          <rect x="276" y="175" width="200" height="59" rx="10" class="c-mask"/>
+          <rect x="276" y="175" width="200" height="59" rx="10" class="c-backend tree-branch" data-animate="node" style="--step:1" stroke-width="1.2"/>
 
-          <circle cx="276" cy="218.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="374" class="t-primary tree-label" font-size="13" font-weight="700" text-anchor="middle"><tspan x="374" y="213.5">features/</tspan></text>
-          <text data-detail="context" x="374" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="374" y="232.5">Domain modules</tspan></text>
+          <circle cx="276" cy="204.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="376" class="t-primary tree-label" font-size="13" font-weight="700" text-anchor="middle"><tspan x="376" y="199.5">features/</tspan></text>
+          <text data-detail="context" x="376" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="376" y="218.5">Domain modules</tspan></text>
         </g>
-        <g id="node-feat_auth" data-node-id="feat_auth" data-node-label="auth/" tabindex="0" role="button" aria-label="Focus auth/, useRbacContext, AccountPrivacyPanel, ProtectedRoute, SignIn/Up, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="useRbacContext, AccountPrivacyPanel, ProtectedRoute, SignIn/Up" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="features src" class="tree-hue-database">
-          <title>auth/ · useRbacContext, AccountPrivacyPanel, ProtectedRoute, SignIn/Up · Leaf</title>
+        <g id="node-feat_auth" data-node-id="feat_auth" data-node-label="auth/" tabindex="0" role="button" aria-label="Focus auth/, useRbacContext, AccountPrivacyPanel, ProtectedRoute, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="useRbacContext, AccountPrivacyPanel, ProtectedRoute" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="features src" class="tree-hue-database">
+          <title>auth/ · useRbacContext, AccountPrivacyPanel, ProtectedRoute · Leaf</title>
 
-          <rect x="520" y="175" width="200" height="87" rx="10" class="c-mask"/>
-          <rect x="520" y="175" width="200" height="87" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
+          <rect x="524" y="161" width="196" height="87" rx="10" class="c-mask"/>
+          <rect x="524" y="161" width="196" height="87" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
 
-          <circle cx="520" cy="218.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="620" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="620" y="199.5">auth/</tspan></text>
-          <text data-detail="context" x="620" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="620" y="218.5">useRbacContext,</tspan><tspan x="620" y="232.5">AccountPrivacyPanel,</tspan><tspan x="620" y="246.5">ProtectedRoute, SignIn/Up</tspan></text>
+          <circle cx="524" cy="204.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="622" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="622" y="185.5">auth/</tspan></text>
+          <text data-detail="context" x="622" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="622" y="204.5">useRbacContext,</tspan><tspan x="622" y="218.5">AccountPrivacyPanel,</tspan><tspan x="622" y="232.5">ProtectedRoute</tspan></text>
         </g>
-        <g id="node-feat_home" data-node-id="feat_home" data-node-label="home/" tabindex="0" role="button" aria-label="Focus home/, HomePage + HeroInteractivePreview + 8 landing sections, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="HomePage + HeroInteractivePreview + 8 landing sections" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="features src" class="tree-hue-database">
-          <title>home/ · HomePage + HeroInteractivePreview + 8 landing sections · Leaf</title>
+        <g id="node-feat_home" data-node-id="feat_home" data-node-label="home/" tabindex="0" role="button" aria-label="Focus home/, HomePage + HeroInteractivePreview + landing sections, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="HomePage + HeroInteractivePreview + landing sections" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="features src" class="tree-hue-database">
+          <title>home/ · HomePage + HeroInteractivePreview + landing sections · Leaf</title>
 
-          <rect x="520" y="286" width="200" height="87" rx="10" class="c-mask"/>
-          <rect x="520" y="286" width="200" height="87" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
+          <rect x="524" y="272" width="196" height="87" rx="10" class="c-mask"/>
+          <rect x="524" y="272" width="196" height="87" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
 
-          <circle cx="520" cy="329.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="620" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="620" y="310.5">home/</tspan></text>
-          <text data-detail="context" x="620" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="620" y="329.5">HomePage +</tspan><tspan x="620" y="343.5">HeroInteractivePreview +</tspan><tspan x="620" y="357.5">8 landing sections</tspan></text>
+          <circle cx="524" cy="315.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="622" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="622" y="296.5">home/</tspan></text>
+          <text data-detail="context" x="622" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="622" y="315.5">HomePage +</tspan><tspan x="622" y="329.5">HeroInteractivePreview +</tspan><tspan x="622" y="343.5">landing sections</tspan></text>
         </g>
         <g id="node-components" data-node-id="components" data-node-label="components/" tabindex="0" role="button" aria-label="Focus components/, UI &amp; interactive builders, Branch" aria-pressed="false" data-node-kind="backend" data-node-sublabel="UI &amp; interactive builders" data-node-context="Branch" data-emphasis="" data-tree-depth="1" data-tree-ancestors="src" class="tree-hue-cloud">
           <title>components/ · UI &amp; interactive builders · Branch</title>
-          <rect data-tree-stack="" x="281" y="416" width="196" height="59" rx="10" class="tree-stack-backend" stroke-width="1.2"/>
-          <rect x="276" y="411" width="196" height="59" rx="10" class="c-mask"/>
-          <rect x="276" y="411" width="196" height="59" rx="10" class="c-backend tree-branch" data-animate="node" style="--step:1" stroke-width="1.2"/>
+          <rect data-tree-stack="" x="281" y="402" width="200" height="59" rx="10" class="tree-stack-backend" stroke-width="1.2"/>
+          <rect x="276" y="397" width="200" height="59" rx="10" class="c-mask"/>
+          <rect x="276" y="397" width="200" height="59" rx="10" class="c-backend tree-branch" data-animate="node" style="--step:1" stroke-width="1.2"/>
 
-          <circle cx="276" cy="440.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="374" class="t-primary tree-label" font-size="13" font-weight="700" text-anchor="middle"><tspan x="374" y="435.5">components/</tspan></text>
-          <text data-detail="context" x="374" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="374" y="454.5">UI &amp; interactive builders</tspan></text>
+          <circle cx="276" cy="426.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="376" class="t-primary tree-label" font-size="13" font-weight="700" text-anchor="middle"><tspan x="376" y="421.5">components/</tspan></text>
+          <text data-detail="context" x="376" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="376" y="440.5">UI &amp; interactive builders</tspan></text>
         </g>
-        <g id="node-comp_dash" data-node-id="comp_dash" data-node-label="Dashboard &amp; Org/" tabindex="0" role="button" aria-label="Focus Dashboard &amp; Org/, WorkspaceSidebar, FlipbookGrid, FlipbookTable, OrgSwitcher, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="WorkspaceSidebar, FlipbookGrid, FlipbookTable, OrgSwitcher" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="components src" class="tree-hue-cloud">
-          <title>Dashboard &amp; Org/ · WorkspaceSidebar, FlipbookGrid, FlipbookTable, OrgSwitcher · Leaf</title>
+        <g id="node-comp_dash" data-node-id="comp_dash" data-node-label="Dashboard &amp; Org/" tabindex="0" role="button" aria-label="Focus Dashboard &amp; Org/, WorkspaceSidebar, FlipbookGrid, TeamMembersPanel, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="WorkspaceSidebar, FlipbookGrid, TeamMembersPanel" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="components src" class="tree-hue-cloud">
+          <title>Dashboard &amp; Org/ · WorkspaceSidebar, FlipbookGrid, TeamMembersPanel · Leaf</title>
 
-          <rect x="520" y="397" width="200" height="87" rx="10" class="c-mask"/>
-          <rect x="520" y="397" width="200" height="87" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
+          <rect x="524" y="383" width="196" height="87" rx="10" class="c-mask"/>
+          <rect x="524" y="383" width="196" height="87" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
 
-          <circle cx="520" cy="440.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="620" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="620" y="421.5">Dashboard &amp; Org/</tspan></text>
-          <text data-detail="context" x="620" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="620" y="440.5">WorkspaceSidebar,</tspan><tspan x="620" y="454.5">FlipbookGrid,</tspan><tspan x="620" y="468.5">FlipbookTable, OrgSwitcher</tspan></text>
+          <circle cx="524" cy="426.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="622" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="622" y="407.5">Dashboard &amp; Org/</tspan></text>
+          <text data-detail="context" x="622" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="622" y="426.5">WorkspaceSidebar,</tspan><tspan x="622" y="440.5">FlipbookGrid,</tspan><tspan x="622" y="454.5">TeamMembersPanel</tspan></text>
         </g>
-        <g id="node-comp_studio" data-node-id="comp_studio" data-node-label="Editor &amp; FlipbookViewer/" tabindex="0" role="button" aria-label="Focus Editor &amp; FlipbookViewer/, EditorStudio, WebGLBookRenderer, InteractiveBookDemo, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="EditorStudio, WebGLBookRenderer, InteractiveBookDemo" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="components src" class="tree-hue-cloud">
-          <title>Editor &amp; FlipbookViewer/ · EditorStudio, WebGLBookRenderer, InteractiveBookDemo · Leaf</title>
+        <g id="node-comp_studio" data-node-id="comp_studio" data-node-label="Editor &amp; FlipbookViewer/" tabindex="0" role="button" aria-label="Focus Editor &amp; FlipbookViewer/, EditorStudio, BookPageTurnStage, InteractiveBookDemo, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="EditorStudio, BookPageTurnStage, InteractiveBookDemo" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="components src" class="tree-hue-cloud">
+          <title>Editor &amp; FlipbookViewer/ · EditorStudio, BookPageTurnStage, InteractiveBookDemo · Leaf</title>
 
-          <rect x="520" y="508" width="200" height="104" rx="10" class="c-mask"/>
-          <rect x="520" y="508" width="200" height="104" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
+          <rect x="524" y="494" width="196" height="104" rx="10" class="c-mask"/>
+          <rect x="524" y="494" width="196" height="104" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
 
-          <circle cx="520" cy="560" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="620" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="620" y="532.5">Editor &amp;</tspan><tspan x="620" y="549.5">FlipbookViewer/</tspan></text>
-          <text data-detail="context" x="620" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="620" y="568.5">EditorStudio,</tspan><tspan x="620" y="582.5">WebGLBookRenderer,</tspan><tspan x="620" y="596.5">InteractiveBookDemo</tspan></text>
+          <circle cx="524" cy="546" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="622" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="622" y="518.5">Editor &amp;</tspan><tspan x="622" y="535.5">FlipbookViewer/</tspan></text>
+          <text data-detail="context" x="622" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="622" y="554.5">EditorStudio,</tspan><tspan x="622" y="568.5">BookPageTurnStage,</tspan><tspan x="622" y="582.5">InteractiveBookDemo</tspan></text>
         </g>
-        <g id="node-comp_pub" data-node-id="comp_pub" data-node-label="Publishing &amp; Billing/" tabindex="0" role="button" aria-label="Focus Publishing &amp; Billing/, PublishModal (QR), PricingModal, BillingDunningBanner, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="PublishModal (QR), PricingModal, BillingDunningBanner" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="components src" class="tree-hue-cloud">
-          <title>Publishing &amp; Billing/ · PublishModal (QR), PricingModal, BillingDunningBanner · Leaf</title>
+        <g id="node-comp_pub" data-node-id="comp_pub" data-node-label="Publishing &amp; Analytics/" tabindex="0" role="button" aria-label="Focus Publishing &amp; Analytics/, PublishModal (QR), AnalyticsView, AnalyticsCharts, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="PublishModal (QR), AnalyticsView, AnalyticsCharts" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="components src" class="tree-hue-cloud">
+          <title>Publishing &amp; Analytics/ · PublishModal (QR), AnalyticsView, AnalyticsCharts · Leaf</title>
 
-          <rect x="520" y="636" width="200" height="104" rx="10" class="c-mask"/>
-          <rect x="520" y="636" width="200" height="104" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
+          <rect x="524" y="622" width="196" height="104" rx="10" class="c-mask"/>
+          <rect x="524" y="622" width="196" height="104" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
 
-          <circle cx="520" cy="688" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="620" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="620" y="660.5">Publishing &amp;</tspan><tspan x="620" y="677.5">Billing/</tspan></text>
-          <text data-detail="context" x="620" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="620" y="696.5">PublishModal (QR),</tspan><tspan x="620" y="710.5">PricingModal,</tspan><tspan x="620" y="724.5">BillingDunningBanner</tspan></text>
+          <circle cx="524" cy="674" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="622" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="622" y="646.5">Publishing &amp;</tspan><tspan x="622" y="663.5">Analytics/</tspan></text>
+          <text data-detail="context" x="622" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="622" y="682.5">PublishModal (QR),</tspan><tspan x="622" y="696.5">AnalyticsView,</tspan><tspan x="622" y="710.5">AnalyticsCharts</tspan></text>
         </g>
-        <g id="node-comp_ui" data-node-id="comp_ui" data-node-label="layout/, motion/, ui/" tabindex="0" role="button" aria-label="Focus layout/, motion/, ui/, Navbar, BrandLogo, ScrollReveal, StaggerReveal, Button, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="Navbar, BrandLogo, ScrollReveal, StaggerReveal, Button" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="components src" class="tree-hue-cloud">
-          <title>layout/, motion/, ui/ · Navbar, BrandLogo, ScrollReveal, StaggerReveal, Button · Leaf</title>
+        <g id="node-comp_ui" data-node-id="comp_ui" data-node-label="Errors/, motion/, ui/" tabindex="0" role="button" aria-label="Focus Errors/, motion/, ui/, ErrorBoundaries, ErrorPages, Dropdown, RangeSlider, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="ErrorBoundaries, ErrorPages, Dropdown, RangeSlider" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="components src" class="tree-hue-cloud">
+          <title>Errors/, motion/, ui/ · ErrorBoundaries, ErrorPages, Dropdown, RangeSlider · Leaf</title>
 
-          <rect x="520" y="764" width="200" height="104" rx="10" class="c-mask"/>
-          <rect x="520" y="764" width="200" height="104" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
+          <rect x="524" y="750" width="196" height="104" rx="10" class="c-mask"/>
+          <rect x="524" y="750" width="196" height="104" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
 
-          <circle cx="520" cy="816" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="620" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="620" y="788.5">layout/, motion/,</tspan><tspan x="620" y="805.5">ui/</tspan></text>
-          <text data-detail="context" x="620" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="620" y="824.5">Navbar, BrandLogo,</tspan><tspan x="620" y="838.5">ScrollReveal,</tspan><tspan x="620" y="852.5">StaggerReveal, Button</tspan></text>
+          <circle cx="524" cy="802" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="622" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="622" y="774.5">Errors/, motion/,</tspan><tspan x="622" y="791.5">ui/</tspan></text>
+          <text data-detail="context" x="622" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="622" y="810.5">ErrorBoundaries,</tspan><tspan x="622" y="824.5">ErrorPages, Dropdown,</tspan><tspan x="622" y="838.5">RangeSlider</tspan></text>
         </g>
         <g id="node-state" data-node-id="state" data-node-label="hooks/, stores/, services/" tabindex="0" role="button" aria-label="Focus hooks/, stores/, services/, Runtime wiring, Branch" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Runtime wiring" data-node-context="Branch" data-tree-depth="1" data-tree-ancestors="src" class="tree-hue-frontend">
           <title>hooks/, stores/, services/ · Runtime wiring · Branch</title>
-          <rect data-tree-stack="" x="281" y="903" width="196" height="76" rx="10" class="tree-stack-backend" stroke-width="1.2"/>
-          <rect x="276" y="898" width="196" height="76" rx="10" class="c-mask"/>
-          <rect x="276" y="898" width="196" height="76" rx="10" class="c-backend tree-branch" data-animate="node" style="--step:1" stroke-width="1.2"/>
+          <rect data-tree-stack="" x="281" y="889" width="200" height="76" rx="10" class="tree-stack-backend" stroke-width="1.2"/>
+          <rect x="276" y="884" width="200" height="76" rx="10" class="c-mask"/>
+          <rect x="276" y="884" width="200" height="76" rx="10" class="c-backend tree-branch" data-animate="node" style="--step:1" stroke-width="1.2"/>
 
-          <circle cx="276" cy="936" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="374" class="t-primary tree-label" font-size="13" font-weight="700" text-anchor="middle"><tspan x="374" y="922.5">hooks/, stores/,</tspan><tspan x="374" y="939.5">services/</tspan></text>
-          <text data-detail="context" x="374" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="374" y="958.5">Runtime wiring</tspan></text>
+          <circle cx="276" cy="922" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="376" class="t-primary tree-label" font-size="13" font-weight="700" text-anchor="middle"><tspan x="376" y="908.5">hooks/, stores/,</tspan><tspan x="376" y="925.5">services/</tspan></text>
+          <text data-detail="context" x="376" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="376" y="944.5">Runtime wiring</tspan></text>
         </g>
-        <g id="node-hooks" data-node-id="hooks" data-node-label="hooks &amp; stores/" tabindex="0" role="button" aria-label="Focus hooks &amp; stores/, useAccessControl, useRazorpayCheckout, useEditorStore, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="useAccessControl, useRazorpayCheckout, useEditorStore" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="state src" class="tree-hue-frontend">
-          <title>hooks &amp; stores/ · useAccessControl, useRazorpayCheckout, useEditorStore · Leaf</title>
+        <g id="node-hooks" data-node-id="hooks" data-node-label="hooks &amp; stores/" tabindex="0" role="button" aria-label="Focus hooks &amp; stores/, useNetworkSync, useUnsavedChanges, useEditorStore, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="useNetworkSync, useUnsavedChanges, useEditorStore" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="state src" class="tree-hue-frontend">
+          <title>hooks &amp; stores/ · useNetworkSync, useUnsavedChanges, useEditorStore · Leaf</title>
 
-          <rect x="520" y="892" width="200" height="87" rx="10" class="c-mask"/>
-          <rect x="520" y="892" width="200" height="87" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
+          <rect x="524" y="878" width="196" height="87" rx="10" class="c-mask"/>
+          <rect x="524" y="878" width="196" height="87" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
 
-          <circle cx="520" cy="935.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="620" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="620" y="916.5">hooks &amp; stores/</tspan></text>
-          <text data-detail="context" x="620" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="620" y="935.5">useAccessControl,</tspan><tspan x="620" y="949.5">useRazorpayCheckout,</tspan><tspan x="620" y="963.5">useEditorStore</tspan></text>
+          <circle cx="524" cy="921.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="622" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="622" y="902.5">hooks &amp; stores/</tspan></text>
+          <text data-detail="context" x="622" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="622" y="921.5">useNetworkSync,</tspan><tspan x="622" y="935.5">useUnsavedChanges,</tspan><tspan x="622" y="949.5">useEditorStore</tspan></text>
         </g>
-        <g id="node-services" data-node-id="services" data-node-label="services &amp; lib/" tabindex="0" role="button" aria-label="Focus services &amp; lib/, api.ts, rbacApi.ts, pdfService.ts, env.ts, supabase.ts, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="api.ts, rbacApi.ts, pdfService.ts, env.ts, supabase.ts" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="state src" class="tree-hue-frontend">
-          <title>services &amp; lib/ · api.ts, rbacApi.ts, pdfService.ts, env.ts, supabase.ts · Leaf</title>
+        <g id="node-services" data-node-id="services" data-node-label="services &amp; lib/" tabindex="0" role="button" aria-label="Focus services &amp; lib/, httpClient.ts, api.ts, rbacApi.ts, errors/, env.ts, Leaf" aria-pressed="false" data-node-kind="external" data-node-sublabel="httpClient.ts, api.ts, rbacApi.ts, errors/, env.ts" data-node-context="Leaf" data-tree-depth="2" data-tree-ancestors="state src" class="tree-hue-frontend">
+          <title>services &amp; lib/ · httpClient.ts, api.ts, rbacApi.ts, errors/, env.ts · Leaf</title>
 
-          <rect x="520" y="1003" width="200" height="87" rx="10" class="c-mask"/>
-          <rect x="520" y="1003" width="200" height="87" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
+          <rect x="524" y="989" width="196" height="87" rx="10" class="c-mask"/>
+          <rect x="524" y="989" width="196" height="87" rx="10" class="c-external tree-leaf" data-animate="node" style="--step:2" stroke-width="1"/>
 
-          <circle cx="520" cy="1046.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
-          <text data-node-label="" x="620" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="620" y="1027.5">services &amp; lib/</tspan></text>
-          <text data-detail="context" x="620" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="620" y="1046.5">api.ts, rbacApi.ts,</tspan><tspan x="620" y="1060.5">pdfService.ts, env.ts,</tspan><tspan x="620" y="1074.5">supabase.ts</tspan></text>
+          <circle cx="524" cy="1032.5" r="2.6" class="tree-socket" stroke-width="1.4"/>
+          <text data-node-label="" x="622" class="t-primary tree-label" font-size="13" font-weight="560" text-anchor="middle"><tspan x="622" y="1013.5">services &amp; lib/</tspan></text>
+          <text data-detail="context" x="622" class="t-muted tree-sublabel" font-size="11" text-anchor="middle"><tspan x="622" y="1032.5">httpClient.ts, api.ts,</tspan><tspan x="622" y="1046.5">rbacApi.ts, errors/,</tspan><tspan x="622" y="1060.5">env.ts</tspan></text>
         </g>
 
         <!-- Branch toggles -->
         <g data-tree-toggle="src" data-tree-count="12" data-tree-label-collapse="Collapse frontend/src/ (12 below)" data-tree-label-expand="Expand frontend/src/ (12 hidden)" role="button" tabindex="0" aria-expanded="true" aria-label="Collapse frontend/src/ (12 below)" class="tree-hue-root">
-          <circle cx="228" cy="107.5" r="14.5" class="tree-toggle-hit"/>
-          <circle cx="228" cy="107.5" r="7.5" class="tree-toggle-disc" stroke-width="1.2"/>
-          <path class="tree-toggle-glyph" d="M 224.85 107.5 H 231.15" stroke-width="1.5" stroke-linecap="round"/>
-          <path class="tree-toggle-glyph tree-toggle-plus" d="M 228 104.35 V 110.65" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="228" cy="100.5" r="14.5" class="tree-toggle-hit"/>
+          <circle cx="228" cy="100.5" r="7.5" class="tree-toggle-disc" stroke-width="1.2"/>
+          <path class="tree-toggle-glyph" d="M 224.85 100.5 H 231.15" stroke-width="1.5" stroke-linecap="round"/>
+          <path class="tree-toggle-glyph tree-toggle-plus" d="M 228 97.35 V 103.65" stroke-width="1.5" stroke-linecap="round"/>
           <g class="tree-toggle-count">
-            <rect x="238.5" y="100" width="23.4" height="15" rx="7.5" class="tree-count-pill"/>
-            <text x="250.2" y="111.1" class="t-primary" font-size="10" font-weight="700" text-anchor="middle">12</text>
+            <rect x="238.5" y="93" width="23.4" height="15" rx="7.5" class="tree-count-pill"/>
+            <text x="250.2" y="104.1" class="t-primary" font-size="10" font-weight="700" text-anchor="middle">12</text>
           </g>
         </g>
         <g data-tree-toggle="features" data-tree-count="2" data-tree-ancestors="src" data-tree-label-collapse="Collapse features/ (2 below)" data-tree-label-expand="Expand features/ (2 hidden)" role="button" tabindex="0" aria-expanded="true" aria-label="Collapse features/ (2 below)" class="tree-hue-database">
-          <circle cx="472" cy="218.5" r="14.5" class="tree-toggle-hit"/>
-          <circle cx="472" cy="218.5" r="7.5" class="tree-toggle-disc" stroke-width="1.2"/>
-          <path class="tree-toggle-glyph" d="M 468.85 218.5 H 475.15" stroke-width="1.5" stroke-linecap="round"/>
-          <path class="tree-toggle-glyph tree-toggle-plus" d="M 472 215.35 V 221.65" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="476" cy="204.5" r="14.5" class="tree-toggle-hit"/>
+          <circle cx="476" cy="204.5" r="7.5" class="tree-toggle-disc" stroke-width="1.2"/>
+          <path class="tree-toggle-glyph" d="M 472.85 204.5 H 479.15" stroke-width="1.5" stroke-linecap="round"/>
+          <path class="tree-toggle-glyph tree-toggle-plus" d="M 476 201.35 V 207.65" stroke-width="1.5" stroke-linecap="round"/>
           <g class="tree-toggle-count">
-            <rect x="482.5" y="211" width="17.2" height="15" rx="7.5" class="tree-count-pill"/>
-            <text x="491.1" y="222.1" class="t-primary" font-size="10" font-weight="700" text-anchor="middle">2</text>
+            <rect x="486.5" y="197" width="17.2" height="15" rx="7.5" class="tree-count-pill"/>
+            <text x="495.1" y="208.1" class="t-primary" font-size="10" font-weight="700" text-anchor="middle">2</text>
           </g>
         </g>
         <g data-tree-toggle="components" data-tree-count="4" data-tree-ancestors="src" data-tree-label-collapse="Collapse components/ (4 below)" data-tree-label-expand="Expand components/ (4 hidden)" role="button" tabindex="0" aria-expanded="true" aria-label="Collapse components/ (4 below)" class="tree-hue-cloud">
-          <circle cx="472" cy="440.5" r="14.5" class="tree-toggle-hit"/>
-          <circle cx="472" cy="440.5" r="7.5" class="tree-toggle-disc" stroke-width="1.2"/>
-          <path class="tree-toggle-glyph" d="M 468.85 440.5 H 475.15" stroke-width="1.5" stroke-linecap="round"/>
-          <path class="tree-toggle-glyph tree-toggle-plus" d="M 472 437.35 V 443.65" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="476" cy="426.5" r="14.5" class="tree-toggle-hit"/>
+          <circle cx="476" cy="426.5" r="7.5" class="tree-toggle-disc" stroke-width="1.2"/>
+          <path class="tree-toggle-glyph" d="M 472.85 426.5 H 479.15" stroke-width="1.5" stroke-linecap="round"/>
+          <path class="tree-toggle-glyph tree-toggle-plus" d="M 476 423.35 V 429.65" stroke-width="1.5" stroke-linecap="round"/>
           <g class="tree-toggle-count">
-            <rect x="482.5" y="433" width="17.2" height="15" rx="7.5" class="tree-count-pill"/>
-            <text x="491.1" y="444.1" class="t-primary" font-size="10" font-weight="700" text-anchor="middle">4</text>
+            <rect x="486.5" y="419" width="17.2" height="15" rx="7.5" class="tree-count-pill"/>
+            <text x="495.1" y="430.1" class="t-primary" font-size="10" font-weight="700" text-anchor="middle">4</text>
           </g>
         </g>
         <g data-tree-toggle="state" data-tree-count="2" data-tree-ancestors="src" data-tree-label-collapse="Collapse hooks/, stores/, services/ (2 below)" data-tree-label-expand="Expand hooks/, stores/, services/ (2 hidden)" role="button" tabindex="0" aria-expanded="true" aria-label="Collapse hooks/, stores/, services/ (2 below)" class="tree-hue-frontend">
-          <circle cx="472" cy="936" r="14.5" class="tree-toggle-hit"/>
-          <circle cx="472" cy="936" r="7.5" class="tree-toggle-disc" stroke-width="1.2"/>
-          <path class="tree-toggle-glyph" d="M 468.85 936 H 475.15" stroke-width="1.5" stroke-linecap="round"/>
-          <path class="tree-toggle-glyph tree-toggle-plus" d="M 472 932.85 V 939.15" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="476" cy="922" r="14.5" class="tree-toggle-hit"/>
+          <circle cx="476" cy="922" r="7.5" class="tree-toggle-disc" stroke-width="1.2"/>
+          <path class="tree-toggle-glyph" d="M 472.85 922 H 479.15" stroke-width="1.5" stroke-linecap="round"/>
+          <path class="tree-toggle-glyph tree-toggle-plus" d="M 476 918.85 V 925.15" stroke-width="1.5" stroke-linecap="round"/>
           <g class="tree-toggle-count">
-            <rect x="482.5" y="928.5" width="17.2" height="15" rx="7.5" class="tree-count-pill"/>
-            <text x="491.1" y="939.6" class="t-primary" font-size="10" font-weight="700" text-anchor="middle">2</text>
+            <rect x="486.5" y="914.5" width="17.2" height="15" rx="7.5" class="tree-count-pill"/>
+            <text x="495.1" y="925.6" class="t-primary" font-size="10" font-weight="700" text-anchor="middle">2</text>
           </g>
         </g>
 
@@ -6683,22 +6683,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <div class="card">
         <div class="card-header">
           <div class="card-dot cyan"></div>
-          <h3>Security Boundaries</h3>
+          <h3>Resilient HTTP &amp; Auth Boundaries</h3>
         </div>
         <ul>
-          <li>lib/env.ts and lib/supabase.ts throw immediately if a service_role or private secret is exposed in VITE_* env</li>
-          <li>Auth tokens flow exclusively through Clerk useAuth().getToken() in rbacApi.ts</li>
+          <li>httpClient.ts provides single-flight 401 token refresh, bounded GET retries, AbortController, and RFC 9457 error normalization</li>
+          <li>lib/env.ts validates VITE_CLERK_PUBLISHABLE_KEY and public runtime config without backend secrets</li>
         </ul>
       </div>
 
       <div class="card">
         <div class="card-header">
           <div class="card-dot emerald"></div>
-          <h3>State &amp; Performance</h3>
+          <h3>State, Error Recovery &amp; Performance</h3>
         </div>
         <ul>
-          <li>Zustand useEditorStore exposes atomic useShallow selectors to prevent editor canvas re-renders</li>
-          <li>ScrollReveal &amp; StaggerReveal honor prefers-reduced-motion automatically</li>
+          <li>Zustand useEditorStore exposes atomic selectors and If-Match optimistic lock conflict handling</li>
+          <li>ErrorBoundaries + ErrorPages + useNetworkSync protect editing sessions across offline or stale-version events</li>
         </ul>
       </div>
     </div>
@@ -16630,5 +16630,99 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       }
     });
   </script>
+<!-- archify-update-notice:start --><style data-archify-update-notice-style="">.archify-update-notice{display:flex;justify-content:center;box-sizing:border-box;width:100%;margin:16px 0 20px;grid-column:1/-1;flex:1 0 100%;font:500 11px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:0;text-align:center}
+.page-feedback>.archify-update-notice{margin:0}
+.archify-update-notice[data-header]{position:absolute;width:max-content;margin:0;z-index:10}
+.archify-update-notice__pill{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;column-gap:8px;row-gap:2px;box-sizing:border-box;width:max-content;max-width:calc(100% - 32px);padding:2px 2px 2px 12px;border:1px solid rgba(100,116,139,.30);border-radius:14px;background:rgba(255,255,255,.88);color:#475569}
+.archify-update-notice[data-header] .archify-update-notice__pill{flex-wrap:nowrap;max-width:none;white-space:nowrap}
+.archify-update-notice__link,.archify-update-notice__copy{color:#0f766e;text-decoration:underline;text-underline-offset:2px}
+.archify-update-notice__copy{font:inherit;background:none;border:0;padding:0;cursor:pointer}
+.archify-update-notice__close{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;color:#64748b;cursor:pointer;font-size:14px;line-height:1}
+.archify-update-notice__close:hover{background:rgba(100,116,139,.16)}
+.archify-update-notice__close:focus-within{outline:2px solid currentColor;outline-offset:1px}
+.archify-update-notice__dismiss{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+.archify-update-notice:has(.archify-update-notice__dismiss:checked){display:none}
+html[data-theme="dark"] .archify-update-notice__pill{background:rgba(15,23,42,.80);color:#cbd5e1;border-color:rgba(148,163,184,.28)}
+html[data-theme="dark"] :is(.archify-update-notice__link,.archify-update-notice__copy){color:#5eead4}
+html[data-theme="dark"] .archify-update-notice__close{color:#94a3b8}
+@media (prefers-color-scheme:dark){html:not([data-theme]) .archify-update-notice__pill{background:rgba(15,23,42,.80);color:#cbd5e1;border-color:rgba(148,163,184,.28)}html:not([data-theme]) :is(.archify-update-notice__link,.archify-update-notice__copy){color:#5eead4}}
+html .archify-update-notice[data-header] .archify-update-notice__pill{border-color:color-mix(in srgb,var(--panel-border,#94a3b8) 85%,transparent);background:color-mix(in srgb,var(--panel,#fff) 78%,transparent);box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 20px -14px rgba(15,23,42,.22);backdrop-filter:blur(12px)}
+html[data-present="true"] .archify-update-notice,html[data-embed="true"] .archify-update-notice{display:none}
+@media (min-width:1080px){html:not([data-present="true"], [data-embed="true"]):has(.archify-update-notice[data-viewer]) .header-row{width:fit-content;max-width:100%}}
+@media print{.archify-update-notice{display:none!important}}</style>
+<div class="archify-update-notice no-print" data-archify-update-notice="" data-installed-version="3.3.2" data-available-version="3.3.4" role="note" aria-label="Archify update"><div class="archify-update-notice__pill"><span class="archify-update-notice__text">↑ Archify 3.3.4 available</span><button class="archify-update-notice__copy" type="button" hidden data-prompt="Update my installed Archify skill to 3.3.4 (confirm my current install method and scope first, then follow https://archify.si/llms.txt)." data-copied-label="Copied for Agent"><span aria-live="polite">Copy update prompt</span></button><a class="archify-update-notice__link" href="https://github.com/tt-a1i/archify/releases/tag/v3.3.4" target="_blank" rel="noopener noreferrer">Notes</a><label class="archify-update-notice__close" title="Dismiss update notice"><input class="archify-update-notice__dismiss" type="checkbox" aria-label="Dismiss update notice"><span aria-hidden="true">×</span></label></div><script>(() => {
+  const notice = document.currentScript.parentElement;
+  const copy = notice.querySelector('.archify-update-notice__copy');
+  const label = copy.firstElementChild;
+  const originalLabel = label.textContent;
+  let resetLabel;
+  copy.hidden = false;
+  copy.addEventListener('click', async () => {
+    const prompt = copy.dataset.prompt;
+    try {
+      await navigator.clipboard.writeText(prompt);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = prompt;
+      textarea.readOnly = true;
+      textarea.style.cssText = 'position:fixed;inset:0 auto auto 0;opacity:0';
+      document.body.append(textarea);
+      textarea.focus({ preventScroll: true });
+      textarea.select();
+      try {
+        if (!document.execCommand('copy')) return;
+      } catch {
+        return;
+      } finally {
+        textarea.remove();
+        copy.focus({ preventScroll: true });
+      }
+    }
+    label.textContent = copy.dataset.copiedLabel;
+    copy.dataset.copied = 'true';
+    clearTimeout(resetLabel);
+    resetLabel = setTimeout(() => {
+      label.textContent = originalLabel;
+      delete copy.dataset.copied;
+    }, 2000);
+  });
+
+  const header = document.querySelector('.header');
+  const toolbar = document.querySelector('.toolbar');
+  const title = header?.querySelector('h1');
+  const root = document.documentElement;
+  if (!title || !toolbar || root.matches('[data-archify-artifact="explainer"], [data-hosted="explainer"]')) return;
+  const row = title.closest('.header-row') || title;
+  const footer = notice.parentElement;
+  notice.dataset.viewer = '';
+  const wide = matchMedia('(min-width: 1080px)');
+  const pill = notice.firstElementChild;
+  function dock() {
+    if (!notice.isConnected) {
+      observer.disconnect();
+      return;
+    }
+    const box = pill.getBoundingClientRect();
+    if (!box.width) return;
+    const heading = row.getBoundingClientRect();
+    const left = Math.max(heading.right, title.getBoundingClientRect().right) + 12;
+    const right = toolbar.getBoundingClientRect().left - 12;
+    if (!wide.matches || right - left < box.width) {
+      if (notice.hasAttribute('data-header')) {
+        delete notice.dataset.header;
+        footer.append(notice);
+      }
+      return;
+    }
+    notice.style.left = (left + (right - left - box.width) / 2 + scrollX) + 'px';
+    notice.style.top = (heading.top + (heading.height - box.height) / 2 + scrollY) + 'px';
+    if (!notice.hasAttribute('data-header')) {
+      notice.dataset.header = '';
+      document.body.append(notice);
+    }
+  }
+  const observer = new ResizeObserver(() => requestAnimationFrame(dock));
+  for (const element of new Set([root, header, row, title, toolbar, pill])) observer.observe(element);
+})();</script></div><!-- archify-update-notice:end -->
 </body>
 </html>

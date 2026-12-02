@@ -6,6 +6,7 @@ import type { BillingInterval, DynamicPlanRecord } from '../../types/auth.types'
 import { api } from '../../services/api';
 import { useRazorpayCheckout } from '../../hooks/useRazorpayCheckout';
 import { resolvePlansFromCatalog } from '../../features/home/data/pricing.data';
+import { Toggle } from '../ui/Toggle';
 
 interface PricingModalProps {
   isOpen: boolean;
@@ -113,28 +114,19 @@ export const PricingModal: React.FC<PricingModalProps> = ({
             Pay with UPI AutoPay, domestic cards, netbanking, or international cards. Entitlements unlock immediately upon verification.
           </p>
 
-          <div className="flex items-center justify-center gap-3 mt-6">
-            <span className={`text-xs font-bold ${billingCycle === 'monthly' ? 'text-[#0A1128]' : 'text-[#5A657D]'}`}>
-              Monthly
-            </span>
-            <button
-              type="button"
-              aria-label="Toggle annual billing"
-              onClick={() => setBillingCycle((b) => (b === 'monthly' ? 'annual' : 'monthly'))}
-              className="relative w-14 h-7 bg-[#0145F2] rounded-lg p-1 transition"
-            >
-              <div
-                className={`w-5 h-5 bg-[#FFFFFF] rounded-lg transition-transform ${
-                  billingCycle === 'annual' ? 'translate-x-7' : 'translate-x-0'
-                }`}
-              />
-            </button>
-            <span className={`text-xs font-bold flex items-center gap-1.5 ${billingCycle === 'annual' ? 'text-[#0A1128]' : 'text-[#5A657D]'}`}>
-              <span>Annual</span>
-              <span className="bg-[#E0E8FF] text-[#0145F2] text-[10px] font-bold px-2 py-0.5 rounded-lg">
-                SAVE 20%
-              </span>
-            </span>
+          <div className="flex items-center justify-center mt-6">
+            <Toggle
+              checked={billingCycle === 'annual'}
+              onChange={(annual) => setBillingCycle(annual ? 'annual' : 'monthly')}
+              ariaLabel="Toggle annual billing"
+              labelLeft="Monthly"
+              labelRight="Annual"
+              badge={
+                <span className="bg-[#E0E8FF] text-[#0145F2] text-[10px] font-bold px-2 py-0.5 rounded-lg">
+                  SAVE 20%
+                </span>
+              }
+            />
           </div>
         </div>
 
