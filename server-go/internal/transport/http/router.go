@@ -33,13 +33,15 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 	r := chi.NewRouter()
 
 	limiter := middleware.NewRateLimiter(120, time.Minute)
+	publicSensitiveLimiter := middleware.NewRateLimiter(15, time.Minute)
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Recoverer(log))
-	r.Use(middleware.CORSSecurity(cfg.CORSAllowedOrigins, cfg.AppOrigin))
+	r.Use(middleware.CORSSecurity(cfg.CORSAllowedOrigins, cfg.AppOrigin, cfg.Env))
 	r.Use(middleware.OptionalClerkAuth(clerkClient))
 	r.Use(middleware.AccessLogger(log))
 
 	requireAuth := middleware.RequireClerkAuth(clerkClient, log)
+	rateLimitSensitive := publicSensitiveLimiter.Middleware(log)
 	handle := func(fn httpx.HandlerFunc) http.HandlerFunc { return httpx.Handle(log, fn) }
 
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
@@ -54,7 +56,7 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 	r.Get("/readyz", handle(h.Health.Readiness))
 	r.Get("/api/health", handle(h.Health.GetHealth))
 	r.Get("/api/plans", handle(h.Platform.GetPlans))
-	r.Post("/api/security/verify-turnstile", handle(h.Platform.PostVerifyTurnstile))
+	r.With(rateLimitSensitive).Post("/api/security/verify-turnstile", handle(h.Platform.PostVerifyTurnstile))
 	r.With(requireAuth).Get("/api/storage/status", handle(h.Health.GetStorageStatus))
 
 	// Webhooks (raw body Svix / Razorpay verification)
@@ -96,8 +98,8 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 	})
 
 	// Workspaces & Invitation Lifecycle
-	r.Get("/api/invitations/preview", handle(h.WS.PreviewInvitation))
-	r.Post("/api/invitations/decline", handle(h.WS.DeclineInvitation))
+	r.With(rateLimitSensitive).Get("/api/invitations/preview", handle(h.WS.PreviewInvitation))
+	r.With(rateLimitSensitive).Post("/api/invitations/decline", handle(h.WS.DeclineInvitation))
 	r.With(requireAuth).Post("/api/invitations/accept", handle(h.WS.AcceptInvitation))
 
 	r.Route("/api/workspaces", func(wr chi.Router) {
@@ -120,21 +122,21 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 	// Uploads & R2 Assets
 	r.With(requireAuth).Post("/api/upload", handle(h.Flipbook.PostUpload))
 	r.With(requireAuth).Post("/api/uploads/presign", handle(h.Flipbook.PostPresign))
-	r.Get("/api/assets/r2/{encodedKey}", handle(h.Flipbook.GetR2Asset))
+	r.Get("/api/assets/r2/*", handle(h.Flipbook.GetR2Asset))
 	r.With(requireAuth).Post("/api/flipbooks/{id}/enqueue", handle(h.Platform.PostEnqueue))
 	r.With(requireAuth).Get("/api/jobs/{jobId}", handle(h.Platform.GetJobStatus))
 
 	// Analytics
-	r.Post("/api/analytics/ingest", handle(h.Platform.PostAnalyticsIngest))
-	r.Post("/api/analytics/flush", handle(h.Platform.PostAnalyticsFlush))
+	r.With(rateLimitSensitive).Post("/api/analytics/ingest", handle(h.Platform.PostAnalyticsIngest))
+	r.With(requireAuth).Post("/api/analytics/flush", handle(h.Platform.PostAnalyticsFlush))
 
 	// Sharing
 	r.Get("/api/shared/{shareToken}", handle(h.Platform.ResolveShare))
 	r.Get("/api/read/{token}", handle(h.Platform.ResolveShare))
-	r.Post("/api/shared/{shareToken}/unlock", handle(h.Platform.UnlockShare))
-	r.Post("/api/read/{token}/verify-passcode", handle(h.Platform.UnlockShare))
-	r.Post("/api/shared/{shareToken}/leads", handle(h.Flipbook.PostLead))
-	r.Post("/api/shared/{shareToken}/reader-inputs", handle(h.Flipbook.PostReaderInput))
+	r.With(rateLimitSensitive).Post("/api/shared/{shareToken}/unlock", handle(h.Platform.UnlockShare))
+	r.With(rateLimitSensitive).Post("/api/read/{token}/verify-passcode", handle(h.Platform.UnlockShare))
+	r.With(rateLimitSensitive).Post("/api/shared/{shareToken}/leads", handle(h.Flipbook.PostLead))
+	r.With(rateLimitSensitive).Post("/api/shared/{shareToken}/reader-inputs", handle(h.Flipbook.PostReaderInput))
 	r.With(requireAuth).Post("/api/ebooks/{id}/share", handle(h.Platform.CreateShareLink))
 	r.With(requireAuth).Post("/api/share-links/{linkId}/revoke", handle(h.Platform.RevokeShareLink))
 
@@ -159,14 +161,14 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 		r.Route(prefix, func(sr chi.Router) {
 			sr.Get("/", handle(h.Flipbook.List))
 			sr.Get("/{id}", handle(h.Flipbook.Detail))
-			sr.Post("/{id}/ai-summary", handle(h.Platform.PostAISummary))
-			sr.Post("/{id}/ai-chat", handle(h.Platform.PostAIChat))
-			sr.Post("/{id}/lead", handle(h.Flipbook.PostLead))
-			sr.Post("/{id}/reader-inputs", handle(h.Flipbook.PostReaderInput))
-			sr.Get("/{id}/reader-state", handle(h.Flipbook.GetReaderState))
-			sr.Put("/{id}/reader-state", handle(h.Flipbook.PutReaderState))
+			sr.With(rateLimitSensitive).Post("/{id}/ai-summary", handle(h.Platform.PostAISummary))
+			sr.With(rateLimitSensitive).Post("/{id}/ai-chat", handle(h.Platform.PostAIChat))
+			sr.With(rateLimitSensitive).Post("/{id}/lead", handle(h.Flipbook.PostLead))
+			sr.With(rateLimitSensitive).Post("/{id}/reader-inputs", handle(h.Flipbook.PostReaderInput))
 			sr.Group(func(pr chi.Router) {
 				pr.Use(requireAuth)
+				pr.Get("/{id}/reader-state", handle(h.Flipbook.GetReaderState))
+				pr.Put("/{id}/reader-state", handle(h.Flipbook.PutReaderState))
 				pr.Post("/", handle(h.Flipbook.Create))
 				pr.Post("/bulk-delete", handle(h.Flipbook.BulkDelete))
 				pr.Put("/{id}", handle(h.Flipbook.Update))

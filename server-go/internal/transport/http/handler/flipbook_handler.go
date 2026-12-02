@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -116,19 +117,99 @@ func (h *FlipbookHandler) Detail(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+type createFlipbookRequest struct {
+	WorkspaceID         string         `json:"workspaceId"`
+	OrgID               *string        `json:"orgId"`
+	Title               string         `json:"title"`
+	Subtitle            string         `json:"subtitle"`
+	Slug                string         `json:"slug"`
+	Description         string         `json:"description"`
+	Visibility          string         `json:"visibility"`
+	PublishStatus       string         `json:"publishStatus"`
+	AccessMode          string         `json:"accessMode"`
+	Status              string         `json:"status"`
+	StoragePath         *string        `json:"storagePath"`
+	ThumbnailURL        *string        `json:"thumbnailUrl"`
+	ManifestURL         *string        `json:"manifestUrl"`
+	R2Prefix            *string        `json:"r2Prefix"`
+	AllowedEmbedOrigins []string       `json:"allowedEmbedOrigins"`
+	Pages               []any          `json:"pages"`
+	PageManifest        []any          `json:"pageManifest"`
+	Settings            map[string]any `json:"settings"`
+	StyleConfig         map[string]any `json:"styleConfig"`
+	LeadFormConfig      map[string]any `json:"leadFormConfig"`
+	ReaderInputConfig   map[string]any `json:"readerInputConfig"`
+	Hotspots            []any          `json:"hotspots"`
+	AllowDownload       bool           `json:"allowDownload"`
+	AllowPrint          bool           `json:"allowPrint"`
+	AllowAIAssistant    bool           `json:"allowAiAssistant"`
+	SizeBytes           int64          `json:"sizeBytes"`
+}
+
 func (h *FlipbookHandler) Create(w http.ResponseWriter, r *http.Request) error {
 	id, err := clerk.RequireIdentity(r)
 	if err != nil {
 		return err
 	}
-	fb, err := httpx.DecodeJSON[domain.Flipbook](w, r, 16<<20, false)
+	req, err := httpx.DecodeJSON[createFlipbookRequest](w, r, 16<<20, false)
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(fb.Title) == "" {
+	if strings.TrimSpace(req.Title) == "" {
 		return apperr.Validation("Title is required.", apperr.FieldError{Field: "title", Code: "REQUIRED", Message: "required"})
 	}
-	fb.UserID = id.ClerkUserID
+	for _, pair := range []struct {
+		name string
+		val  *string
+	}{
+		{"storagePath", req.StoragePath},
+		{"thumbnailUrl", req.ThumbnailURL},
+		{"manifestUrl", req.ManifestURL},
+	} {
+		if pair.val != nil && strings.TrimSpace(*pair.val) != "" {
+			if err := validateHTTPOrRelativeURL(strings.TrimSpace(*pair.val)); err != nil {
+				return apperr.Validation("Invalid URL field.", apperr.FieldError{Field: pair.name, Code: "INVALID_URL", Message: err.Error()})
+			}
+		}
+	}
+	wsID := strings.TrimSpace(req.WorkspaceID)
+	if wsID != "" && !h.isWorkspaceMember(r.Context(), wsID, id.ClerkUserID) {
+		return apperr.Forbidden(apperr.CodeForbidden, "You are not a member of the target workspace.")
+	}
+	fb := domain.Flipbook{
+		ID:                  util.NewUUIDv4(),
+		UserID:              id.ClerkUserID,
+		CreatedBy:           id.ClerkUserID,
+		WorkspaceID:         wsID,
+		OrgID:               req.OrgID,
+		Title:               strings.TrimSpace(req.Title),
+		Subtitle:            req.Subtitle,
+		Slug:                strings.TrimSpace(req.Slug),
+		Description:         req.Description,
+		StoragePath:         req.StoragePath,
+		ThumbnailURL:        req.ThumbnailURL,
+		ManifestURL:         req.ManifestURL,
+		R2Prefix:            req.R2Prefix,
+		Visibility:          req.Visibility,
+		PublishStatus:       req.PublishStatus,
+		AccessMode:          req.AccessMode,
+		AllowedEmbedOrigins: req.AllowedEmbedOrigins,
+		Status:              req.Status,
+		Pages:               req.Pages,
+		PageManifest:        req.PageManifest,
+		Settings:            req.Settings,
+		StyleConfig:         req.StyleConfig,
+		LeadFormConfig:      req.LeadFormConfig,
+		ReaderInputConfig:   req.ReaderInputConfig,
+		Hotspots:            req.Hotspots,
+		AllowDownload:       req.AllowDownload,
+		AllowPrint:          req.AllowPrint,
+		AllowAIAssistant:    req.AllowAIAssistant,
+		SizeBytes:           max(0, req.SizeBytes),
+	}
+	if sanitized, ok := httpx.SanitizeJSONValue(fb.Settings).(map[string]any); ok {
+		fb.Settings = sanitized
+	}
 	created, err := h.repo.Create(r.Context(), fb)
 	if err != nil {
 		return err
@@ -560,8 +641,8 @@ func (h *FlipbookHandler) PostReaderInput(w http.ResponseWriter, r *http.Request
 	if key == "" {
 		key = chi.URLParam(r, "shareToken")
 	}
-	var body map[string]any
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes)).Decode(&body); err != nil || body == nil {
+	body, err := httpx.DecodeJSON[map[string]any](w, r, h.cfg.MaxBodyBytes, false)
+	if err != nil || body == nil {
 		return apperr.InvalidJSON("Invalid JSON body.")
 	}
 	body["id"] = util.NewUUIDv4()
@@ -580,8 +661,8 @@ func (h *FlipbookHandler) CreateInteraction(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		return err
 	}
-	var body map[string]any
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes)).Decode(&body); err != nil || body == nil {
+	body, err := httpx.DecodeJSON[map[string]any](w, r, h.cfg.MaxBodyBytes, false)
+	if err != nil || body == nil {
 		return apperr.InvalidJSON("Invalid JSON body.")
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -603,8 +684,8 @@ func (h *FlipbookHandler) UpdateInteraction(w http.ResponseWriter, r *http.Reque
 		return err
 	}
 	iid := chi.URLParam(r, "interactionId")
-	var patch map[string]any
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes)).Decode(&patch); err != nil || patch == nil {
+	patch, err := httpx.DecodeJSON[map[string]any](w, r, h.cfg.MaxBodyBytes, false)
+	if err != nil || patch == nil {
 		return apperr.InvalidJSON("Invalid JSON body.")
 	}
 	h.mu.Lock()
@@ -612,6 +693,9 @@ func (h *FlipbookHandler) UpdateInteraction(w http.ResponseWriter, r *http.Reque
 	for _, item := range h.interactions[fb.ID] {
 		if item["id"] == iid {
 			for k, v := range patch {
+				if k == "id" || k == "ebookId" || k == "createdAt" {
+					continue
+				}
 				item[k] = v
 			}
 			item["updatedAt"] = time.Now().UTC().Format(time.RFC3339Nano)
@@ -656,10 +740,13 @@ func (h *FlipbookHandler) GetReaderState(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *FlipbookHandler) PutReaderState(w http.ResponseWriter, r *http.Request) error {
-	id, _ := clerk.IdentityFromContext(r.Context())
+	id, err := clerk.RequireIdentity(r)
+	if err != nil {
+		return err
+	}
 	key := id.ClerkUserID + ":" + chi.URLParam(r, "id")
-	var body map[string]any
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes)).Decode(&body); err != nil {
+	body, err := httpx.DecodeJSON[map[string]any](w, r, h.cfg.MaxBodyBytes, false)
+	if err != nil || body == nil {
 		return apperr.BadRequest("Invalid JSON body.")
 	}
 	h.mu.Lock()
@@ -669,8 +756,12 @@ func (h *FlipbookHandler) PutReaderState(w http.ResponseWriter, r *http.Request)
 	return nil
 }
 
-// PostUpload handles legacy direct multipart uploads (/api/upload) with %PDF- magic byte checks.
+// PostUpload handles legacy direct multipart uploads (/api/upload) with magic-byte and content-type checks.
 func (h *FlipbookHandler) PostUpload(w http.ResponseWriter, r *http.Request) error {
+	id, err := clerk.RequireIdentity(r)
+	if err != nil {
+		return err
+	}
 	const maxUpload = 100 << 20
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
@@ -687,15 +778,6 @@ func (h *FlipbookHandler) PostUpload(w http.ResponseWriter, r *http.Request) err
 		return apperr.BadRequest("Failed to read uploaded file.")
 	}
 
-	mimeType := header.Header.Get("Content-Type")
-	if mimeType == "" {
-		mimeType = "application/octet-stream"
-	}
-	isPDF := mimeType == "application/pdf" || strings.HasSuffix(strings.ToLower(header.Filename), ".pdf")
-	if isPDF && (len(data) < 5 || !bytes.Equal(data[:5], []byte("%PDF-"))) {
-		return apperr.BadRequest("Rejected: File does not start with valid PDF magic bytes (%PDF-).")
-	}
-
 	ext := strings.ToLower(filepath.Ext(header.Filename))
 	switch ext {
 	case ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp3", ".mp4", ".wav":
@@ -706,7 +788,26 @@ func (h *FlipbookHandler) PostUpload(w http.ResponseWriter, r *http.Request) err
 			Message: "allowed extensions: .pdf, .png, .jpg, .jpeg, .webp, .gif, .mp3, .mp4, .wav",
 		})
 	}
-	key := fmt.Sprintf("flipbooks/%d-%s%s", time.Now().UnixMilli(), util.RandomHex(6), ext)
+
+	detected := http.DetectContentType(data)
+	if strings.HasPrefix(detected, "text/html") || strings.Contains(detected, "xml") {
+		return apperr.BadRequest("Rejected: Executable or markup content is not allowed.")
+	}
+	if ext == ".pdf" && (len(data) < 5 || !bytes.Equal(data[:5], []byte("%PDF-"))) {
+		return apperr.BadRequest("Rejected: File does not start with valid PDF magic bytes (%PDF-).")
+	}
+	if err := validateDetectedImageMIME(ext, detected); err != nil {
+		return apperr.BadRequest(err.Error())
+	}
+
+	mimeType := detected
+	if ext == ".pdf" {
+		mimeType = "application/pdf"
+	}
+	key, err := r2.BuildTenantObjectKey(id.ClerkUserID, "uploads", ext)
+	if err != nil {
+		return err
+	}
 
 	provider := "local"
 	fileURL := "/uploads/" + key
@@ -755,9 +856,12 @@ func (h *FlipbookHandler) PostPresign(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
-	owner := strings.TrimSpace(body.OrgID)
-	if owner == "" {
-		owner = id.ClerkUserID
+	owner := id.ClerkUserID
+	if reqOrg := strings.TrimSpace(body.OrgID); reqOrg != "" && reqOrg != id.ClerkUserID {
+		if !h.isWorkspaceMember(r.Context(), reqOrg, id.ClerkUserID) {
+			return apperr.Forbidden(apperr.CodeForbidden, "You are not a member of the requested organization.")
+		}
+		owner = reqOrg
 	}
 	bookID := strings.TrimSpace(body.FlipbookID)
 	if bookID == "" {
@@ -767,9 +871,14 @@ func (h *FlipbookHandler) PostPresign(w http.ResponseWriter, r *http.Request) er
 	if ct == "" {
 		ct = "application/pdf"
 	}
-	ext := filepath.Ext(body.Filename)
+	ext := strings.ToLower(filepath.Ext(body.Filename))
 	if ext == "" {
 		ext = ".pdf"
+	}
+	switch ext {
+	case ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp3", ".mp4", ".wav":
+	default:
+		return apperr.Validation("Unsupported file extension.", apperr.FieldError{Field: "filename", Code: "UNSUPPORTED_EXTENSION", Message: "unsupported extension"})
 	}
 	key, err := r2.BuildTenantObjectKey(owner, "flipbooks-"+bookID, ext)
 	if err != nil {
@@ -795,6 +904,9 @@ func (h *FlipbookHandler) PostPresign(w http.ResponseWriter, r *http.Request) er
 // GetR2Asset handles GET /api/assets/r2/{encodedKey} with HMAC signature or Clerk auth check.
 func (h *FlipbookHandler) GetR2Asset(w http.ResponseWriter, r *http.Request) error {
 	encodedKey := chi.URLParam(r, "encodedKey")
+	if encodedKey == "" {
+		encodedKey = chi.URLParam(r, "*")
+	}
 	rawKey, err := url.PathUnescape(encodedKey)
 	if err != nil {
 		return apperr.BadRequest("Invalid asset key.")
@@ -810,9 +922,9 @@ func (h *FlipbookHandler) GetR2Asset(w http.ResponseWriter, r *http.Request) err
 		secret = h.cfg.ShareCookieSecret
 	}
 	sigOK := verifyAssetSig("/api/assets/r2/"+encodedKey, q.Get("fid"), q.Get("exp"), q.Get("sig"), secret)
-	_, authed := clerk.IdentityFromContext(r.Context())
-	if !sigOK && !authed {
-		return apperr.Forbidden(apperr.CodeForbidden, "Valid signed asset token required.")
+	id, authed := clerk.IdentityFromContext(r.Context())
+	if !sigOK && (!authed || !h.canAccessAssetKey(r.Context(), id.ClerkUserID, key)) {
+		return apperr.Forbidden(apperr.CodeForbidden, "Valid signed asset token or owner access required.")
 	}
 
 	if h.r2.IsConfigured() {
@@ -859,4 +971,64 @@ func contentTypeByExt(key string) string {
 	default:
 		return "application/octet-stream"
 	}
+}
+
+func validateHTTPOrRelativeURL(raw string) error {
+	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("invalid URL")
+	}
+	s := strings.ToLower(u.Scheme)
+	if s != "http" && s != "https" {
+		return fmt.Errorf("URL must use http or https")
+	}
+	return nil
+}
+
+func validateDetectedImageMIME(ext, detected string) error {
+	switch ext {
+	case ".png":
+		if detected != "image/png" {
+			return fmt.Errorf("file content does not match .png")
+		}
+	case ".jpg", ".jpeg":
+		if detected != "image/jpeg" {
+			return fmt.Errorf("file content does not match .jpg/.jpeg")
+		}
+	case ".gif":
+		if detected != "image/gif" {
+			return fmt.Errorf("file content does not match .gif")
+		}
+	case ".webp":
+		if detected != "image/webp" {
+			return fmt.Errorf("file content does not match .webp")
+		}
+	}
+	return nil
+}
+
+func (h *FlipbookHandler) isWorkspaceMember(ctx context.Context, workspaceID, userID string) bool {
+	if h.txm == nil {
+		return false
+	}
+	conn := h.txm.Conn(ctx)
+	if conn == nil {
+		return false
+	}
+	var one int
+	return conn.QueryRow(ctx, `SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 LIMIT 1`, workspaceID, userID).Scan(&one) == nil
+}
+
+func (h *FlipbookHandler) canAccessAssetKey(ctx context.Context, userID, key string) bool {
+	if strings.HasPrefix(key, userID+"/") || strings.HasPrefix(key, "tenants/"+userID+"/") {
+		return true
+	}
+	firstSeg, _, _ := strings.Cut(key, "/")
+	if firstSeg != "" && firstSeg != "flipbooks" {
+		return h.isWorkspaceMember(ctx, firstSeg, userID)
+	}
+	return false
 }

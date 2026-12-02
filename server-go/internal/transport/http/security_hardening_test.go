@@ -1,0 +1,274 @@
+package http_test
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"flipbook/server-go/internal/config"
+	"flipbook/server-go/internal/domain"
+	"flipbook/server-go/internal/platform/clerk"
+	"flipbook/server-go/internal/platform/logger"
+	"flipbook/server-go/internal/platform/postgres"
+	"flipbook/server-go/internal/platform/r2"
+	"flipbook/server-go/internal/repository"
+	"flipbook/server-go/internal/service"
+	transporthttp "flipbook/server-go/internal/transport/http"
+	"flipbook/server-go/internal/transport/http/handler"
+	"flipbook/server-go/internal/util"
+)
+
+func setupSecurityTestRouter(t *testing.T) (http.Handler, *rsa.PrivateKey, *repository.FlipbookRepo) {
+	t.Helper()
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa keygen: %v", err)
+	}
+	jwks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"keys": []map[string]string{{
+				"kid": "k1",
+				"kty": "RSA",
+				"use": "sig",
+				"alg": "RS256",
+				"n":   base64.RawURLEncoding.EncodeToString(priv.N.Bytes()),
+				"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(priv.E)).Bytes()),
+			}},
+		})
+	}))
+	t.Cleanup(jwks.Close)
+
+	tmpDir := t.TempDir()
+	cfg := config.Config{
+		Env:            "production",
+		Port:           "3001",
+		ClerkIssuerURL: "https://example.clerk.accounts.dev",
+		ClerkJWKSURL:   jwks.URL,
+		AdminUserIDs:   []string{"user_admin"},
+		UploadsDir:     tmpDir,
+		DataDir:        tmpDir,
+		MaxBodyBytes:   2 << 20,
+	}
+	log := logger.New("test", &bytes.Buffer{})
+	txm := postgres.NewTxManager(nil)
+	clerkClient := clerk.NewClient(cfg)
+	r2Client := r2.NewClient(cfg)
+
+	userRepo := repository.NewUserRepo(txm)
+	wsRepo := repository.NewWorkspaceRepo(txm)
+	webhookRepo := repository.NewWebhookEventRepo(txm)
+	auditRepo := repository.NewAuditRepo(txm)
+	mediaRepo := repository.NewMediaRepo(txm)
+	fbRepo := repository.NewFlipbookRepo(txm, tmpDir)
+	exportRepo := repository.NewPrivacyExportRepo(txm)
+
+	authSvc := service.NewAuthService(cfg, txm, userRepo, wsRepo, clerkClient).WithR2(r2Client)
+	wsSvc := service.NewWorkspaceService(txm, wsRepo, auditRepo)
+	storageSvc := service.NewStorageService(r2Client, mediaRepo)
+	webhookSvc := service.NewWebhookService(txm, webhookRepo, userRepo)
+	privacySvc := service.NewPrivacyService(exportRepo, userRepo, wsRepo, fbRepo, r2Client, log)
+
+	router := transporthttp.NewRouter(cfg, log, clerkClient, transporthttp.Handlers{
+		Health:   handler.NewHealthHandler(cfg, nil, r2Client),
+		Auth:     handler.NewAuthHandler(authSvc),
+		Webhook:  handler.NewClerkWebhookHandler(cfg, webhookSvc),
+		WS:       handler.NewWorkspaceHandler(cfg, wsSvc),
+		Media:    handler.NewMediaHandler(cfg, storageSvc, wsSvc),
+		Flipbook: handler.NewFlipbookHandler(cfg, r2Client, fbRepo, txm),
+		Platform: handler.NewPlatformHandler(cfg, txm, fbRepo),
+		Privacy:  handler.NewPrivacyHandler(privacySvc),
+	})
+	return router, priv, fbRepo
+}
+
+func TestSecurityHardeningControls(t *testing.T) {
+	router, priv, fbRepo := setupSecurityTestRouter(t)
+	tokA := signTestJWT(t, priv, "user_alpha", "alpha@example.com")
+	tokB := signTestJWT(t, priv, "user_beta", "beta@example.com")
+	tokAdmin := signTestJWT(t, priv, "user_admin", "admin@example.com")
+
+	// C1 & C2: Fail-closed webhooks when signing secrets are unset
+	for _, path := range []string{"/api/webhooks/clerk", "/api/webhooks/razorpay"} {
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(`{"type":"user.created"}`))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("expected 503 fail-closed on %s without secret, got %d: %s", path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// C3: Dead-letter endpoint requires admin user
+	dlqNonAdmin := httptest.NewRequest(http.MethodGet, "/api/webhooks/dead-letters", nil)
+	dlqNonAdmin.Header.Set("Authorization", "Bearer "+tokA)
+	dlqNonAdminRec := httptest.NewRecorder()
+	router.ServeHTTP(dlqNonAdminRec, dlqNonAdmin)
+	if dlqNonAdminRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-admin dead-letter read, got %d", dlqNonAdminRec.Code)
+	}
+	dlqAdmin := httptest.NewRequest(http.MethodGet, "/api/webhooks/dead-letters", nil)
+	dlqAdmin.Header.Set("Authorization", "Bearer "+tokAdmin)
+	dlqAdminRec := httptest.NewRecorder()
+	router.ServeHTTP(dlqAdminRec, dlqAdmin)
+	if dlqAdminRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for admin dead-letter read, got %d", dlqAdminRec.Code)
+	}
+
+	// C4 & C5: Analytics flush and reader-state require authentication
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPost, "/api/analytics/flush"},
+		{http.MethodGet, "/api/flipbooks/any-id/reader-state"},
+		{http.MethodPut, "/api/flipbooks/any-id/reader-state"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(`{}`))
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 on unauthenticated %s %s, got %d", tc.method, tc.path, rec.Code)
+		}
+	}
+
+	// C5: Analytics ingest rejects non-UUID flipbookId and unknown event
+	badIngest := httptest.NewRequest(http.MethodPost, "/api/analytics/ingest", bytes.NewBufferString(`{"flipbookId":"not-a-uuid","event":"view"}`))
+	badIngestRec := httptest.NewRecorder()
+	router.ServeHTTP(badIngestRec, badIngest)
+	if badIngestRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-UUID analytics ingest, got %d", badIngestRec.Code)
+	}
+
+	// H1: Mass assignment cannot override ID or UserID on Create, and __proto__ is stripped
+	createReq := httptest.NewRequest(http.MethodPost, "/api/flipbooks", bytes.NewBufferString(`{
+		"id":"forged-id-123",
+		"userId":"user_beta",
+		"title":"Hardened Book",
+		"settings":{"theme":"dark","__proto__":{"polluted":true}}
+	}`))
+	createReq.Header.Set("Authorization", "Bearer "+tokA)
+	createRec := httptest.NewRecorder()
+	router.ServeHTTP(createRec, createReq)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 create flipbook, got %d: %s", createRec.Code, createRec.Body.String())
+	}
+	var created domain.Flipbook
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+	if created.ID == "forged-id-123" || !util.IsUUID(created.ID) {
+		t.Fatalf("expected server-minted UUID, got %q", created.ID)
+	}
+	if created.UserID != "user_alpha" {
+		t.Fatalf("expected authenticated user_alpha, got %q", created.UserID)
+	}
+	if _, hasProto := created.Settings["__proto__"]; hasProto {
+		t.Fatalf("expected __proto__ key stripped from settings")
+	}
+
+	// H2: Cross-tenant R2 asset access without signed token is denied
+	assetKey := url.PathEscape("user_alpha/uploads/secret.pdf")
+	crossAssetReq := httptest.NewRequest(http.MethodGet, "/api/assets/r2/"+assetKey, nil)
+	crossAssetReq.Header.Set("Authorization", "Bearer "+tokB)
+	crossAssetRec := httptest.NewRecorder()
+	router.ServeHTTP(crossAssetRec, crossAssetReq)
+	if crossAssetRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-tenant R2 asset read, got %d", crossAssetRec.Code)
+	}
+
+	// H3: Upload rejects HTML disguised as .png (MIME sniffing mismatch)
+	var mp bytes.Buffer
+	mw := multipart.NewWriter(&mp)
+	fw, _ := mw.CreateFormFile("file", "evil.png")
+	_, _ = fw.Write([]byte("<html><script>alert(1)</script></html>"))
+	_ = mw.Close()
+	upReq := httptest.NewRequest(http.MethodPost, "/api/upload", &mp)
+	upReq.Header.Set("Content-Type", mw.FormDataContentType())
+	upReq.Header.Set("Authorization", "Bearer "+tokA)
+	upRec := httptest.NewRecorder()
+	router.ServeHTTP(upRec, upReq)
+	if upRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for HTML disguised as .png, got %d: %s", upRec.Code, upRec.Body.String())
+	}
+
+	// H4: Non-owner cannot enqueue conversion job for another user's flipbook
+	enqReq := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/flipbooks/%s/enqueue", created.ID), bytes.NewBufferString(`{}`))
+	enqReq.Header.Set("Authorization", "Bearer "+tokB)
+	enqRec := httptest.NewRecorder()
+	router.ServeHTTP(enqRec, enqReq)
+	if enqRec.Code != http.StatusNotFound && enqRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403/404 for cross-user enqueue, got %d", enqRec.Code)
+	}
+
+	// H5: Developer webhook rejects SSRF targets (localhost, metadata IP, private IP, non-HTTPS in prod)
+	for _, badURL := range []string{
+		"http://127.0.0.1:8080/hook",
+		"https://169.254.169.254/latest/meta-data",
+		"https://10.0.0.5/hook",
+		"http://example.com/hook",
+	} {
+		whReq := httptest.NewRequest(http.MethodPost, "/api/developer/webhooks", bytes.NewBufferString(fmt.Sprintf(`{"url":%q,"events":["flipbook.created"]}`, badURL)))
+		whReq.Header.Set("Authorization", "Bearer "+tokA)
+		whRec := httptest.NewRecorder()
+		router.ServeHTTP(whRec, whReq)
+		if whRec.Code != http.StatusBadRequest && whRec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("expected 400/422 for SSRF webhook url %q, got %d: %s", badURL, whRec.Code, whRec.Body.String())
+		}
+	}
+
+	// H6: Share passcode enforces >= 6 chars, PBKDF2 hashing, and SameSite=None; Secure in production
+	shortShareReq := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/ebooks/%s/share", created.ID), bytes.NewBufferString(`{"passcode":"123"}`))
+	shortShareReq.Header.Set("Authorization", "Bearer "+tokA)
+	shortShareRec := httptest.NewRecorder()
+	router.ServeHTTP(shortShareRec, shortShareReq)
+	if shortShareRec.Code != http.StatusBadRequest && shortShareRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 400/422 for short passcode, got %d", shortShareRec.Code)
+	}
+
+	shareReq := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/ebooks/%s/share", created.ID), bytes.NewBufferString(`{"passcode":"secret99"}`))
+	shareReq.Header.Set("Authorization", "Bearer "+tokA)
+	shareRec := httptest.NewRecorder()
+	router.ServeHTTP(shareRec, shareReq)
+	if shareRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 share link, got %d: %s", shareRec.Code, shareRec.Body.String())
+	}
+	var shareBody struct {
+		ShareToken string `json:"shareToken"`
+	}
+	_ = json.Unmarshal(shareRec.Body.Bytes(), &shareBody)
+
+	unlockReq := httptest.NewRequest(http.MethodPost, "/api/shared/"+shareBody.ShareToken+"/unlock", bytes.NewBufferString(`{"passcode":"secret99"}`))
+	unlockRec := httptest.NewRecorder()
+	router.ServeHTTP(unlockRec, unlockReq)
+	if unlockRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 share unlock, got %d: %s", unlockRec.Code, unlockRec.Body.String())
+	}
+	setCookie := unlockRec.Header().Get("Set-Cookie")
+	if !strings.Contains(setCookie, "HttpOnly") || !strings.Contains(setCookie, "Secure") {
+		t.Fatalf("expected HttpOnly; Secure cookie on production share unlock, got %q", setCookie)
+	}
+
+	// M5: Trailing JSON token is rejected
+	trailingReq := httptest.NewRequest(http.MethodPost, "/api/flipbooks", bytes.NewBufferString(`{"title":"ok"}{"extra":1}`))
+	trailingReq.Header.Set("Authorization", "Bearer "+tokA)
+	trailingRec := httptest.NewRecorder()
+	router.ServeHTTP(trailingRec, trailingReq)
+	if trailingRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for trailing JSON token, got %d", trailingRec.Code)
+	}
+
+	// M2: sk_live_ rejects *.clerk.accounts.dev when ClerkIssuerURL is unset
+	liveClient := clerk.NewClient(config.Config{
+		Env:            "production",
+		ClerkSecretKey: "sk_live_testkey",
+		ClerkJWKSURL:   "https://invalid.local/jwks",
+	})
+	if _, ok := liveClient.VerifyToken(t.Context(), tokA); ok {
+		t.Fatalf("expected sk_live_ client without ClerkIssuerURL to reject clerk.accounts.dev token")
+	}
+	_ = fbRepo
+}

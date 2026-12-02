@@ -29,10 +29,11 @@ import (
 // PlatformHandler serves Plans, Turnstile, Workers AI, Analytics (pgx.Batch), Jobs, Share links, Developer API, Custom Domains, and Razorpay Billing.
 // ponytail: jobs/shareLinks/grants/apiKeys/webhooks/domains use single-instance in-memory maps unless persisted to Neon tables.
 type PlatformHandler struct {
-	cfg        config.Config
-	txm        *postgres.TxManager
-	repo       *repository.FlipbookRepo
-	httpClient *http.Client
+	cfg               config.Config
+	txm               *postgres.TxManager
+	repo              *repository.FlipbookRepo
+	httpClient        *http.Client
+	shareCookieSecret string
 
 	mu         sync.RWMutex
 	jobs       map[string]map[string]any
@@ -46,17 +47,24 @@ type PlatformHandler struct {
 
 // NewPlatformHandler constructs a PlatformHandler.
 func NewPlatformHandler(cfg config.Config, txm *postgres.TxManager, repo *repository.FlipbookRepo) *PlatformHandler {
+	shareSecret := util.RandomHex(32)
+	if cfg.ShareCookieSecret != "" {
+		shareSecret = util.HMACSignBase64URL("share-cookie-v1", cfg.ShareCookieSecret)
+	} else if cfg.ClerkSecretKey != "" {
+		shareSecret = util.HMACSignBase64URL("share-cookie-v1", cfg.ClerkSecretKey)
+	}
 	return &PlatformHandler{
-		cfg:        cfg,
-		txm:        txm,
-		repo:       repo,
-		httpClient: &http.Client{Timeout: 10 * time.Second},
-		jobs:       make(map[string]map[string]any),
-		shareLinks: make(map[string]map[string]any),
-		grants:     make(map[string][]map[string]any),
-		apiKeys:    make(map[string]map[string]any),
-		webhooks:   make(map[string]map[string]any),
-		domains:    make(map[string]map[string]any),
+		cfg:               cfg,
+		txm:               txm,
+		repo:              repo,
+		httpClient:        &http.Client{Timeout: 10 * time.Second},
+		shareCookieSecret: shareSecret,
+		jobs:              make(map[string]map[string]any),
+		shareLinks:        make(map[string]map[string]any),
+		grants:            make(map[string][]map[string]any),
+		apiKeys:           make(map[string]map[string]any),
+		webhooks:          make(map[string]map[string]any),
+		domains:           make(map[string]map[string]any),
 	}
 }
 
@@ -111,20 +119,30 @@ func (h *PlatformHandler) PostVerifyTurnstile(w http.ResponseWriter, r *http.Req
 
 // Analytics with pgx.Batch bulk insert (eliminates N+1 inserts)
 func (h *PlatformHandler) PostAnalyticsIngest(w http.ResponseWriter, r *http.Request) error {
-	var body struct {
+	body, err := httpx.DecodeJSON[struct {
 		FlipbookID string `json:"flipbookId"`
 		Event      string `json:"event"`
 		PageNumber int    `json:"pageNumber"`
 		Device     string `json:"device"`
+	}](w, r, h.cfg.MaxBodyBytes, false)
+	if err != nil || !util.IsUUID(body.FlipbookID) {
+		return apperr.BadRequest("valid flipbookId UUID is required.")
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes)).Decode(&body); err != nil || body.FlipbookID == "" {
-		return apperr.BadRequest("flipbookId is required.")
+	switch body.Event {
+	case "", "view", "page_turn", "download", "print", "share", "lead_submit", "ai_chat":
+	default:
+		return apperr.BadRequest("invalid analytics event type.")
 	}
 	if body.Event == "" {
 		body.Event = "view"
 	}
 	if body.PageNumber < 1 {
 		body.PageNumber = 1
+	}
+	switch body.Device {
+	case "", "desktop", "mobile", "tablet":
+	default:
+		body.Device = "desktop"
 	}
 	if body.Device == "" {
 		body.Device = "desktop"
@@ -134,6 +152,9 @@ func (h *PlatformHandler) PostAnalyticsIngest(w http.ResponseWriter, r *http.Req
 		"pageNumber": body.PageNumber, "device": body.Device, "timestamp": time.Now().UTC().Format(time.RFC3339Nano),
 	}
 	h.mu.Lock()
+	if len(h.analytics) >= 10000 {
+		h.analytics = h.analytics[len(h.analytics)-9999:]
+	}
 	h.analytics = append(h.analytics, evt)
 	n := len(h.analytics)
 	h.mu.Unlock()
@@ -215,10 +236,10 @@ func (h *PlatformHandler) PostAIChat(w http.ResponseWriter, r *http.Request) err
 	if fb.Visibility != "public" && fb.UserID != id.ClerkUserID {
 		return apperr.NotFound("Flipbook not found.")
 	}
-	var body struct {
+	body, err := httpx.DecodeJSON[struct {
 		Question string `json:"question"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes)).Decode(&body); err != nil || strings.TrimSpace(body.Question) == "" {
+	}](w, r, h.cfg.MaxBodyBytes, false)
+	if err != nil || strings.TrimSpace(body.Question) == "" {
 		return apperr.BadRequest("question is required.")
 	}
 	if h.cfg.CloudflareAccountID != "" && h.cfg.CloudflareAPIToken != "" {
@@ -231,7 +252,7 @@ func (h *PlatformHandler) PostAIChat(w http.ResponseWriter, r *http.Request) err
 		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"answer":    fmt.Sprintf("Based on \"%s\", configure CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN for Workers AI answers.", fb.Title),
+		"answer":    fmt.Sprintf("AI assistant is currently unavailable for \"%s\".", fb.Title),
 		"citations": []int{},
 	})
 	return nil
@@ -264,11 +285,10 @@ func (h *PlatformHandler) callWorkersAI(r *http.Request, messages []map[string]s
 
 // Jobs
 func (h *PlatformHandler) PostEnqueue(w http.ResponseWriter, r *http.Request) error {
-	id, err := clerk.RequireIdentity(r)
+	userID, bookID, err := h.ensureFlipbookOwner(r, chi.URLParam(r, "id"))
 	if err != nil {
 		return err
 	}
-	bookID := chi.URLParam(r, "id")
 	body, err := httpx.DecodeJSON[struct {
 		OrgID       string `json:"orgId"`
 		R2SourceKey string `json:"r2SourceKey"`
@@ -276,9 +296,14 @@ func (h *PlatformHandler) PostEnqueue(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
+	if h.cfg.WorkerEnqueueURL != "" {
+		if err := util.ValidateOutboundURL(h.cfg.WorkerEnqueueURL, h.cfg.Env == "production"); err != nil {
+			return apperr.BadRequest("Invalid worker enqueue URL configuration.")
+		}
+	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	job := map[string]any{
-		"id": util.NewUUIDv4(), "flipbookId": bookID, "userId": id.ClerkUserID, "orgId": body.OrgID,
+		"id": util.NewUUIDv4(), "flipbookId": bookID, "userId": userID, "orgId": body.OrgID,
 		"r2SourceKey": body.R2SourceKey, "status": "queued", "progress": 5, "createdAt": now, "updatedAt": now,
 	}
 	h.mu.Lock()
@@ -287,14 +312,20 @@ func (h *PlatformHandler) PostEnqueue(w http.ResponseWriter, r *http.Request) er
 	if h.cfg.WorkerEnqueueURL != "" {
 		raw, _ := json.Marshal(job)
 		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, h.cfg.WorkerEnqueueURL, bytes.NewReader(raw))
-		if err == nil {
-			req.Header.Set("Content-Type", "application/json")
-			if h.cfg.WorkerSharedSecret != "" {
-				req.Header.Set("x-worker-secret", h.cfg.WorkerSharedSecret)
-			}
-			if resp, doErr := h.httpClient.Do(req); doErr == nil {
-				_ = resp.Body.Close()
-			}
+		if err != nil {
+			return apperr.Internal("Failed to construct worker enqueue request.", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if h.cfg.WorkerSharedSecret != "" {
+			req.Header.Set("x-worker-secret", h.cfg.WorkerSharedSecret)
+		}
+		resp, doErr := h.httpClient.Do(req)
+		if doErr != nil {
+			return apperr.New(http.StatusBadGateway, apperr.CodeServiceUnavailable, "Failed to enqueue conversion job.")
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode >= 400 {
+			return apperr.New(http.StatusBadGateway, apperr.CodeServiceUnavailable, "Worker rejected conversion job.")
 		}
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"job": job})
@@ -340,13 +371,26 @@ func (h *PlatformHandler) CreateShareLink(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return err
 	}
+	if body.Passcode != "" && len(body.Passcode) < 6 {
+		return apperr.Validation("Passcode must be at least 6 characters.", apperr.FieldError{
+			Field: "passcode", Code: "OUT_OF_RANGE", Message: "minimum length is 6",
+		})
+	}
+	passHash := ""
+	if body.Passcode != "" {
+		var hashErr error
+		passHash, hashErr = util.HashPasscode(body.Passcode)
+		if hashErr != nil {
+			return apperr.Internal("Failed to hash share passcode.", hashErr)
+		}
+	}
 	if body.Label == "" {
 		body.Label = "Shared Link"
 	}
 	tok := "shr_" + util.RandomHex(12)
 	link := map[string]any{
 		"id": util.NewUUIDv4(), "flipbookId": bookID, "createdBy": userID, "token": tok,
-		"label": body.Label, "hasPasscode": body.Passcode != "", "passcodeHash": util.SHA256Hex(body.Passcode),
+		"label": body.Label, "hasPasscode": body.Passcode != "", "passcodeHash": passHash,
 		"viewCount": 0, "revokedAt": nil, "allowDownload": true, "allowPrint": true, "allowAiAssistant": true,
 		"createdAt": time.Now().UTC().Format(time.RFC3339Nano),
 	}
@@ -401,25 +445,29 @@ func (h *PlatformHandler) UnlockShare(w http.ResponseWriter, r *http.Request) er
 	if !ok || link["revokedAt"] != nil {
 		return apperr.NotFound("Share link not found.")
 	}
-	var body struct {
+	body, err := httpx.DecodeJSON[struct {
 		Passcode string `json:"passcode"`
 		Password string `json:"password"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes)).Decode(&body); err != nil && err != io.EOF {
-		return apperr.InvalidJSON("Invalid JSON body.")
+	}](w, r, h.cfg.MaxBodyBytes, true)
+	if err != nil {
+		return err
 	}
 	cand := body.Passcode
 	if cand == "" {
 		cand = body.Password
 	}
 	expectedHash, _ := link["passcodeHash"].(string)
-	if hasPass, _ := link["hasPasscode"].(bool); hasPass && !util.ConstantTimeEqual(util.SHA256Hex(cand), expectedHash) {
+	if hasPass, _ := link["hasPasscode"].(bool); hasPass && !util.VerifyPasscode(cand, expectedHash) {
 		return apperr.Unauthorized("Invalid passcode.")
 	}
 	fid, _ := link["flipbookId"].(string)
+	sameSite := http.SameSiteLaxMode
+	if h.cfg.Env == "production" {
+		sameSite = http.SameSiteNoneMode
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name: "flipbook_share_session", Value: h.signShareCookie(fid, tok),
-		Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: h.cfg.Env == "production", MaxAge: 14400,
+		Path: "/", HttpOnly: true, SameSite: sameSite, Secure: h.cfg.Env == "production", MaxAge: 14400,
 	})
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"unlocked": true})
 	return nil
@@ -536,13 +584,9 @@ func (h *PlatformHandler) DeleteGrant(w http.ResponseWriter, r *http.Request) er
 }
 
 func (h *PlatformHandler) signShareCookie(fid, tok string) string {
-	secret := h.cfg.ShareCookieSecret
-	if secret == "" {
-		secret = h.cfg.ClerkSecretKey
-	}
 	pld, _ := json.Marshal(map[string]any{"fid": fid, "tok": tok, "exp": time.Now().Add(4 * time.Hour).UnixMilli()})
 	enc := base64.RawURLEncoding.EncodeToString(pld)
-	return enc + "." + util.HMACSignBase64URL(enc, secret)
+	return enc + "." + util.HMACSignBase64URL(enc, h.shareCookieSecret)
 }
 
 func (h *PlatformHandler) verifyShareCookie(r *http.Request, fid, tok string) bool {
@@ -551,11 +595,7 @@ func (h *PlatformHandler) verifyShareCookie(r *http.Request, fid, tok string) bo
 		return false
 	}
 	parts := strings.SplitN(c.Value, ".", 2)
-	secret := h.cfg.ShareCookieSecret
-	if secret == "" {
-		secret = h.cfg.ClerkSecretKey
-	}
-	if !util.ConstantTimeEqual(parts[1], util.HMACSignBase64URL(parts[0], secret)) {
+	if !util.ConstantTimeEqual(parts[1], util.HMACSignBase64URL(parts[0], h.shareCookieSecret)) {
 		return false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
@@ -670,8 +710,18 @@ func (h *PlatformHandler) CreateDeveloperWebhook(w http.ResponseWriter, r *http.
 		URL    string   `json:"url"`
 		Events []string `json:"events"`
 	}](w, r, h.cfg.MaxBodyBytes, false)
-	if err != nil || !strings.HasPrefix(body.URL, "http") {
-		return apperr.BadRequest("valid webhook url is required.")
+	if err != nil {
+		return err
+	}
+	if err := util.ValidateOutboundURL(body.URL, h.cfg.Env == "production"); err != nil {
+		return apperr.Validation("Invalid webhook URL.", apperr.FieldError{Field: "url", Code: "INVALID_URL", Message: err.Error()})
+	}
+	for _, ev := range body.Events {
+		switch ev {
+		case "flipbook.created", "flipbook.published", "flipbook.deleted", "lead.captured", "share.unlocked":
+		default:
+			return apperr.Validation("Unsupported webhook event.", apperr.FieldError{Field: "events", Code: "INVALID_OPTION", Message: ev})
+		}
 	}
 	whID := util.NewUUIDv4()
 	rec := map[string]any{"id": whID, "ownerId": id.ClerkUserID, "url": body.URL, "events": body.Events, "secret": "whsec_" + util.RandomHex(16), "createdAt": time.Now().UTC().Format(time.RFC3339Nano)}
@@ -760,12 +810,12 @@ func (h *PlatformHandler) GetBillingOverview(w http.ResponseWriter, _ *http.Requ
 }
 
 func (h *PlatformHandler) PostBillingVerify(w http.ResponseWriter, r *http.Request) error {
-	var body struct {
+	body, err := httpx.DecodeJSON[struct {
 		PaymentID      string `json:"razorpay_payment_id"`
 		SubscriptionID string `json:"razorpay_subscription_id"`
 		Signature      string `json:"razorpay_signature"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes)).Decode(&body); err != nil || body.PaymentID == "" || body.SubscriptionID == "" || body.Signature == "" {
+	}](w, r, h.cfg.MaxBodyBytes, false)
+	if err != nil || body.PaymentID == "" || body.SubscriptionID == "" || body.Signature == "" {
 		return apperr.BadRequest("Missing Razorpay verification fields.")
 	}
 	if h.cfg.RazorpayKeySecret == "" {
@@ -782,16 +832,17 @@ func (h *PlatformHandler) PostBillingVerify(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *PlatformHandler) PostRazorpayWebhook(w http.ResponseWriter, r *http.Request) error {
+	if strings.TrimSpace(h.cfg.RazorpayWebhookSecret) == "" {
+		return apperr.New(http.StatusServiceUnavailable, "WEBHOOK_NOT_CONFIGURED", "Razorpay webhook secret is not configured.")
+	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes))
 	if err != nil {
 		return apperr.BadRequest("Invalid webhook body.")
 	}
-	if h.cfg.RazorpayWebhookSecret != "" {
-		mac := hmac.New(sha256.New, []byte(h.cfg.RazorpayWebhookSecret))
-		_, _ = mac.Write(raw)
-		if !util.ConstantTimeEqual(hex.EncodeToString(mac.Sum(nil)), r.Header.Get("x-razorpay-signature")) {
-			return apperr.WebhookSignatureInvalid("Invalid Razorpay webhook signature.")
-		}
+	mac := hmac.New(sha256.New, []byte(h.cfg.RazorpayWebhookSecret))
+	_, _ = mac.Write(raw)
+	if !util.ConstantTimeEqual(hex.EncodeToString(mac.Sum(nil)), r.Header.Get("x-razorpay-signature")) {
+		return apperr.WebhookSignatureInvalid("Invalid Razorpay webhook signature.")
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"received": true})
 	return nil

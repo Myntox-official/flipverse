@@ -5,8 +5,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -86,4 +91,113 @@ func IsUUID(s string) bool {
 		}
 	}
 	return true
+}
+
+const passcodePBKDF2Iterations = 10000
+
+func pbkdf2SHA256(password, salt []byte, iter, keyLen int) []byte {
+	prf := func(key, data []byte) []byte {
+		h := hmac.New(sha256.New, key)
+		_, _ = h.Write(data)
+		return h.Sum(nil)
+	}
+	hashLen := 32
+	numBlocks := (keyLen + hashLen - 1) / hashLen
+	dk := make([]byte, 0, numBlocks*hashLen)
+	var blockBuf [4]byte
+	for block := 1; block <= numBlocks; block++ {
+		binary.BigEndian.PutUint32(blockBuf[:], uint32(block))
+		h := hmac.New(sha256.New, password)
+		_, _ = h.Write(salt)
+		_, _ = h.Write(blockBuf[:])
+		u := h.Sum(nil)
+		t := make([]byte, len(u))
+		copy(t, u)
+		for i := 2; i <= iter; i++ {
+			u = prf(password, u)
+			for j := range t {
+				t[j] ^= u[j]
+			}
+		}
+		dk = append(dk, t...)
+	}
+	return dk[:keyLen]
+}
+
+// HashPasscode hashes a passcode with a 16-byte random salt and PBKDF2-HMAC-SHA256.
+func HashPasscode(passcode string) (string, error) {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", fmt.Errorf("generate passcode salt: %w", err)
+	}
+	dk := pbkdf2SHA256([]byte(passcode), salt, passcodePBKDF2Iterations, 32)
+	return fmt.Sprintf("pbkdf2$%d$%s$%s", passcodePBKDF2Iterations, hex.EncodeToString(salt), hex.EncodeToString(dk)), nil
+}
+
+// VerifyPasscode verifies a passcode against a PBKDF2 hash or legacy 64-hex SHA-256 digest.
+func VerifyPasscode(passcode, stored string) bool {
+	if strings.HasPrefix(stored, "pbkdf2$") {
+		parts := strings.Split(stored, "$")
+		if len(parts) != 4 {
+			return false
+		}
+		iter, err := strconv.Atoi(parts[1])
+		if err != nil || iter < 1000 || iter > 1000000 {
+			return false
+		}
+		salt, err := hex.DecodeString(parts[2])
+		if err != nil || len(salt) < 8 {
+			return false
+		}
+		expected, err := hex.DecodeString(parts[3])
+		if err != nil || len(expected) == 0 {
+			return false
+		}
+		actual := pbkdf2SHA256([]byte(passcode), salt, iter, len(expected))
+		return hmac.Equal(actual, expected)
+	}
+	return ConstantTimeEqual(SHA256Hex(passcode), stored)
+}
+
+func isDisallowedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+}
+
+// ValidateOutboundURL enforces safe http/https URLs and blocks loopback, link-local, and private network targets (SSRF).
+func ValidateOutboundURL(rawURL string, requireHTTPS bool) error {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return errors.New("invalid URL")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if requireHTTPS && scheme != "https" {
+		return errors.New("URL must use https")
+	}
+	if scheme != "http" && scheme != "https" {
+		return errors.New("URL must use http or https")
+	}
+	if u.User != nil {
+		return errors.New("URL must not contain credentials")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return errors.New("private or local host is not allowed")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if isDisallowedIP(ip) {
+			return errors.New("private or loopback IP is not allowed")
+		}
+		return nil
+	}
+	if ips, err := net.LookupIP(host); err == nil {
+		for _, ip := range ips {
+			if isDisallowedIP(ip) {
+				return errors.New("host resolves to a private or loopback IP")
+			}
+		}
+	}
+	return nil
 }

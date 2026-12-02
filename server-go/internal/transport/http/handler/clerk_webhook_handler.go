@@ -3,6 +3,7 @@ package handler
 import (
 	"io"
 	"net/http"
+	"slices"
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/config"
@@ -49,8 +50,12 @@ func (h *ClerkWebhookHandler) Handle(w http.ResponseWriter, r *http.Request) err
 }
 
 func (h *ClerkWebhookHandler) ListDeadLetters(w http.ResponseWriter, r *http.Request) error {
-	if _, err := clerk.RequireIdentity(r); err != nil {
+	id, err := clerk.RequireIdentity(r)
+	if err != nil {
 		return err
+	}
+	if !slices.Contains(h.cfg.AdminUserIDs, id.ClerkUserID) {
+		return apperr.Forbidden(apperr.CodeForbidden, "Admin privileges required to inspect webhook dead letters.")
 	}
 	items, err := h.webhookSvc.ListDeadLetters(r.Context(), 50)
 	if err != nil {

@@ -109,6 +109,36 @@ func (r *UserRepo) SuspendUser(ctx context.Context, userID string) error {
 	return postgres.MapError(err, "")
 }
 
+// CollectOwnedR2Keys returns R2 object keys referenced by a user's flipbooks and media objects before erasure.
+func (r *UserRepo) CollectOwnedR2Keys(ctx context.Context, userID string) ([]string, error) {
+	conn := r.txm.Conn(ctx)
+	if conn == nil {
+		return nil, nil
+	}
+	rows, err := conn.Query(ctx, `
+		SELECT DISTINCT key FROM (
+			SELECT r2_pdf_key AS key FROM public.flipbooks WHERE user_id = $1 AND r2_pdf_key IS NOT NULL AND r2_pdf_key <> ''
+			UNION ALL
+			SELECT r2_cover_key AS key FROM public.flipbooks WHERE user_id = $1 AND r2_cover_key IS NOT NULL AND r2_cover_key <> ''
+			UNION ALL
+			SELECT m.r2_key AS key FROM public.media_objects m
+			JOIN public.workspaces w ON w.id = m.workspace_id
+			WHERE w.owner_user_id = $1 AND w.type = 'personal' AND m.r2_key IS NOT NULL AND m.r2_key <> ''
+		) keys`, userID)
+	if err != nil {
+		return nil, postgres.MapError(err, "")
+	}
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var k string
+		if scanErr := rows.Scan(&k); scanErr == nil && k != "" {
+			keys = append(keys, k)
+		}
+	}
+	return keys, nil
+}
+
 // DeleteAccountCascade deletes a user's owned resources, memberships, personal workspaces, and profile inside a transaction.
 func (r *UserRepo) DeleteAccountCascade(ctx context.Context, userID string) error {
 	conn := r.txm.Conn(ctx)
@@ -119,8 +149,10 @@ func (r *UserRepo) DeleteAccountCascade(ctx context.Context, userID string) erro
 		return nil
 	}
 	queries := []string{
+		`UPDATE public.audit_logs SET actor_user_id = '[deleted]' WHERE actor_user_id = $1`,
 		`DELETE FROM public.privacy_exports WHERE user_id = $1`,
 		`DELETE FROM public.flipbooks WHERE user_id = $1`,
+		`DELETE FROM public.media_objects WHERE workspace_id IN (SELECT id FROM public.workspaces WHERE owner_user_id = $1 AND type = 'personal')`,
 		`DELETE FROM public.workspace_members WHERE user_id = $1`,
 		`DELETE FROM public.workspaces WHERE owner_user_id = $1 AND type = 'personal'`,
 		`DELETE FROM public.organizations WHERE admin_user_id = $1`,

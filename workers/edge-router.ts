@@ -142,6 +142,7 @@ export async function fetchFlipbookMetadata(
         Accept: 'application/json',
         'User-Agent': 'Cloudflare-Edge-Worker/1.0',
       },
+      signal: AbortSignal.timeout(5000),
     });
 
     if (res.ok) {
@@ -186,7 +187,7 @@ export async function handleRequest(
     }
 
     const canonicalUrl = `${url.origin}/view/${encodeURIComponent(flipbookId)}`;
-    const siteName = env.SITE_NAME || 'Heyzine Flipbook Platform';
+    const siteName = env.SITE_NAME || 'Flipverse';
 
     const ogHtml = generateOpenGraphHtml({
       id: flipbookId,
@@ -235,7 +236,8 @@ export async function handleRequest(
 export function applySecurityHeaders(
   response: Response,
   pathname: string,
-  allowedEmbedOrigins?: string[]
+  allowedEmbedOrigins?: string[],
+  apiBackendUrl?: string
 ): Response {
   const headers = new Headers(response.headers);
   const isEmbed = pathname.startsWith('/embed/');
@@ -243,6 +245,15 @@ export function applySecurityHeaders(
   const frameAncestors = isEmbed
     ? (validOrigins.length > 0 ? `frame-ancestors 'self' ${validOrigins.join(' ')};` : 'frame-ancestors *;')
     : "frame-ancestors 'self';";
+
+  let apiConnectOrigin = '';
+  if (apiBackendUrl) {
+    try {
+      apiConnectOrigin = new URL(apiBackendUrl).origin;
+    } catch {
+      apiConnectOrigin = '';
+    }
+  }
 
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -257,7 +268,7 @@ export function applySecurityHeaders(
       "img-src 'self' data: blob: https: https://img.clerk.com",
       "worker-src 'self' blob:",
       "frame-src 'self' https://*.clerk.accounts.dev https://challenges.cloudflare.com https://www.youtube.com https://player.vimeo.com",
-      "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com",
+      `connect-src 'self' ${apiConnectOrigin} https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com`.replace(/\s+/g, ' '),
       frameAncestors
     ].join('; ')
   );
@@ -283,7 +294,7 @@ export async function resolveCustomDomainFlipbookId(
   try {
     const res = await fetch(
       `${backendBase.replace(/\/$/, '')}/api/custom-domains/resolve?domain=${encodeURIComponent(hostname)}`,
-      { headers: { Accept: 'application/json', 'User-Agent': 'Cloudflare-Edge-Worker/1.0' } }
+      { headers: { Accept: 'application/json', 'User-Agent': 'Cloudflare-Edge-Worker/1.0' }, signal: AbortSignal.timeout(5000) }
     );
     if (!res.ok) return null;
     const data = (await res.json()) as { flipbookId?: string };
@@ -305,6 +316,6 @@ export default {
       allowedEmbedOrigins = meta?.allowedEmbedOrigins;
     }
 
-    return applySecurityHeaders(res, url.pathname, allowedEmbedOrigins);
+    return applySecurityHeaders(res, url.pathname, allowedEmbedOrigins, env.API_BACKEND_URL);
   },
 };

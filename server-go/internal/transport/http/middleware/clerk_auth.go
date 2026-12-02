@@ -29,12 +29,14 @@ func RequireClerkAuth(client *clerk.Client, log *slog.Logger) func(http.Handler)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if _, ok := clerk.IdentityFromContext(r.Context()); ok {
+				w.Header().Set("Cache-Control", "no-store")
 				next.ServeHTTP(w, r)
 				return
 			}
 			if tok := clerk.ExtractToken(r); tok != "" {
 				id, reason, ok := client.VerifyTokenDetailed(r.Context(), tok)
 				if ok {
+					w.Header().Set("Cache-Control", "no-store")
 					next.ServeHTTP(w, r.WithContext(clerk.WithIdentity(r.Context(), id)))
 					return
 				}

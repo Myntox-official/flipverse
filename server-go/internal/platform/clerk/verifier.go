@@ -65,10 +65,13 @@ func (c *Client) isTrustedIssuer(iss string) bool {
 	if iss == "" {
 		return false
 	}
-	if c.issuerURL != "" && iss == c.issuerURL {
-		return true
+	if c.issuerURL != "" {
+		return iss == c.issuerURL
 	}
-	return clerkDevIssuerRe.MatchString(iss)
+	if !c.isLiveKey {
+		return clerkDevIssuerRe.MatchString(iss)
+	}
+	return false
 }
 
 func peekTokenHeaderAndIssuer(token string) (kid, iss string, ok bool) {

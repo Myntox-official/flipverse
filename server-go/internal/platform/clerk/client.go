@@ -24,6 +24,7 @@ type cachedJWKS struct {
 type Client struct {
 	issuerURL         string
 	jwksURL           string
+	isLiveKey         bool
 	authorizedParties map[string]struct{}
 	httpClient        *http.Client
 
@@ -46,6 +47,7 @@ func NewClient(cfg config.Config) *Client {
 	return &Client{
 		issuerURL:         strings.TrimRight(cfg.ClerkIssuerURL, "/"),
 		jwksURL:           cfg.ClerkJWKSURL,
+		isLiveKey:         strings.HasPrefix(cfg.ClerkSecretKey, "sk_live_"),
 		authorizedParties: azp,
 		httpClient:        &http.Client{Timeout: 5 * time.Second},
 		cache:             make(map[string]cachedJWKS),

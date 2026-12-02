@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 
+	"flipbook/server-go/internal/platform/clerk"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -64,6 +65,12 @@ func (m *TxManager) WithTx(ctx context.Context, fn func(ctx context.Context) err
 	tx, err := m.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
+	}
+	if id, ok := clerk.IdentityFromContext(ctx); ok && id.ClerkUserID != "" {
+		if _, err := tx.Exec(ctx, `SELECT set_config('app.current_user_id', $1, true)`, id.ClerkUserID); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("set rls user context: %w", err)
+		}
 	}
 
 	txCtx := context.WithValue(ctx, txCtxKey{}, tx)

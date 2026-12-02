@@ -24,6 +24,7 @@ type Config struct {
 	ClerkJWKSURL              string
 	ClerkWebhookSigningSecret string
 	ClerkAuthorizedParties    []string
+	AdminUserIDs              []string
 
 	R2AccountID       string
 	R2AccessKeyID     string
@@ -146,6 +147,7 @@ func Load() (Config, error) {
 		ClerkJWKSURL:              readEnv("CLERK_JWKS_URL"),
 		ClerkWebhookSigningSecret: readEnv("CLERK_WEBHOOK_SIGNING_SECRET", "CLERK_WEBHOOK_SECRET"),
 		ClerkAuthorizedParties:    azp,
+		AdminUserIDs:              splitCSV(readEnv("ADMIN_USER_IDS")),
 		R2AccountID:               readEnv("R2_ACCOUNT_ID"),
 		R2AccessKeyID:             readEnv("R2_ACCESS_KEY_ID"),
 		R2SecretAccessKey:         readEnv("R2_SECRET_ACCESS_KEY"),

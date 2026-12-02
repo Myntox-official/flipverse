@@ -58,7 +58,7 @@ func main() {
 	exportRepo := repository.NewPrivacyExportRepo(txm)
 
 	// Services
-	authSvc := service.NewAuthService(cfg, txm, userRepo, wsRepo, clerkClient)
+	authSvc := service.NewAuthService(cfg, txm, userRepo, wsRepo, clerkClient).WithR2(r2Client)
 	wsSvc := service.NewWorkspaceService(txm, wsRepo, auditRepo)
 	storageSvc := service.NewStorageService(r2Client, mediaRepo)
 	webhookSvc := service.NewWebhookService(txm, webhookRepo, userRepo).WithWorkspaces(wsRepo)

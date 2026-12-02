@@ -6,10 +6,11 @@ import (
 )
 
 // CORSSecurity applies strict CORS allowlists and defensive HTTP security headers.
-func CORSSecurity(allowedOrigins []string, appOrigin string) func(http.Handler) http.Handler {
-	allowed := map[string]bool{
-		"http://localhost:5173": true,
-		"http://127.0.0.1:5173": true,
+func CORSSecurity(allowedOrigins []string, appOrigin, env string) func(http.Handler) http.Handler {
+	allowed := map[string]bool{}
+	if env != "production" {
+		allowed["http://localhost:5173"] = true
+		allowed["http://127.0.0.1:5173"] = true
 	}
 	if appOrigin != "" {
 		allowed[strings.TrimRight(appOrigin, "/")] = true
@@ -25,6 +26,10 @@ func CORSSecurity(allowedOrigins []string, appOrigin string) func(http.Handler) 
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+			w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+			if env == "production" {
+				w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+			}
 
 			origin := strings.TrimRight(r.Header.Get("Origin"), "/")
 			if origin != "" && allowed[origin] {

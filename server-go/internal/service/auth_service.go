@@ -9,6 +9,7 @@ import (
 	"flipbook/server-go/internal/config"
 	"flipbook/server-go/internal/domain"
 	"flipbook/server-go/internal/platform/clerk"
+	"flipbook/server-go/internal/platform/r2"
 	"flipbook/server-go/internal/repository"
 )
 
@@ -24,6 +25,13 @@ type AuthService struct {
 	users      *repository.UserRepo
 	workspaces *repository.WorkspaceRepo
 	clerk      *clerk.Client
+	r2         *r2.Client
+}
+
+// WithR2 attaches an R2 client for object cleanup during account erasure.
+func (s *AuthService) WithR2(client *r2.Client) *AuthService {
+	s.r2 = client
+	return s
 }
 
 // NewAuthService constructs an AuthService.
@@ -154,12 +162,24 @@ func (s *AuthService) GetProviderOAuthToken(ctx context.Context, clerkUserID, pr
 	return s.clerk.FetchOAuthAccessToken(ctx, clerkUserID, provider, requiredScopes...)
 }
 
-// DeleteAccount removes all user-owned Neon records inside a transaction and optionally deletes the Clerk user.
+// DeleteAccount removes all user-owned Neon records inside a transaction, purges R2 objects, and optionally deletes the Clerk user.
 func (s *AuthService) DeleteAccount(ctx context.Context, clerkUserID string) error {
+	var r2Keys []string
 	if err := s.txm.WithTx(ctx, func(txCtx context.Context) error {
+		keys, err := s.users.CollectOwnedR2Keys(txCtx, clerkUserID)
+		if err != nil {
+			return err
+		}
+		r2Keys = keys
 		return s.users.DeleteAccountCascade(txCtx, clerkUserID)
 	}); err != nil {
 		return err
+	}
+
+	if s.r2 != nil && s.r2.IsConfigured() {
+		for _, k := range r2Keys {
+			_ = s.r2.DeleteObject(ctx, k)
+		}
 	}
 
 	if s.cfg.ClerkSecretKey != "" {

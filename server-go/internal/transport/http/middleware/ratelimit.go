@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,6 +41,17 @@ func clientKey(r *http.Request) string {
 	if id, ok := clerk.IdentityFromContext(r.Context()); ok {
 		return "u:" + id.ClerkUserID
 	}
+	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+		if ip := net.ParseIP(cfIP); ip != nil {
+			return "ip:" + ip.String()
+		}
+	}
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		first, _, _ := strings.Cut(xff, ",")
+		if ip := net.ParseIP(strings.TrimSpace(first)); ip != nil {
+			return "ip:" + ip.String()
+		}
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return "ip:" + r.RemoteAddr
@@ -55,6 +67,13 @@ func (rl *RateLimiter) Middleware(log *slog.Logger) func(http.Handler) http.Hand
 			now := time.Now()
 
 			rl.mu.Lock()
+			if len(rl.buckets) > 4096 {
+				for k, v := range rl.buckets {
+					if now.After(v.resetAt) {
+						delete(rl.buckets, k)
+					}
+				}
+			}
 			b, ok := rl.buckets[key]
 			if !ok || now.After(b.resetAt) {
 				b = rateBucket{count: 1, resetAt: now.Add(rl.window)}

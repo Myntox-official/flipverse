@@ -30,6 +30,28 @@ func fieldErrCode(tag string) string {
 	}
 }
 
+// SanitizeJSONValue recursively removes prototype-pollution keys from decoded JSON maps.
+func SanitizeJSONValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		clean := make(map[string]any, len(x))
+		for k, val := range x {
+			if k == "__proto__" || k == "constructor" || k == "prototype" {
+				continue
+			}
+			clean[k] = SanitizeJSONValue(val)
+		}
+		return clean
+	case []any:
+		for i, item := range x {
+			x[i] = SanitizeJSONValue(item)
+		}
+		return x
+	default:
+		return v
+	}
+}
+
 // DecodeJSON reads a size-bounded JSON body into T, optionally permitting an empty body.
 func DecodeJSON[T any](w http.ResponseWriter, r *http.Request, maxBytes int64, allowEmpty bool) (T, error) {
 	var dst T
@@ -37,7 +59,8 @@ func DecodeJSON[T any](w http.ResponseWriter, r *http.Request, maxBytes int64, a
 		maxBytes = 2 << 20
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-	if err := json.NewDecoder(r.Body).Decode(&dst); err != nil {
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(&dst); err != nil {
 		if errors.Is(err, io.EOF) && allowEmpty {
 			return dst, nil
 		}
@@ -49,6 +72,13 @@ func DecodeJSON[T any](w http.ResponseWriter, r *http.Request, maxBytes int64, a
 			return dst, apperr.PayloadTooLarge("Request body exceeds maximum allowed size.")
 		}
 		return dst, apperr.InvalidJSON("Invalid JSON request body.")
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return dst, apperr.InvalidJSON("Trailing data after JSON body.")
+	}
+	if m, ok := any(dst).(map[string]any); ok {
+		dst = SanitizeJSONValue(m).(T)
 	}
 	return dst, nil
 }
@@ -73,6 +103,10 @@ func DecodeAndValidate[T any](w http.ResponseWriter, r *http.Request, maxBytes i
 			return dst, apperr.PayloadTooLarge("Request body exceeds maximum allowed size.")
 		}
 		return dst, apperr.InvalidJSON("Invalid JSON request body.")
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return dst, apperr.InvalidJSON("Trailing data after JSON body.")
 	}
 
 	if err := validate.Struct(dst); err != nil {
