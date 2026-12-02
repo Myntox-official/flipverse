@@ -91,12 +91,14 @@ func TestRouterEndToEndProbesMediaAndFlipbooks(t *testing.T) {
 	sig, _ := rsa.SignPKCS1v15(rand.Reader, priv, crypto.SHA256, sum[:])
 	tok := in + "." + base64.RawURLEncoding.EncodeToString(sig)
 
-	// 1. Probes (/healthz, /readyz, /api/health)
+	// 1. Probes (/healthz, /readyz, /api/health — GET and HEAD for UptimeRobot)
 	for _, p := range []string{"/healthz", "/readyz", "/api/health"} {
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
-		if rec.Code != http.StatusOK || rec.Header().Get("X-Request-ID") == "" {
-			t.Fatalf("probe %s failed: status=%d reqId=%q", p, rec.Code, rec.Header().Get("X-Request-ID"))
+		for _, m := range []string{http.MethodGet, http.MethodHead} {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(m, p, nil))
+			if rec.Code != http.StatusOK || rec.Header().Get("X-Request-ID") == "" {
+				t.Fatalf("probe %s %s failed: status=%d reqId=%q", m, p, rec.Code, rec.Header().Get("X-Request-ID"))
+			}
 		}
 	}
 

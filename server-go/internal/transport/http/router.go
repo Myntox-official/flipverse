@@ -53,8 +53,11 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 
 	// Probes
 	r.Get("/healthz", handle(h.Health.Liveness))
+	r.Head("/healthz", handle(h.Health.Liveness))
 	r.Get("/readyz", handle(h.Health.Readiness))
+	r.Head("/readyz", handle(h.Health.Readiness))
 	r.Get("/api/health", handle(h.Health.GetHealth))
+	r.Head("/api/health", handle(h.Health.GetHealth))
 	r.Get("/api/plans", handle(h.Platform.GetPlans))
 	r.With(rateLimitSensitive).Post("/api/security/verify-turnstile", handle(h.Platform.PostVerifyTurnstile))
 	r.With(requireAuth).Get("/api/storage/status", handle(h.Health.GetStorageStatus))
