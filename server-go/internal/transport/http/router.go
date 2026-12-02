@@ -3,6 +3,8 @@ package http
 import (
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
+	"slices"
 	"time"
 
 	"flipbook/server-go/internal/apperr"
@@ -88,6 +90,27 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 	if h.Webhook != nil {
 		r.With(requireAuth).Get("/api/webhooks/dead-letters", handle(h.Webhook.ListDeadLetters))
 	}
+
+	// Admin-gated runtime profiling (net/http/pprof)
+	r.Route("/debug/pprof", func(pr chi.Router) {
+		pr.Use(requireAuth)
+		pr.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				id, ok := clerk.IdentityFromContext(req.Context())
+				if !ok || !slices.Contains(cfg.AdminUserIDs, id.ClerkUserID) {
+					httpx.WriteError(w, req, log, apperr.Forbidden(apperr.CodeForbidden, "Admin privileges required."))
+					return
+				}
+				next.ServeHTTP(w, req)
+			})
+		})
+		pr.Get("/", pprof.Index)
+		pr.Get("/cmdline", pprof.Cmdline)
+		pr.Get("/profile", pprof.Profile)
+		pr.Get("/symbol", pprof.Symbol)
+		pr.Get("/trace", pprof.Trace)
+		pr.Get("/{name}", pprof.Index)
+	})
 
 	// Direct-to-R2 Presigned Media API (v1)
 	r.Route("/api/v1/media", func(mr chi.Router) {

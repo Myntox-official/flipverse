@@ -961,6 +961,7 @@ func (h *FlipbookHandler) GetR2Asset(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return apperr.NotFound("Asset not found.")
 	}
+	w.Header().Set("Cache-Control", "private, max-age=300")
 	http.Redirect(w, r, signedGet, http.StatusFound)
 	return nil
 }

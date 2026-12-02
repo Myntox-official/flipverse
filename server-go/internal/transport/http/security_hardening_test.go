@@ -305,5 +305,21 @@ func TestSecurityHardeningControls(t *testing.T) {
 	if _, ok := liveClient.VerifyToken(t.Context(), tokA); ok {
 		t.Fatalf("expected sk_live_ client without ClerkIssuerURL to reject clerk.accounts.dev token")
 	}
+
+	// Admin-only /debug/pprof gate
+	pprofNonAdmin := httptest.NewRequest(http.MethodGet, "/debug/pprof/", nil)
+	pprofNonAdmin.Header.Set("Authorization", "Bearer "+tokA)
+	pprofNonAdminRec := httptest.NewRecorder()
+	router.ServeHTTP(pprofNonAdminRec, pprofNonAdmin)
+	if pprofNonAdminRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-admin pprof, got %d", pprofNonAdminRec.Code)
+	}
+	pprofAdmin := httptest.NewRequest(http.MethodGet, "/debug/pprof/", nil)
+	pprofAdmin.Header.Set("Authorization", "Bearer "+tokAdmin)
+	pprofAdminRec := httptest.NewRecorder()
+	router.ServeHTTP(pprofAdminRec, pprofAdmin)
+	if pprofAdminRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for admin pprof, got %d", pprofAdminRec.Code)
+	}
 	_ = fbRepo
 }
