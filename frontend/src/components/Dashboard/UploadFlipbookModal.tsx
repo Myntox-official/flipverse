@@ -55,72 +55,21 @@ export const UploadFlipbookModal: React.FC<UploadFlipbookModalProps> = ({
     try {
       const title = file.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' ').trim() || 'Untitled Flipbook';
 
-      let usedPresigned = false;
-      let presignedFlipbookId: string | undefined;
-      try {
-        const presignRes = await api.presignUpload(file.name, 'application/pdf', activeOrgId);
-        if (presignRes?.presigned?.uploadUrl) {
-          presignedFlipbookId = presignRes.flipbookId;
-          setProgress({ currentPage: 0, totalPages: 0, percentage: 20, status: 'Uploading PDF directly to R2...' });
-          const putRes = await fetch(presignRes.presigned.uploadUrl, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/pdf' },
-            body: file
-          });
-          if (putRes.ok) {
-            setProgress({ currentPage: 0, totalPages: 0, percentage: 50, status: 'Processing PDF in cloud worker...' });
-            const enqueued = await api.enqueueConversion(presignRes.flipbookId, presignRes.r2Key, activeOrgId);
-            if (enqueued?.job?.id) {
-              for (let attempt = 0; attempt < 20; attempt++) {
-                const statusRes = await api.getJobStatus(enqueued.job.id);
-                const job = statusRes?.job;
-                if (job?.status === 'completed') {
-                  usedPresigned = true;
-                  break;
-                }
-                if (job?.status === 'failed') {
-                  throw new Error(job.errorMessage || 'Worker conversion failed');
-                }
-                setProgress({
-                  currentPage: 0,
-                  totalPages: job?.pageCount || 0,
-                  percentage: Math.max(55, job?.progress || 60),
-                  status: 'Rendering cloud WebP pages...'
-                });
-                await new Promise((r) => setTimeout(r, 750));
-              }
-            }
-          }
-        }
-      } catch {
-        usedPresigned = false;
-      }
+      setProgress({ currentPage: 0, totalPages: 0, percentage: 15, status: 'Uploading PDF to Cloudflare R2...' });
+      const { r2Key } = await api.uploadPdfToR2(file, activeOrgId);
 
-      if (usedPresigned) {
-        await onCreateFlipbook({
-          id: presignedFlipbookId,
-          title,
-          orgId: activeOrgId,
-          description: `Imported from ${file.name}`,
-          pages: [],
-          sizeBytes: file.size,
-          visibility,
-          processingStatus: 'ready',
-          status: visibility === 'private' ? 'draft' : 'published'
-        });
-      } else {
-        const pages = await convertPdfToFlipbookPages(file, (prog) => setProgress(prog));
-        await onCreateFlipbook({
-          title,
-          orgId: activeOrgId,
-          description: `Imported from ${file.name}`,
-          pages,
-          thumbnailUrl: pages[0]?.imageUrl || '',
-          sizeBytes: file.size,
-          visibility,
-          status: visibility === 'private' ? 'draft' : 'published'
-        });
-      }
+      const pages = await convertPdfToFlipbookPages(file, (prog) => setProgress(prog));
+      await onCreateFlipbook({
+        title,
+        orgId: activeOrgId,
+        description: `Imported from ${file.name}`,
+        storagePath: r2Key,
+        pages,
+        thumbnailUrl: pages[0]?.imageUrl || '',
+        sizeBytes: file.size,
+        visibility,
+        status: visibility === 'private' ? 'draft' : 'published'
+      });
       onCreatedSuccess?.(title);
       onClose();
     } catch (err: unknown) {

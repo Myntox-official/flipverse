@@ -147,6 +147,42 @@ export const api = {
     );
   },
 
+  async uploadFile(file: File): Promise<{
+    success: boolean;
+    file: { originalName: string; filename: string; size: number; mimetype: string; url: string; storageProvider: string };
+  }> {
+    const form = new FormData();
+    form.append('file', file);
+    return requestJson(`${API_BASE}/upload`, {
+      method: 'POST',
+      body: form,
+      timeoutMs: 120_000
+    });
+  },
+
+  async uploadPdfToR2(
+    file: File,
+    orgId?: string
+  ): Promise<{ r2Key: string; flipbookId?: string }> {
+    try {
+      const presignRes = await this.presignUpload(file.name, 'application/pdf', orgId);
+      if (presignRes?.presigned?.uploadUrl) {
+        const putRes = await fetch(presignRes.presigned.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/pdf' },
+          body: file
+        });
+        if (putRes.ok) {
+          return { r2Key: presignRes.r2Key, flipbookId: presignRes.flipbookId };
+        }
+      }
+    } catch {
+      // Presigned direct PUT failed (e.g. R2 CORS); fall back to backend /api/upload -> R2.
+    }
+    const uploaded = await this.uploadFile(file);
+    return { r2Key: uploaded.file.filename };
+  },
+
   async enqueueConversion(
     flipbookId: string,
     r2SourceKey: string,

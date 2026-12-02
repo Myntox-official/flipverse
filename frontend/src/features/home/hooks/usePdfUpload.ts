@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import { convertPdfToFlipbookPages, ConversionProgress } from '../../../services/pdfService';
 import { validatePdfFile } from '../../../utils/fileValidation';
 import { hasValidPdfMagicBytes, sanitizeText } from '../../../utils/security';
+import { api } from '../../../services/api';
 import { Flipbook } from '../../../types';
 
 export interface UsePdfUploadOptions {
@@ -38,6 +39,14 @@ export function usePdfUpload({
       setIsConverting(true);
 
       try {
+        let storagePath: string | undefined;
+        try {
+          const r2Res = await api.uploadPdfToR2(file);
+          storagePath = r2Res.r2Key;
+        } catch {
+          // Best-effort for unauthenticated homepage demo; authenticated uploads persist to R2.
+        }
+
         const pages = await convertPdfToFlipbookPages(file, prog => {
           setProgress(prog);
         });
@@ -50,6 +59,7 @@ export function usePdfUpload({
         await onCreateFlipbook({
           title,
           description: `Imported from ${file.name}`,
+          storagePath,
           pages,
           thumbnailUrl: pages[0]?.imageUrl || '',
           sizeBytes: file.size,

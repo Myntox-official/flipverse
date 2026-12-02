@@ -264,6 +264,7 @@ export interface Flipbook {
   subtitle?: string;
   description?: string;
   pdfUrl?: string;
+  storagePath?: string;
   thumbnailUrl?: string;
   manifestUrl?: string;
   processingStatus?: 'queued' | 'processing' | 'ready' | 'completed' | 'failed';
