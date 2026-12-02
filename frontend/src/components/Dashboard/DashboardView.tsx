@@ -26,6 +26,7 @@ import { getErrorMessage } from '../../utils/errors';
 import { WorkspaceSidebar, type WorkspaceSection } from './WorkspaceSidebar';
 import { WorkspaceStatsBar } from './WorkspaceStatsBar';
 import { FlipbookGrid, type GridDensity } from './FlipbookGrid';
+import { DashboardGridSkeleton } from '../ui/Skeletons';
 import { FlipbookTable } from './FlipbookTable';
 import { CardActionMenu } from './CardActionMenu';
 import { SelectDropdown } from '../ui/Dropdown';
@@ -711,15 +712,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </div>
           ) : isLoading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-5">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <div key={n} className="bg-[#FFFFFF] rounded-lg border border-slate-200/80 p-5 space-y-3 animate-pulse">
-                  <div className="aspect-[4/3] bg-[#EDF1F5] rounded-lg" />
-                  <div className="h-4 bg-[#EDF1F5] rounded-lg w-3/4" />
-                  <div className="h-3 bg-[#EDF1F5] rounded-lg w-1/2" />
-                </div>
-              ))}
-            </div>
+            <DashboardGridSkeleton density={viewMode === 'large' ? 'large' : 'compact'} count={8} />
           ) : error ? (
             <div className="bg-[#FFFFFF] rounded-lg p-12 text-center border border-red-200 shadow-[0_8px_30px_rgb(15,23,42,0.04)] space-y-3">
               <div className="w-12 h-12 rounded-lg bg-red-50 text-red-600 flex items-center justify-center mx-auto">

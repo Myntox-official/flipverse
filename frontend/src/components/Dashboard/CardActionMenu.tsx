@@ -1,16 +1,19 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   CheckSquare,
-  Copy,
   Edit3,
   Eye,
+  Link2,
   Lock,
   Settings,
   Share2,
   Trash2
 } from 'lucide-react';
 import type { Flipbook, PlanTier } from '../../types';
-import { DropdownMenu, type DropdownMenuItem } from '../ui/Dropdown';
+import { cn } from '../../utils/cn';
+import { computeDropdownPosition, type DropdownPositionResult } from '../ui/dropdownUtils';
 
 export interface CardActionMenuProps {
   flipbook: Flipbook | null;
@@ -32,6 +35,29 @@ export interface CardActionMenuProps {
   onToggleSelect: (fb: Flipbook) => void;
 }
 
+interface ActionMenuItem {
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  badge?: React.ReactNode;
+  lockCue?: boolean;
+  tooltip?: string;
+  disabledVisual?: boolean;
+  ariaDisabled?: boolean;
+  danger?: boolean;
+  active?: boolean;
+  dividedBefore?: boolean;
+  onSelect: () => void;
+}
+
+function getStatusBadge(fb: Flipbook): { label: string; dotClass: string } {
+  const vis = fb.visibility || (fb.status === 'draft' ? 'private' : 'public');
+  if (vis === 'public') return { label: 'Published', dotClass: 'bg-emerald-500' };
+  if (vis === 'unlisted') return { label: 'Unlisted', dotClass: 'bg-[#0145F2]' };
+  if (vis === 'restricted') return { label: 'Restricted', dotClass: 'bg-amber-500' };
+  return { label: 'Draft', dotClass: 'bg-amber-400' };
+}
+
 export const CardActionMenu: React.FC<CardActionMenuProps> = ({
   flipbook,
   anchorEl = null,
@@ -51,94 +77,107 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
   onDelete,
   onToggleSelect
 }) => {
-  const items = useMemo<DropdownMenuItem[]>(() => {
+  const open = Boolean(flipbook);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [coords, setCoords] = useState<DropdownPositionResult | null>(null);
+  const [focusedIndex, setFocusedIndex] = useState<number>(-1);
+
+  const items = useMemo<ActionMenuItem[]>(() => {
     if (!flipbook) return [];
     const isFreePlan = plan === 'free' && !flipbook.orgId;
-    const list: DropdownMenuItem[] = [];
+    const isLocked = !canShare;
+    const lockTooltip = isFreePlan ? 'Upgrade plan to share' : 'Publish flipbook to share';
+    const list: ActionMenuItem[] = [];
 
+    // Group 1: Authoring (Editor, Preview, Publish settings)
     if (canEdit) {
-      list.push(
-        {
-          id: 'publish-settings',
-          label: 'Publish settings',
-          icon: <Settings className="w-4 h-4 text-[#0145F2]" />,
-          onSelect: () => onPublishSettings(flipbook)
-        },
-        {
-          id: 'editor',
-          label: 'Editor',
-          icon: <Edit3 className="w-4 h-4 text-[#0145F2]" />,
-          onSelect: () => onOpenEditor(flipbook)
-        }
-      );
+      list.push({
+        id: 'editor',
+        label: 'Editor',
+        icon: <Edit3 className="w-4 h-4" strokeWidth={1.75} />,
+        onSelect: () => onOpenEditor(flipbook)
+      });
     }
 
     list.push({
       id: 'preview',
       label: 'Preview',
-      icon: <Eye className="w-4 h-4 text-[#0145F2]" />,
+      icon: <Eye className="w-4 h-4" strokeWidth={1.75} />,
       onSelect: () => onPreview(flipbook)
     });
 
+    if (canEdit) {
+      list.push({
+        id: 'publish-settings',
+        label: 'Publish settings',
+        icon: <Settings className="w-4 h-4" strokeWidth={1.75} />,
+        onSelect: () => onPublishSettings(flipbook)
+      });
+    }
+
+    // Group 2: Distribution (Share + Copy link)
     if (!isEnterpriseViewer) {
+      const shareBadge = isFreePlan ? (
+        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-500">
+          Upgrade
+        </span>
+      ) : dailyShareUsageText ? (
+        <span
+          className={cn(
+            'px-1.5 py-0.5 rounded text-[10px] font-semibold tabular-nums',
+            isLocked ? 'bg-slate-100 text-slate-400' : 'bg-[#0145F2]/10 text-[#0145F2]'
+          )}
+        >
+          {dailyShareUsageText}
+        </span>
+      ) : undefined;
+
       list.push(
         {
           id: 'share',
           label: 'Share',
-          muted: !canShare,
-          icon: canShare ? (
-            <Share2 className="w-4 h-4 text-[#0145F2]" />
-          ) : (
-            <Lock className="w-4 h-4 text-[#64748B]" />
-          ),
-          badge: isFreePlan ? (
-            <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-[#EEF3FF] text-[#0145F2] border border-[#D6E2FF]">
-              Upgrade
-            </span>
-          ) : dailyShareUsageText ? (
-            <span className="text-[10px] font-bold text-[#0145F2] bg-[#EEF3FF] px-2 py-0.5 rounded-lg tabular-nums">
-              {dailyShareUsageText}
-            </span>
-          ) : undefined,
+          dividedBefore: true,
+          disabledVisual: isLocked,
+          ariaDisabled: isLocked && !isFreePlan,
+          lockCue: isLocked,
+          tooltip: isLocked ? lockTooltip : undefined,
+          icon: <Share2 className="w-4 h-4" strokeWidth={1.75} />,
+          badge: shareBadge,
           onSelect: () => onShare(flipbook)
         },
         {
           id: 'copy-link',
           label: 'Copy link',
-          muted: !canShare,
-          icon: canShare ? (
-            <Copy className="w-4 h-4 text-[#0145F2]" />
-          ) : (
-            <Lock className="w-4 h-4 text-[#64748B]" />
-          ),
-          badge: isFreePlan ? (
-            <span className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-[#EEF3FF] text-[#0145F2] border border-[#D6E2FF]">
-              Upgrade
-            </span>
-          ) : undefined,
+          disabledVisual: isLocked,
+          ariaDisabled: isLocked && !isFreePlan,
+          lockCue: isLocked,
+          tooltip: isLocked ? lockTooltip : undefined,
+          icon: <Link2 className="w-4 h-4" strokeWidth={1.75} />,
           onSelect: () => onCopyLink(flipbook)
         }
       );
     }
+
+    // Group 3: Selection (+ Delete if permitted)
+    list.push({
+      id: 'select',
+      label: isSelected ? 'Deselect' : 'Select',
+      dividedBefore: true,
+      active: isSelected,
+      icon: <CheckSquare className="w-4 h-4" strokeWidth={1.75} />,
+      onSelect: () => onToggleSelect(flipbook)
+    });
 
     if (canDelete) {
       list.push({
         id: 'delete',
         label: 'Delete',
         danger: true,
-        icon: <Trash2 className="w-4 h-4" />,
+        icon: <Trash2 className="w-4 h-4" strokeWidth={1.75} />,
         onSelect: () => onDelete(flipbook)
       });
     }
-
-    list.push({
-      id: 'select',
-      label: isSelected ? 'Deselect flipbook' : 'Select',
-      divided: true,
-      active: isSelected,
-      icon: <CheckSquare className={`w-4 h-4 ${isSelected ? 'text-[#0145F2]' : 'text-[#64748B]'}`} />,
-      onSelect: () => onToggleSelect(flipbook)
-    });
 
     return list;
   }, [
@@ -159,28 +198,202 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
     plan
   ]);
 
-  const header = flipbook ? (
-    <div>
-      <p className="text-xs font-extrabold text-[#0F172A] truncate" title={flipbook.title}>
-        {flipbook.title}
-      </p>
-      <p className="text-[11px] text-[#64748B] tabular-nums mt-0.5">
-        {(flipbook.viewsCount ?? flipbook.views ?? 0).toLocaleString()} views · {flipbook.pages.length} pages
-      </p>
-    </div>
-  ) : null;
+  const updatePosition = useCallback(() => {
+    if (!anchorEl) return;
+    const rect = anchorEl.getBoundingClientRect();
+    const estimatedHeight = items.length * 36 + 74;
+    setCoords(
+      computeDropdownPosition(
+        {
+          top: rect.top,
+          left: rect.left,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height
+        },
+        { width: window.innerWidth, height: window.innerHeight },
+        {
+          estimatedHeight,
+          minWidth: 240,
+          align: 'right',
+          gap: 6,
+          maxAllowedHeight: 420
+        }
+      )
+    );
+  }, [anchorEl, items.length]);
 
-  return (
-    <DropdownMenu
-      isOpen={Boolean(flipbook)}
-      anchorEl={anchorEl}
-      onClose={onClose}
-      ariaLabel={flipbook ? `Actions for ${flipbook.title}` : 'Flipbook actions'}
-      align="right"
-      minMenuWidth={256}
-      maxAllowedHeight={420}
-      header={header}
-      items={items}
-    />
+  useLayoutEffect(() => {
+    if (!open) {
+      setCoords(null);
+      setFocusedIndex(-1);
+      return;
+    }
+    updatePosition();
+  }, [open, updatePosition]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (anchorEl?.contains(target) || menuRef.current?.contains(target)) {
+        return;
+      }
+      onClose();
+    };
+    const handleViewportChange = () => updatePosition();
+    document.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('resize', handleViewportChange);
+    window.addEventListener('scroll', handleViewportChange, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('scroll', handleViewportChange, true);
+    };
+  }, [anchorEl, onClose, open, updatePosition]);
+
+  useEffect(() => {
+    if (open && focusedIndex >= 0) {
+      itemRefs.current[focusedIndex]?.focus();
+    }
+  }, [focusedIndex, open]);
+
+  const handleMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (items.length === 0) return;
+    switch (event.key) {
+      case 'Escape':
+        event.preventDefault();
+        onClose();
+        anchorEl?.focus();
+        break;
+      case 'ArrowDown':
+        event.preventDefault();
+        setFocusedIndex((prev) => (prev + 1) % items.length);
+        break;
+      case 'ArrowUp':
+        event.preventDefault();
+        setFocusedIndex((prev) => (prev <= 0 ? items.length - 1 : prev - 1));
+        break;
+      case 'Home':
+        event.preventDefault();
+        setFocusedIndex(0);
+        break;
+      case 'End':
+        event.preventDefault();
+        setFocusedIndex(items.length - 1);
+        break;
+      default:
+        break;
+    }
+  };
+
+  if (typeof document === 'undefined') return null;
+
+  const statusMeta = flipbook ? getStatusBadge(flipbook) : null;
+
+  const panel = (
+    <AnimatePresence>
+      {open && flipbook && coords && (
+        <motion.div
+          ref={menuRef}
+          role="menu"
+          aria-label={`Actions for ${flipbook.title}`}
+          onKeyDown={handleMenuKeyDown}
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.95 }}
+          transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+          style={{
+            position: 'fixed',
+            top: coords.top,
+            left: coords.left,
+            width: 240,
+            maxHeight: coords.maxHeight,
+            zIndex: 90
+          }}
+          className={cn(
+            'w-60 overflow-y-auto rounded-lg border border-[#E2E8F0] bg-[#FFFFFF]',
+            'shadow-[0_10px_25px_-5px_rgba(15,23,42,0.08),0_4px_10px_-4px_rgba(15,23,42,0.04)]',
+            coords.placement === 'top' ? 'origin-bottom-right' : 'origin-top-right'
+          )}
+        >
+          <div className="px-2.5 py-2 bg-[#F8FAFC] border-b border-[#E2E8F0]">
+            <p className="text-xs font-semibold text-slate-900 truncate" title={flipbook.title}>
+              {flipbook.title}
+            </p>
+            <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+              <span className="tabular-nums truncate">
+                {(flipbook.viewsCount ?? flipbook.views ?? 0).toLocaleString()} views · {flipbook.pages.length} pages
+              </span>
+              {statusMeta && (
+                <span className="inline-flex items-center gap-1 shrink-0 font-medium text-slate-600">
+                  <span className={cn('w-1.5 h-1.5 rounded-full', statusMeta.dotClass)} />
+                  <span>{statusMeta.label}</span>
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="p-1.5">
+            {items.map((item, idx) => (
+              <React.Fragment key={item.id}>
+                {item.dividedBefore && <div className="my-1 border-t border-slate-100" role="separator" />}
+                <button
+                  ref={(el) => {
+                    itemRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  role="menuitem"
+                  aria-disabled={item.ariaDisabled ? 'true' : undefined}
+                  title={item.tooltip}
+                  onClick={() => {
+                    onClose();
+                    item.onSelect();
+                  }}
+                  className={cn(
+                    'group/item w-full h-9 px-2.5 rounded-md flex items-center justify-between gap-2 text-left text-sm font-medium transition-colors',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] focus-visible:ring-inset',
+                    item.danger
+                      ? 'text-red-600 hover:bg-red-50 focus-visible:bg-red-50'
+                      : item.active
+                        ? 'bg-[#0145F2]/[0.07] text-[#0145F2]'
+                        : item.disabledVisual
+                          ? 'text-slate-400 hover:bg-slate-50'
+                          : 'text-slate-700 hover:bg-[#0145F2]/[0.07] hover:text-slate-900 focus-visible:bg-[#0145F2]/[0.07]'
+                  )}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className={cn(
+                        'shrink-0 transition-colors',
+                        item.danger
+                          ? 'text-red-500'
+                          : item.active
+                            ? 'text-[#0145F2]'
+                            : item.disabledVisual
+                              ? 'text-slate-400'
+                              : 'text-slate-600 group-hover/item:text-[#0145F2] group-focus-visible/item:text-[#0145F2]'
+                      )}
+                    >
+                      {item.icon}
+                    </span>
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    {item.badge}
+                    {item.lockCue && <Lock className="w-3 h-3 text-slate-400" strokeWidth={1.75} />}
+                  </span>
+                </button>
+              </React.Fragment>
+            ))}
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
+
+  return createPortal(panel, document.body);
 };
+
+export const FlipbookActionMenu = CardActionMenu;

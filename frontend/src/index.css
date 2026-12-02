@@ -26,6 +26,28 @@
     @apply antialiased;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
+
+  @keyframes fv-shimmer-slide {
+    0% {
+      background-position: 200% 0;
+    }
+    100% {
+      background-position: -200% 0;
+    }
+  }
+
+  .fv-shimmer {
+    background: linear-gradient(90deg, #E2E8F0 25%, #F1F5F9 50%, #E2E8F0 75%);
+    background-size: 200% 100%;
+    animation: fv-shimmer-slide 1.6s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fv-shimmer {
+      animation: none;
+      background: #E2E8F0;
+    }
+  }
   h1, h2, h3, h4 {
     font-family: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
   }

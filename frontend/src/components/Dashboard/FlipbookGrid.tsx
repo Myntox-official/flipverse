@@ -94,6 +94,7 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
                   src={coverUrl}
                   alt={fb.title}
                   loading="lazy"
+                  decoding="async"
                   className="h-full object-contain rounded-lg shadow-[0_8px_20px_rgba(15,23,42,0.14)] transition-transform duration-300 group-hover:scale-[1.03]"
                 />
               ) : (

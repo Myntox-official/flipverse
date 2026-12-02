@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from 'rea
 import { useAuth } from '@clerk/react';
 import type { Flipbook, User, PlanTier, PlanLimits } from '@/types';
 import type { AuthModalMode } from '@/types/auth.types';
-import { api } from '@/services/api';
+import { api, getCachedFlipbooks, getCachedPlans, setCachedPlans } from '@/services/api';
 import { ApiRequestError, subscribeHttpClientEvents } from '@/services/rbacApi';
 import { AppError } from '@/lib/errors/appError';
 import { ERROR_CODES } from '@/lib/errors/errorCodes';
@@ -29,6 +29,7 @@ import {
   SignUpPage
 } from '@/features/auth';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { EditorSkeleton, ViewerSkeleton } from '@/components/ui/Skeletons';
 import { BillingDunningBanner } from '@/components/Billing/BillingDunningBanner';
 import { APP_ROUTES } from '@/constants/routes';
 
@@ -180,14 +181,15 @@ export function App() {
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
 
-  const [flipbooks, setFlipbooks] = useState<Flipbook[]>([]);
-  const [plans, setPlans] = useState<Record<PlanTier, PlanLimits> | null>(null);
+  const initialCachedBooks = useMemo(() => getCachedFlipbooks(), []);
+  const [flipbooks, setFlipbooks] = useState<Flipbook[]>(() => initialCachedBooks || []);
+  const [plans, setPlans] = useState<Record<PlanTier, PlanLimits> | null>(() => getCachedPlans());
 
   const [activeFlipbook, setActiveFlipbook] = useState<Flipbook | null>(null);
   const [activeAnalyticsId, setActiveAnalyticsId] = useState<string | null>(null);
   const [publishingFlipbook, setPublishingFlipbook] = useState<Flipbook | null>(null);
   const [isPricingOpen, setIsPricingOpen] = useState<boolean>(false);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(() => initialCachedBooks === null);
   const [flipbooksError, setFlipbooksError] = useState<string | null>(null);
   const [plansError, setPlansError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState<number>(0);
@@ -363,7 +365,9 @@ export function App() {
       setPublishingFlipbook(null);
     }
     const initApp = async () => {
-      setIsLoading(true);
+      if (flipbooks.length === 0) {
+        setIsLoading(true);
+      }
       setFlipbooksError(null);
       setPlansError(null);
       try {
@@ -382,6 +386,7 @@ export function App() {
 
         if (plansRes.status === 'fulfilled') {
           setPlans(plansRes.value);
+          setCachedPlans(plansRes.value);
         } else {
           setPlans(null);
           setPlansError(plansRes.reason?.message || 'Unable to load pricing tiers from server.');
@@ -551,15 +556,12 @@ export function App() {
     );
   }
 
-  if ((isLoading || !authLoaded) && !activeFlipbook) {
-    return (
-      <div className="w-screen h-screen flex flex-col items-center justify-center bg-[#EDF1F5] space-y-5">
-        <BrandLogo size="xl" className="animate-pulse" />
-        <div className="w-48 h-1.5 bg-[#DCE3EC] rounded-lg overflow-hidden">
-          <div className="w-full h-full bg-[#0145F2] rounded-lg animate-pulse" />
-        </div>
-      </div>
-    );
+  if ((currentView === 'viewer' || currentView === 'embed') && isLoading && !activeFlipbook && !directAccessError) {
+    return <ViewerSkeleton />;
+  }
+
+  if (currentView === 'editor' && isLoading && !activeFlipbook) {
+    return <EditorSkeleton />;
   }
 
   if ((currentView === 'viewer' || currentView === 'embed') && directAccessError && !activeFlipbook) {

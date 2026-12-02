@@ -62,6 +62,73 @@ function jsonBody(method: string, payload: unknown, extraHeaders?: Record<string
   };
 }
 
+const FLIPBOOKS_CACHE_KEY = 'fv:swr:flipbooks:v1';
+const PLANS_CACHE_KEY = 'fv:swr:plans:v1';
+let memFlipbooksCache: Flipbook[] | null = null;
+let memPlansCache: Record<PlanTier, PlanLimits> | null = null;
+
+export function getCachedFlipbooks(): Flipbook[] | null {
+  if (memFlipbooksCache) return memFlipbooksCache;
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(FLIPBOOKS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Flipbook[];
+    if (Array.isArray(parsed)) {
+      memFlipbooksCache = parsed;
+      return parsed;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return null;
+}
+
+export function setCachedFlipbooks(books: Flipbook[]): void {
+  memFlipbooksCache = books;
+  if (typeof window === 'undefined') return;
+  try {
+    // Strip heavy base64 page arrays from sessionStorage cache while keeping cover + metadata for instant SWR paint.
+    const slim = books.slice(0, 24).map((b) => ({
+      ...b,
+      pages: b.pages?.slice(0, 1).map((p) => ({
+        ...p,
+        imageUrl: p.imageUrl?.startsWith('data:') ? '' : p.imageUrl
+      })) || []
+    }));
+    window.sessionStorage.setItem(FLIPBOOKS_CACHE_KEY, JSON.stringify(slim));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getCachedPlans(): Record<PlanTier, PlanLimits> | null {
+  if (memPlansCache) return memPlansCache;
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(PLANS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<PlanTier, PlanLimits>;
+    if (parsed && typeof parsed === 'object') {
+      memPlansCache = parsed;
+      return parsed;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return null;
+}
+
+export function setCachedPlans(plans: Record<PlanTier, PlanLimits>): void {
+  memPlansCache = plans;
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(PLANS_CACHE_KEY, JSON.stringify(plans));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export const api = {
   async getFlipbooks(filter?: string, search?: string, sort?: string, mine?: boolean): Promise<Flipbook[]> {
     const params = new URLSearchParams();
@@ -69,7 +136,11 @@ export const api = {
     if (search) params.append('search', search);
     if (sort) params.append('sort', sort);
     if (mine) params.append('mine', 'true');
-    return requestJson<Flipbook[]>(`${API_BASE}/ebooks?${params.toString()}`);
+    const books = await requestJson<Flipbook[]>(`${API_BASE}/ebooks?${params.toString()}`);
+    if (!filter && !search && !sort) {
+      setCachedFlipbooks(books);
+    }
+    return books;
   },
 
   async getFlipbookById(id: string): Promise<Flipbook> {
