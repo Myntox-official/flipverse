@@ -27,7 +27,7 @@ import type {
   BillingOverviewResponse,
   DynamicPlanRecord
 } from '../types/auth.types';
-import type { ResilientFetchOptions } from './httpClient';
+import { resolveApiUrl, type ResilientFetchOptions } from './httpClient';
 import { authFetch, ensureOkOrThrow, parseJsonOrThrow } from './rbacApi';
 import { detectDeviceType } from '../utils/telemetry';
 
@@ -120,7 +120,7 @@ export const api = {
       });
       if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
         const blob = new Blob([payload], { type: 'application/json' });
-        if (navigator.sendBeacon(`${API_BASE}/analytics/ingest`, blob)) {
+        if (navigator.sendBeacon(String(resolveApiUrl(`${API_BASE}/analytics/ingest`)), blob)) {
           return;
         }
       }

@@ -3,6 +3,7 @@ export interface ClientEnv {
   supabaseUrl: string;
   supabaseAnonKey: string;
   appOrigin: string;
+  apiBaseUrl: string;
   turnstileSiteKey: string;
   razorpayKeyId: string;
 }
@@ -15,11 +16,14 @@ function readPublicEnv(value: string | undefined, key: string): string {
   return val;
 }
 
+const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
+
 export const clientEnv: ClientEnv = {
-  clerkPublishableKey: readPublicEnv(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY, 'VITE_CLERK_PUBLISHABLE_KEY'),
-  supabaseUrl: readPublicEnv(import.meta.env.VITE_SUPABASE_URL, 'VITE_SUPABASE_URL'),
-  supabaseAnonKey: readPublicEnv(import.meta.env.VITE_SUPABASE_ANON_KEY, 'VITE_SUPABASE_ANON_KEY'),
-  appOrigin: readPublicEnv(import.meta.env.VITE_APP_ORIGIN, 'VITE_APP_ORIGIN'),
-  turnstileSiteKey: readPublicEnv(import.meta.env.VITE_TURNSTILE_SITE_KEY, 'VITE_TURNSTILE_SITE_KEY'),
-  razorpayKeyId: readPublicEnv(import.meta.env.VITE_RAZORPAY_KEY_ID, 'VITE_RAZORPAY_KEY_ID')
+  clerkPublishableKey: readPublicEnv(metaEnv.VITE_CLERK_PUBLISHABLE_KEY, 'VITE_CLERK_PUBLISHABLE_KEY'),
+  supabaseUrl: readPublicEnv(metaEnv.VITE_SUPABASE_URL, 'VITE_SUPABASE_URL'),
+  supabaseAnonKey: readPublicEnv(metaEnv.VITE_SUPABASE_ANON_KEY, 'VITE_SUPABASE_ANON_KEY'),
+  appOrigin: readPublicEnv(metaEnv.VITE_APP_ORIGIN, 'VITE_APP_ORIGIN'),
+  apiBaseUrl: readPublicEnv(metaEnv.VITE_API_BASE_URL, 'VITE_API_BASE_URL').replace(/\/+$/, ''),
+  turnstileSiteKey: readPublicEnv(metaEnv.VITE_TURNSTILE_SITE_KEY, 'VITE_TURNSTILE_SITE_KEY'),
+  razorpayKeyId: readPublicEnv(metaEnv.VITE_RAZORPAY_KEY_ID, 'VITE_RAZORPAY_KEY_ID')
 };

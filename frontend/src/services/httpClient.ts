@@ -1,5 +1,13 @@
 import { AppError, normalizeResponseError, normalizeUnknownError } from '../lib/errors/appError';
 import { ERROR_CODES } from '../lib/errors/errorCodes';
+import { clientEnv } from '../lib/env';
+
+export function resolveApiUrl(input: RequestInfo | URL): RequestInfo | URL {
+  if (typeof input === 'string' && clientEnv.apiBaseUrl && (input.startsWith('/api') || input.startsWith('/uploads'))) {
+    return `${clientEnv.apiBaseUrl}${input}`;
+  }
+  return input;
+}
 
 export type TokenGetter = (forceRefresh?: boolean) => Promise<string | null>;
 
@@ -144,8 +152,9 @@ export function createResilientHttpClient(deps?: {
             }, slowThresholdMs)
           : null;
 
+      const resolvedInput = resolveApiUrl(input);
       try {
-        const res = await doFetch(input, {
+        const res = await doFetch(resolvedInput, {
           ...init,
           headers,
           signal: controller.signal,
@@ -157,7 +166,7 @@ export function createResilientHttpClient(deps?: {
           const freshToken = await refreshTokenSingleFlight(true);
           if (freshToken) {
             headers.set('Authorization', `Bearer ${freshToken}`);
-            const retryRes = await doFetch(input, {
+            const retryRes = await doFetch(resolvedInput, {
               ...init,
               headers,
               signal: controller.signal,
