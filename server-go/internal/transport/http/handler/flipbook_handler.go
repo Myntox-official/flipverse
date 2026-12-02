@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -785,11 +786,6 @@ func (h *FlipbookHandler) PostUpload(w http.ResponseWriter, r *http.Request) err
 	}
 	defer file.Close()
 
-	data, err := io.ReadAll(file)
-	if err != nil {
-		return apperr.BadRequest("Failed to read uploaded file.")
-	}
-
 	ext := strings.ToLower(filepath.Ext(header.Filename))
 	switch ext {
 	case ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp3", ".mp4", ".wav":
@@ -801,15 +797,40 @@ func (h *FlipbookHandler) PostUpload(w http.ResponseWriter, r *http.Request) err
 		})
 	}
 
-	detected := http.DetectContentType(data)
+	tmp, err := os.CreateTemp("", "fv-upload-*")
+	if err != nil {
+		return apperr.Internal("Failed to allocate upload buffer.", err)
+	}
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+	}()
+
+	bufPtr := util.CopyBufferPool.Get().(*[]byte)
+	written, err := io.CopyBuffer(tmp, file, *bufPtr)
+	util.CopyBufferPool.Put(bufPtr)
+	if err != nil {
+		return apperr.BadRequest("Failed to stream uploaded file.")
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return apperr.Internal("Failed to rewind upload stream.", err)
+	}
+
+	var headBuf [512]byte
+	headN, _ := io.ReadFull(tmp, headBuf[:])
+	head := headBuf[:headN]
+	detected := http.DetectContentType(head)
 	if strings.HasPrefix(detected, "text/html") || strings.Contains(detected, "xml") {
 		return apperr.BadRequest("Rejected: Executable or markup content is not allowed.")
 	}
-	if ext == ".pdf" && (len(data) < 5 || !bytes.Equal(data[:5], []byte("%PDF-"))) {
+	if ext == ".pdf" && (len(head) < 5 || !bytes.Equal(head[:5], []byte("%PDF-"))) {
 		return apperr.BadRequest("Rejected: File does not start with valid PDF magic bytes (%PDF-).")
 	}
 	if err := validateDetectedImageMIME(ext, detected); err != nil {
 		return apperr.BadRequest(err.Error())
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return apperr.Internal("Failed to rewind upload stream.", err)
 	}
 
 	mimeType := detected
@@ -824,7 +845,7 @@ func (h *FlipbookHandler) PostUpload(w http.ResponseWriter, r *http.Request) err
 	if h.r2 == nil || !h.r2.IsConfigured() {
 		return apperr.ServiceUnavailable("Cloudflare R2 storage is not configured.", nil)
 	}
-	if err := h.r2.PutObject(r.Context(), key, mimeType, data); err != nil {
+	if err := h.r2.PutObjectStream(r.Context(), key, mimeType, tmp, written); err != nil {
 		return apperr.ServiceUnavailable("Failed to upload file to Cloudflare R2.", err)
 	}
 	provider := "cloudflare-r2"
@@ -838,7 +859,7 @@ func (h *FlipbookHandler) PostUpload(w http.ResponseWriter, r *http.Request) err
 		"file": map[string]any{
 			"originalName":    header.Filename,
 			"filename":        key,
-			"size":            len(data),
+			"size":            written,
 			"mimetype":        mimeType,
 			"url":             fileURL,
 			"storageProvider": provider,

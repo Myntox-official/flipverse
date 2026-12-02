@@ -16,6 +16,7 @@ func NewServer(cfg config.Config, handler http.Handler) *http.Server {
 		ReadTimeout:       cfg.HTTPReadTimeout,
 		WriteTimeout:      cfg.HTTPWriteTimeout,
 		IdleTimeout:       cfg.HTTPIdleTimeout,
+		MaxHeaderBytes:    1 << 20, // 1 MB
 	}
 }
 

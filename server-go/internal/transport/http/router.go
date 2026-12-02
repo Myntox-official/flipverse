@@ -35,6 +35,7 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Recoverer(log))
 	r.Use(middleware.CORSSecurity(cfg.CORSAllowedOrigins, cfg.AppOrigin, cfg.Env))
+	r.Use(middleware.GzipJSON)
 	r.Use(middleware.OptionalClerkAuth(clerkClient))
 	r.Use(middleware.AccessLogger(log))
 

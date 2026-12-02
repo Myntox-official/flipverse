@@ -11,6 +11,7 @@ import (
 	"flipbook/server-go/internal/platform/clerk"
 	"flipbook/server-go/internal/platform/r2"
 	"flipbook/server-go/internal/repository"
+	"flipbook/server-go/internal/util"
 )
 
 // TxRunner runs callbacks inside an atomic database transaction.
@@ -201,19 +202,17 @@ func (s *AuthService) DeleteAccount(ctx context.Context, clerkUserID string) err
 		return err
 	}
 
-	if s.r2 != nil && s.r2.IsConfigured() {
-		for _, k := range r2Keys {
-			_ = s.r2.DeleteObject(ctx, k)
-		}
+	if s.r2 != nil && s.r2.IsConfigured() && len(r2Keys) > 0 {
+		_ = s.r2.DeleteObjects(ctx, r2Keys)
 	}
 
 	if s.cfg.ClerkSecretKey != "" {
 		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, "https://api.clerk.com/v1/users/"+clerkUserID, nil)
 		if err == nil {
 			req.Header.Set("Authorization", "Bearer "+s.cfg.ClerkSecretKey)
-			client := &http.Client{Timeout: s.cfg.HTTPReadHeaderTimeout}
+			client := util.SharedHTTPClient(s.cfg.HTTPReadHeaderTimeout)
 			if resp, doErr := client.Do(req); doErr == nil {
-				_ = resp.Body.Close()
+				util.DrainAndClose(resp.Body)
 			}
 		}
 	}

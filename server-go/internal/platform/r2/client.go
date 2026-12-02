@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"flipbook/server-go/internal/config"
+	"flipbook/server-go/internal/util"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 // Client wraps a reusable thread-safe Cloudflare R2 S3 client and presigner.
@@ -37,6 +40,7 @@ func NewClient(cfg config.Config) *Client {
 	s3Client := s3.NewFromConfig(awsCfg, func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(endpoint)
 		o.UsePathStyle = true
+		o.HTTPClient = util.SharedHTTPClient(30 * time.Second)
 	})
 
 	return &Client{
@@ -62,16 +66,24 @@ func (c *Client) PublicURL(key string) string {
 
 // PutObject uploads data to R2 under key.
 func (c *Client) PutObject(ctx context.Context, key, contentType string, data []byte) error {
+	return c.PutObjectStream(ctx, key, contentType, bytes.NewReader(data), int64(len(data)))
+}
+
+// PutObjectStream streams an io.ReadSeeker directly to R2 without buffering the full object in RAM.
+func (c *Client) PutObjectStream(ctx context.Context, key, contentType string, body io.ReadSeeker, size int64) error {
 	if !c.IsConfigured() {
 		return fmt.Errorf("cloudflare R2 is not configured")
 	}
-	_, err := c.s3.PutObject(ctx, &s3.PutObjectInput{
+	input := &s3.PutObjectInput{
 		Bucket:      aws.String(c.bucket),
 		Key:         aws.String(key),
-		Body:        bytes.NewReader(data),
+		Body:        body,
 		ContentType: aws.String(contentType),
-	})
-	if err != nil {
+	}
+	if size >= 0 {
+		input.ContentLength = aws.Int64(size)
+	}
+	if _, err := c.s3.PutObject(ctx, input); err != nil {
 		return fmt.Errorf("r2 PutObject(%s): %w", key, err)
 	}
 	return nil
@@ -130,6 +142,33 @@ func (c *Client) DeleteObject(ctx context.Context, key string) error {
 	})
 	if err != nil {
 		return fmt.Errorf("r2 DeleteObject(%s): %w", key, err)
+	}
+	return nil
+}
+
+// DeleteObjects removes up to 1,000 objects per R2 batch API call.
+func (c *Client) DeleteObjects(ctx context.Context, keys []string) error {
+	if !c.IsConfigured() || len(keys) == 0 {
+		return nil
+	}
+	const maxBatch = 1000
+	for start := 0; start < len(keys); start += maxBatch {
+		end := min(start+maxBatch, len(keys))
+		objs := make([]types.ObjectIdentifier, 0, end-start)
+		for _, k := range keys[start:end] {
+			if k != "" {
+				objs = append(objs, types.ObjectIdentifier{Key: aws.String(k)})
+			}
+		}
+		if len(objs) == 0 {
+			continue
+		}
+		if _, err := c.s3.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+			Bucket: aws.String(c.bucket),
+			Delete: &types.Delete{Objects: objs, Quiet: aws.Bool(true)},
+		}); err != nil {
+			return fmt.Errorf("r2 DeleteObjects(batch=%d): %w", len(objs), err)
+		}
 	}
 	return nil
 }

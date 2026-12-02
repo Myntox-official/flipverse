@@ -26,6 +26,7 @@ type PrivacyService struct {
 	r2        *r2.Client
 	log       *slog.Logger
 	wg        sync.WaitGroup
+	sem       chan struct{}
 }
 
 // NewPrivacyService constructs a PrivacyService.
@@ -44,6 +45,7 @@ func NewPrivacyService(
 		flipbooks: flipbooks,
 		r2:        r2Client,
 		log:       log,
+		sem:       make(chan struct{}, 4),
 	}
 }
 
@@ -60,10 +62,12 @@ func (s *PrivacyService) RequestExport(ctx context.Context, id domain.AuthIdenti
 		return PrivacyExportView{}, err
 	}
 
-	// Track in WaitGroup so graceful shutdown drains active export jobs cleanly.
+	// Track in WaitGroup and bound concurrency via semaphore so shutdown drains cleanly without unbounded goroutines.
 	s.wg.Add(1)
 	go func(job repository.PrivacyExport, actor domain.AuthIdentity) {
 		defer s.wg.Done()
+		s.sem <- struct{}{}
+		defer func() { <-s.sem }()
 		jobCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		s.buildExport(jobCtx, job, actor)

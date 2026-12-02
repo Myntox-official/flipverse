@@ -60,19 +60,19 @@ func (w *CascadePurge) SweepOnce(ctx context.Context) {
 				w.log.Warn("flipbook purge failed", slog.String("error", err.Error()))
 			}
 		} else if len(purgedKeys) > 0 && w.r2 != nil && w.r2.IsConfigured() {
-			for _, key := range purgedKeys {
-				_ = w.r2.DeleteObject(sweepCtx, key)
-			}
+			_ = w.r2.DeleteObjects(sweepCtx, purgedKeys)
 		}
 	}
 
 	if w.exports != nil {
 		if expired, err := w.exports.PurgeExpired(sweepCtx, now); err == nil && len(expired) > 0 && w.r2 != nil && w.r2.IsConfigured() {
+			expKeys := make([]string, 0, len(expired))
 			for _, exp := range expired {
 				if exp.ObjectKey != nil && *exp.ObjectKey != "" {
-					_ = w.r2.DeleteObject(sweepCtx, *exp.ObjectKey)
+					expKeys = append(expKeys, *exp.ObjectKey)
 				}
 			}
+			_ = w.r2.DeleteObjects(sweepCtx, expKeys)
 		}
 	}
 }

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -36,4 +37,48 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("create pgxpool: %w", err)
 	}
 	return pool, nil
+}
+
+// PingWithRetry absorbs Neon serverless scale-to-zero wake-up latency using bounded jittered retries.
+func PingWithRetry(ctx context.Context, pool *pgxpool.Pool, attempts int) error {
+	if pool == nil {
+		return nil
+	}
+	if attempts < 1 {
+		attempts = 1
+	}
+	var lastErr error
+	for i := 0; i < attempts; i++ {
+		pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		lastErr = pool.Ping(pingCtx)
+		cancel()
+		if lastErr == nil {
+			return nil
+		}
+		if i+1 < attempts {
+			backoff := time.Duration(100*(1<<i)) * time.Millisecond
+			jitter := time.Duration(rand.IntN(75)) * time.Millisecond
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(backoff + jitter):
+			}
+		}
+	}
+	return lastErr
+}
+
+// PoolStats returns lightweight pgxpool telemetry for /readyz observability.
+func PoolStats(pool *pgxpool.Pool) map[string]any {
+	if pool == nil {
+		return nil
+	}
+	st := pool.Stat()
+	return map[string]any{
+		"acquiredConns":     st.AcquiredConns(),
+		"idleConns":         st.IdleConns(),
+		"totalConns":        st.TotalConns(),
+		"maxConns":          st.MaxConns(),
+		"emptyAcquireCount": st.EmptyAcquireCount(),
+	}
 }

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -57,7 +58,7 @@ func NewPlatformHandler(cfg config.Config, txm *postgres.TxManager, repo *reposi
 		cfg:               cfg,
 		txm:               txm,
 		repo:              repo,
-		httpClient:        &http.Client{Timeout: 10 * time.Second},
+		httpClient:        util.SharedHTTPClient(10 * time.Second),
 		shareCookieSecret: shareSecret,
 		jobs:              make(map[string]map[string]any),
 		shareLinks:        make(map[string]map[string]any),
@@ -323,7 +324,7 @@ func (h *PlatformHandler) PostEnqueue(w http.ResponseWriter, r *http.Request) er
 		if doErr != nil {
 			return apperr.New(http.StatusBadGateway, apperr.CodeServiceUnavailable, "Failed to enqueue conversion job.")
 		}
-		_ = resp.Body.Close()
+		util.DrainAndClose(resp.Body)
 		if resp.StatusCode >= 400 {
 			return apperr.New(http.StatusBadGateway, apperr.CodeServiceUnavailable, "Worker rejected conversion job.")
 		}
@@ -830,8 +831,16 @@ func (h *PlatformHandler) GetBillingOverview(w http.ResponseWriter, r *http.Requ
 	ebooksCount := 0
 	var storageBytes int64
 	if conn := h.txm.Conn(r.Context()); conn != nil && id.ClerkUserID != "" {
-		_ = conn.QueryRow(r.Context(), `SELECT COALESCE(plan, 'free'), COALESCE(billing_status, 'free') FROM public.profiles WHERE id = $1`, id.ClerkUserID).Scan(&plan, &billingStatus)
-		_ = conn.QueryRow(r.Context(), `SELECT COUNT(*)::int, COALESCE(SUM(size_bytes), 0)::bigint FROM public.flipbooks WHERE user_id = $1 AND deleted_at IS NULL`, id.ClerkUserID).Scan(&ebooksCount, &storageBytes)
+		qCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		_ = conn.QueryRow(qCtx, `
+			SELECT
+				COALESCE(p.plan, 'free'),
+				COALESCE(p.billing_status, 'free'),
+				COALESCE((SELECT COUNT(*)::int FROM public.flipbooks f WHERE f.user_id = $1 AND f.deleted_at IS NULL), 0),
+				COALESCE((SELECT SUM(f.size_bytes)::bigint FROM public.flipbooks f WHERE f.user_id = $1 AND f.deleted_at IS NULL), 0)
+			FROM public.profiles p
+			WHERE p.id = $1`, id.ClerkUserID).Scan(&plan, &billingStatus, &ebooksCount, &storageBytes)
 	}
 	var maxLifetime any = 3
 	var dailyLimit any = 0

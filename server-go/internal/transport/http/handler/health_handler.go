@@ -7,6 +7,7 @@ import (
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/config"
+	"flipbook/server-go/internal/platform/postgres"
 	"flipbook/server-go/internal/platform/r2"
 	"flipbook/server-go/internal/transport/http/httpx"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -47,7 +48,7 @@ func (h *HealthHandler) Readiness(w http.ResponseWriter, r *http.Request) error 
 		return apperr.ServiceUnavailable("Object storage dependency is not ready.", nil).WithMeta("checks", map[string]string{"postgres": dbState, "r2Storage": "error"})
 	}
 
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"status":    "ready",
 		"postgres":  dbState,
 		"r2Storage": r2State,
@@ -55,7 +56,11 @@ func (h *HealthHandler) Readiness(w http.ResponseWriter, r *http.Request) error 
 			"postgres":  dbState,
 			"r2Storage": r2State,
 		},
-	})
+	}
+	if stats := postgres.PoolStats(h.pool); stats != nil {
+		resp["pool"] = stats
+	}
+	httpx.WriteJSON(w, http.StatusOK, resp)
 	return nil
 }
 
@@ -111,9 +116,7 @@ func (h *HealthHandler) dbStatus(ctx context.Context) string {
 	if h.pool == nil {
 		return "not-configured"
 	}
-	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if err := h.pool.Ping(pingCtx); err != nil {
+	if err := postgres.PingWithRetry(ctx, h.pool, 2); err != nil {
 		return "error"
 	}
 	return "configured"
