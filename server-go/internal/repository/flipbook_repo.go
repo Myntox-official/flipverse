@@ -398,9 +398,19 @@ func (r *FlipbookRepo) Duplicate(ctx context.Context, id, userID string) (domain
 }
 
 func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]domain.Flipbook, int, error) {
-	conn := r.txm.Conn(ctx)
+	qCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	conn := r.txm.Conn(qCtx)
 	statusFilter := strings.ToLower(strings.TrimSpace(opts.Status))
-	rows, err := conn.Query(ctx, `
+	search := strings.ToLower(strings.TrimSpace(opts.Search))
+	maxRows := 200
+	offsetRows := 0
+	if opts.Limit > 0 {
+		maxRows = min(opts.Limit, 200)
+		page := max(opts.Page, 1)
+		offsetRows = (page - 1) * maxRows
+	}
+	rows, err := conn.Query(qCtx, `
 		SELECT id::text, COALESCE(user_id,''), COALESCE(workspace_id::text,''), org_id::text, COALESCE(slug,''), title,
 		       COALESCE(subtitle,''), COALESCE(description,''), storage_path, thumbnail_url,
 		       manifest_url, r2_prefix, COALESCE(processing_status,'ready'),
@@ -411,7 +421,8 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 		       COALESCE(access_mode,'public_link'), COALESCE(allowed_embed_origins,'{}'::text[]),
 		       COALESCE(password_protected,false), NOT COALESCE(disable_download,false),
 		       NOT COALESCE(disable_print,false), COALESCE(size_bytes,0),
-		       COALESCE(views_count,views,0), COALESCE(version,1), created_at, updated_at
+		       COALESCE(views_count,views,0), COALESCE(version,1), created_at, updated_at,
+		       COUNT(*) OVER()::int AS total_count
 		FROM public.flipbooks
 		WHERE deleted_at IS NULL AND (
 			($1::boolean = true AND $2 <> '' AND (
@@ -427,14 +438,16 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 			))
 		)
 		AND ($3 = '' OR lower(visibility) = $3 OR lower(publish_status) = $3)
-		ORDER BY created_at DESC`, opts.Mine, opts.UserID, statusFilter)
+		AND ($4 = '' OR title ILIKE '%' || $4 || '%' OR COALESCE(description,'') ILIKE '%' || $4 || '%')
+		ORDER BY created_at DESC
+		LIMIT $5 OFFSET $6`, opts.Mine, opts.UserID, statusFilter, search, maxRows, offsetRows)
 	if err != nil {
 		return nil, 0, postgres.MapError(err, "")
 	}
 	defer rows.Close()
 
 	all := make([]domain.Flipbook, 0)
-	search := strings.ToLower(strings.TrimSpace(opts.Search))
+	total := 0
 	for rows.Next() {
 		var fb domain.Flipbook
 		var pagesJSON, manifestJSON, settingsJSON, styleJSON, leadJSON, readerJSON []byte
@@ -446,7 +459,7 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 			&pagesJSON, &manifestJSON, &settingsJSON, &styleJSON, &leadJSON, &readerJSON,
 			&fb.Visibility, &fb.PublishStatus, &fb.AccessMode, &fb.AllowedEmbedOrigins,
 			&fb.PasswordProtected, &fb.AllowDownload, &fb.AllowPrint, &fb.SizeBytes,
-			&fb.ViewsCount, &fb.Version, &createdAt, &updatedAt,
+			&fb.ViewsCount, &fb.Version, &createdAt, &updatedAt, &total,
 		); err != nil {
 			return nil, 0, postgres.MapError(err, "")
 		}
@@ -460,27 +473,15 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 		fb.AllowAIAssistant = true
 		fb.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
 		fb.UpdatedAt = updatedAt.UTC().Format(time.RFC3339Nano)
-		if search != "" &&
-			!strings.Contains(strings.ToLower(fb.Title), search) &&
-			!strings.Contains(strings.ToLower(fb.Description), search) {
-			continue
-		}
 		all = append(all, fb)
-	}
-	total := len(all)
-	if opts.Limit > 0 {
-		page := max(opts.Page, 1)
-		start := (page - 1) * opts.Limit
-		if start >= total {
-			return []domain.Flipbook{}, total, nil
-		}
-		all = all[start:min(start+opts.Limit, total)]
 	}
 	return all, total, postgres.MapError(rows.Err(), "")
 }
 
 func (r *FlipbookRepo) getPg(ctx context.Context, idOrSlug string) (domain.Flipbook, error) {
-	conn := r.txm.Conn(ctx)
+	qCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	conn := r.txm.Conn(qCtx)
 	var fb domain.Flipbook
 	var pagesJSON, manifestJSON, settingsJSON, styleJSON, leadJSON, readerJSON []byte
 	var createdAt, updatedAt time.Time
@@ -488,7 +489,7 @@ func (r *FlipbookRepo) getPg(ctx context.Context, idOrSlug string) (domain.Flipb
 	if util.IsUUID(idOrSlug) {
 		whereClause = "id = $1::uuid"
 	}
-	err := conn.QueryRow(ctx, `
+	err := conn.QueryRow(qCtx, `
 		SELECT id::text, COALESCE(user_id,''), COALESCE(workspace_id::text,''), org_id::text, COALESCE(slug,''), title,
 		       COALESCE(subtitle,''), COALESCE(description,''), storage_path, thumbnail_url,
 		       manifest_url, r2_prefix, COALESCE(processing_status,'ready'),

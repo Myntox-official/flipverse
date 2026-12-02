@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"flipbook/server-go/internal/config"
 	"flipbook/server-go/internal/domain"
@@ -322,4 +324,20 @@ func TestSecurityHardeningControls(t *testing.T) {
 		t.Fatalf("expected 200 for admin pprof, got %d", pprofAdminRec.Code)
 	}
 	_ = fbRepo
+
+	// Goroutine leak check after concurrent request burst
+	runtime.GC()
+	before := runtime.NumGoroutine()
+	for i := 0; i < 20; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+	}
+	time.Sleep(25 * time.Millisecond)
+	runtime.GC()
+	after := runtime.NumGoroutine()
+	if after > before+4 {
+		t.Fatalf("potential goroutine leak: before=%d after=%d", before, after)
+	}
 }
