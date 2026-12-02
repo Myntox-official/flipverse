@@ -55,7 +55,6 @@ func setupSecurityTestRouter(t *testing.T) (http.Handler, *rsa.PrivateKey, *repo
 		ClerkIssuerURL: "https://example.clerk.accounts.dev",
 		ClerkJWKSURL:   jwks.URL,
 		AdminUserIDs:   []string{"user_admin"},
-		UploadsDir:     tmpDir,
 		DataDir:        tmpDir,
 		MaxBodyBytes:   2 << 20,
 	}
@@ -193,6 +192,21 @@ func TestSecurityHardeningControls(t *testing.T) {
 	router.ServeHTTP(upRec, upReq)
 	if upRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for HTML disguised as .png, got %d: %s", upRec.Code, upRec.Body.String())
+	}
+
+	// Legacy local disk upload fallback is removed: valid PDF fails closed with 503 when R2 is unconfigured
+	var mpPDF bytes.Buffer
+	mwPDF := multipart.NewWriter(&mpPDF)
+	fwPDF, _ := mwPDF.CreateFormFile("file", "book.pdf")
+	_, _ = fwPDF.Write([]byte("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n"))
+	_ = mwPDF.Close()
+	upPDFReq := httptest.NewRequest(http.MethodPost, "/api/upload", &mpPDF)
+	upPDFReq.Header.Set("Content-Type", mwPDF.FormDataContentType())
+	upPDFReq.Header.Set("Authorization", "Bearer "+tokA)
+	upPDFRec := httptest.NewRecorder()
+	router.ServeHTTP(upPDFRec, upPDFReq)
+	if upPDFRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when R2 is unconfigured (no local disk fallback), got %d: %s", upPDFRec.Code, upPDFRec.Body.String())
 	}
 
 	// H4: Non-owner cannot enqueue conversion job for another user's flipbook

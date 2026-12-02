@@ -19,18 +19,30 @@ services:
       - key: CLERK_WEBHOOK_SIGNING_SECRET
         sync: false
       - key: CORS_ALLOWED_ORIGINS
-        sync: false
+        value: https://flipverse-books.vercel.app
       - key: VITE_APP_ORIGIN
-        sync: false
+        value: https://flipverse-books.vercel.app
+      - key: CLERK_AUTHORIZED_PARTIES
+        value: https://flipverse-books.vercel.app
       - key: R2_ACCOUNT_ID
-        sync: false
+        value: 7e2533667b44a2d8ce0467fff5030b51
       - key: R2_ACCESS_KEY_ID
         sync: false
       - key: R2_SECRET_ACCESS_KEY
         sync: false
       - key: R2_BUCKET_NAME
-        sync: false
+        value: flipverse
+      - key: R2_REGION
+        value: auto
       - key: R2_PUBLIC_BASE_URL
+        sync: false
+      - key: CLOUDFLARE_ACCOUNT_ID
+        value: 7e2533667b44a2d8ce0467fff5030b51
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+      - key: ADMIN_USER_IDS
         sync: false
       - key: RAZORPAY_KEY_ID
         sync: false

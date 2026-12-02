@@ -44,7 +44,6 @@ type Config struct {
 
 	AssetSigningSecret string
 	ShareCookieSecret  string
-	UploadsDir         string
 	DataDir            string
 	WorkerEnqueueURL   string
 	WorkerSharedSecret string
@@ -120,10 +119,6 @@ func Load() (Config, error) {
 	if r2Region == "" {
 		r2Region = "auto"
 	}
-	uploadsDir := readEnv("UPLOADS_DIR")
-	if uploadsDir == "" {
-		uploadsDir = "./uploads"
-	}
 	dataDir := readEnv("DATA_DIR")
 	if dataDir == "" {
 		dataDir = "./data"
@@ -163,7 +158,6 @@ func Load() (Config, error) {
 		RazorpayWebhookSecret:     readEnv("RAZORPAY_WEBHOOK_SECRET"),
 		AssetSigningSecret:        readEnv("ASSET_SIGNING_SECRET"),
 		ShareCookieSecret:         readEnv("SHARE_COOKIE_SECRET"),
-		UploadsDir:                uploadsDir,
 		DataDir:                   dataDir,
 		WorkerEnqueueURL:          readEnv("WORKER_ENQUEUE_URL"),
 		WorkerSharedSecret:        readEnv("WORKER_SHARED_SECRET"),

@@ -47,7 +47,6 @@ func TestRouterEndToEndProbesMediaAndFlipbooks(t *testing.T) {
 		Port:           "3001",
 		ClerkIssuerURL: "https://example.clerk.accounts.dev",
 		ClerkJWKSURL:   jwks.URL,
-		UploadsDir:     tmpDir,
 		DataDir:        tmpDir,
 		MaxBodyBytes:   2 << 20,
 	}

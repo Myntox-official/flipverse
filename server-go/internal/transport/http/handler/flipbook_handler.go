@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -809,22 +808,16 @@ func (h *FlipbookHandler) PostUpload(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 
-	provider := "local"
-	fileURL := "/uploads/" + key
-	if h.r2.IsConfigured() {
-		if err := h.r2.PutObject(r.Context(), key, mimeType, data); err == nil {
-			provider = "cloudflare-r2"
-			fileURL = "/api/assets/r2/" + url.PathEscape(key)
-		}
+	if h.r2 == nil || !h.r2.IsConfigured() {
+		return apperr.ServiceUnavailable("Cloudflare R2 storage is not configured.", nil)
 	}
-	if provider == "local" {
-		dest := filepath.Join(h.cfg.UploadsDir, filepath.FromSlash(key))
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			return apperr.Internal("Failed to create upload directory.", err)
-		}
-		if err := os.WriteFile(dest, data, 0o644); err != nil {
-			return apperr.Internal("Failed to persist uploaded file.", err)
-		}
+	if err := h.r2.PutObject(r.Context(), key, mimeType, data); err != nil {
+		return apperr.ServiceUnavailable("Failed to upload file to Cloudflare R2.", err)
+	}
+	provider := "cloudflare-r2"
+	fileURL := "/api/assets/r2/" + url.PathEscape(key)
+	if pub := h.r2.PublicURL(key); pub != "" {
+		fileURL = pub
 	}
 
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
@@ -927,21 +920,14 @@ func (h *FlipbookHandler) GetR2Asset(w http.ResponseWriter, r *http.Request) err
 		return apperr.Forbidden(apperr.CodeForbidden, "Valid signed asset token or owner access required.")
 	}
 
-	if h.r2.IsConfigured() {
-		if signedGet, err := h.r2.PresignGetObject(r.Context(), key, 5*time.Minute); err == nil {
-			http.Redirect(w, r, signedGet, http.StatusFound)
-			return nil
-		}
+	if h.r2 == nil || !h.r2.IsConfigured() {
+		return apperr.ServiceUnavailable("Cloudflare R2 storage is not configured.", nil)
 	}
-
-	localPath := filepath.Join(h.cfg.UploadsDir, filepath.FromSlash(key))
-	data, err := os.ReadFile(localPath)
+	signedGet, err := h.r2.PresignGetObject(r.Context(), key, 5*time.Minute)
 	if err != nil {
 		return apperr.NotFound("Asset not found.")
 	}
-	w.Header().Set("Content-Type", contentTypeByExt(key))
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
+	http.Redirect(w, r, signedGet, http.StatusFound)
 	return nil
 }
 

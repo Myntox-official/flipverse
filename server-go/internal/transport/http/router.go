@@ -3,8 +3,6 @@ package http
 import (
 	"log/slog"
 	"net/http"
-	"path/filepath"
-	"strings"
 	"time"
 
 	"flipbook/server-go/internal/apperr"
@@ -199,16 +197,6 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 			})
 		})
 	}
-
-	// Static /uploads/* local fallback
-	r.Get("/uploads/*", func(w http.ResponseWriter, req *http.Request) {
-		rel := strings.TrimPrefix(req.URL.Path, "/uploads/")
-		if rel == "" || strings.Contains(rel, "..") {
-			http.NotFound(w, req)
-			return
-		}
-		http.ServeFile(w, req, filepath.Join(cfg.UploadsDir, filepath.FromSlash(rel)))
-	})
 
 	rootHandler := func(w http.ResponseWriter, req *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{

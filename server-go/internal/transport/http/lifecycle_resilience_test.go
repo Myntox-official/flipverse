@@ -73,7 +73,6 @@ func TestPhase6ErrorContractsOptimisticLockingPrivacyAndPurge(t *testing.T) {
 		ClerkIssuerURL: "https://example.clerk.accounts.dev",
 		ClerkJWKSURL:   jwks.URL,
 		AdminUserIDs:   []string{"user_alpha"},
-		UploadsDir:     tmpDir,
 		DataDir:        tmpDir,
 		MaxBodyBytes:   2 << 20,
 	}

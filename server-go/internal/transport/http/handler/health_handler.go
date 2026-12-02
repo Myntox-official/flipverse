@@ -90,10 +90,7 @@ func (h *HealthHandler) GetHealth(w http.ResponseWriter, r *http.Request) error 
 
 func (h *HealthHandler) GetStorageStatus(w http.ResponseWriter, _ *http.Request) error {
 	configured := h.r2.IsConfigured()
-	provider := "local-disk"
-	if configured {
-		provider = "cloudflare-r2"
-	}
+	provider := "cloudflare-r2"
 	var pub, bucket any
 	if h.r2.PublicBase() != "" {
 		pub = h.r2.PublicBase()
@@ -124,7 +121,7 @@ func (h *HealthHandler) dbStatus(ctx context.Context) string {
 
 func (h *HealthHandler) r2Status(ctx context.Context) string {
 	if !h.r2.IsConfigured() {
-		return "local-fallback"
+		return "not-configured"
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()

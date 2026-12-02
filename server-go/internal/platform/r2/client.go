@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"flipbook/server-go/internal/config"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -50,6 +51,14 @@ func NewClient(cfg config.Config) *Client {
 func (c *Client) IsConfigured() bool { return c != nil && c.configured }
 func (c *Client) Bucket() string     { return c.bucket }
 func (c *Client) PublicBase() string { return c.publicBase }
+
+// PublicURL returns the public R2 URL for key when R2_PUBLIC_BASE_URL is configured.
+func (c *Client) PublicURL(key string) string {
+	if c == nil || c.publicBase == "" {
+		return ""
+	}
+	return strings.TrimRight(c.publicBase, "/") + "/" + strings.TrimLeft(key, "/")
+}
 
 // PutObject uploads data to R2 under key.
 func (c *Client) PutObject(ctx context.Context, key, contentType string, data []byte) error {
