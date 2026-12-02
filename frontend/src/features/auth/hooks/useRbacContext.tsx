@@ -81,8 +81,9 @@ export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [isLoaded, isSignedIn, activeOrgId]);
 
+  const userId = user?.id || null;
   const syncRole = useCallback(async () => {
-    if (!isLoaded || !isSignedIn || !user) {
+    if (!isLoaded || !isSignedIn || !userId) {
       setAccessSnapshot(null);
       return;
     }
@@ -100,7 +101,7 @@ export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setSyncing(false);
     }
-  }, [isLoaded, isSignedIn, user, activeOrgId]);
+  }, [isLoaded, isSignedIn, userId, activeOrgId]);
 
   useEffect(() => {
     void syncRole();

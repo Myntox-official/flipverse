@@ -17,6 +17,9 @@ func MapError(err error, notFoundMsg string) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return apperr.New(504, apperr.CodeUpstreamTimeout, "Database operation timed out. Please retry.")
 	}
+	if errors.Is(err, context.Canceled) {
+		return apperr.New(499, apperr.Code("CLIENT_CLOSED_REQUEST"), "Request was canceled by client.")
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		if notFoundMsg == "" {
 			notFoundMsg = "Resource not found."

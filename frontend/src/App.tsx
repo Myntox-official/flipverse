@@ -477,7 +477,7 @@ export function App() {
     };
 
     initApp();
-  }, [authLoaded, isSignedIn, profile?.role, activeOrgId, reloadNonce]);
+  }, [authLoaded, isSignedIn, activeOrgId, reloadNonce]);
 
   const handleCreateFlipbook = async (data: Partial<Flipbook>) => {
     if (!isSignedIn) {

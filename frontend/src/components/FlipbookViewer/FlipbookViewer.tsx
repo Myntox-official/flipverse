@@ -128,6 +128,27 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   }, [rawFlipbook.id]);
 
   useEffect(() => {
+    const pages = sourceFlipbook.pages || [];
+    const needsFullHydration =
+      !sourceFlipbook.manifestUrl &&
+      pages.length > 0 &&
+      pages.every((p) => !p.imageUrl && !p.highResUrl && !p.lowResUrl);
+    if (!needsFullHydration) return;
+
+    const controller = new AbortController();
+    void api
+      .getFlipbookById(sourceFlipbook.id)
+      .then((full) => {
+        if (controller.signal.aborted || !full) return;
+        setUnlockedFlipbook(full);
+      })
+      .catch(() => undefined);
+    return () => {
+      controller.abort();
+    };
+  }, [sourceFlipbook.id, sourceFlipbook.manifestUrl, sourceFlipbook.pages]);
+
+  useEffect(() => {
     if ((sourceFlipbook.pages && sourceFlipbook.pages.length > 0) || !sourceFlipbook.manifestUrl) {
       setManifestPages(null);
       return;

@@ -414,7 +414,7 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 		SELECT id::text, COALESCE(user_id,''), COALESCE(workspace_id::text,''), org_id::text, COALESCE(slug,''), title,
 		       COALESCE(subtitle,''), COALESCE(description,''), storage_path, thumbnail_url,
 		       manifest_url, r2_prefix, COALESCE(processing_status,'ready'),
-		       COALESCE(pages,'[]'::jsonb), COALESCE(page_manifest,'[]'::jsonb),
+		       COALESCE((SELECT jsonb_agg(jsonb_build_object('pageNumber', COALESCE((p->>'pageNumber')::int, 1))) FROM jsonb_array_elements(COALESCE(pages,'[]'::jsonb)) AS p),'[]'::jsonb), '[]'::jsonb,
 		       COALESCE(settings,'{}'::jsonb), COALESCE(style_config,'{}'::jsonb),
 		       COALESCE(lead_form_config,'{}'::jsonb), COALESCE(reader_input_config,'{}'::jsonb),
 		       COALESCE(visibility,'private'), COALESCE(publish_status,'draft'),

@@ -60,7 +60,7 @@ export function createResilientHttpClient(deps?: {
   events?: HttpClientEvents;
 }) {
   const doFetch = deps?.fetchImpl || ((...args: Parameters<typeof fetch>) => fetch(...args));
-  const slowThresholdMs = deps?.slowThresholdMs ?? 10_000;
+  const slowThresholdMs = deps?.slowThresholdMs ?? 12_000;
   let tokenGetter: TokenGetter | null = null;
   let activeOrgIdGetter: (() => string | null) | null = null;
   let singleFlightRefresh: Promise<string | null> | null = null;
@@ -86,8 +86,8 @@ export function createResilientHttpClient(deps?: {
 
   async function resilientFetch(input: RequestInfo | URL, options: ResilientFetchOptions = {}): Promise<Response> {
     const {
-      timeoutMs = 15_000,
-      maxRetries = 2,
+      timeoutMs = 25_000,
+      maxRetries = 1,
       idempotencyKey,
       skipAuthRefresh = false,
       signal: callerSignal,

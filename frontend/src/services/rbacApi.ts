@@ -98,7 +98,7 @@ export function subscribeHttpClientEvents(sub: GlobalEventSubscriber | null): vo
 }
 
 const httpClient = createResilientHttpClient({
-  slowThresholdMs: 10_000,
+  slowThresholdMs: 12_000,
   events: {
     onSessionExpired: () => globalSubscriber?.onSessionExpired?.(),
     onServiceUnavailable: (err) => globalSubscriber?.onServiceUnavailable?.(err),
