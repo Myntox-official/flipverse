@@ -794,9 +794,30 @@ func (h *PlatformHandler) GetBillingPlans(w http.ResponseWriter, _ *http.Request
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"plans": []map[string]any{
-			{"plan": "free", "name": "Free", "priceMonthly": 0, "priceAnnual": 0, "priceInrMonthly": 0, "priceInrAnnual": 0, "maxEbooksTotal": 3, "canShareLinks": false, "dailyShareLimit": 0, "storageGb": 1, "allowedRoles": []string{"viewer"}},
-			{"plan": "standard", "name": "Standard", "priceMonthly": 19, "priceAnnual": 15, "priceInrMonthly": 999, "priceInrAnnual": 9590, "maxEbooksTotal": nil, "canShareLinks": true, "dailyShareLimit": 20, "storageGb": 25, "allowedRoles": []string{"editor", "viewer"}, "popular": true},
-			{"plan": "enterprise", "name": "Enterprise", "priceMonthly": 49, "priceAnnual": 39, "priceInrMonthly": 2999, "priceInrAnnual": 28790, "maxEbooksTotal": nil, "canShareLinks": true, "dailyShareLimit": nil, "storageGb": 250, "allowedRoles": []string{"admin", "editor", "viewer"}},
+			{
+				"slug": "free", "plan": "free", "name": "Free",
+				"tagline": "Try interactive 3D flipbooks", "badgeText": nil, "isPopular": false, "isActive": true, "sortOrder": 1,
+				"currency": "INR", "monthlyPricePaise": 0, "annualPricePaise": 0,
+				"priceMonthly": 0, "priceAnnual": 0, "priceInrMonthly": 0, "priceInrAnnual": 0,
+				"maxEbooksLifetime": 3, "maxEbooksTotal": 3, "canShareLinks": false, "dailyShareLimit": 0,
+				"storageLimitMb": 1024, "storageGb": 1, "allowedRoles": []string{"viewer"},
+			},
+			{
+				"slug": "standard", "plan": "standard", "name": "Standard",
+				"tagline": "For creators & growing teams", "badgeText": "Most Popular", "isPopular": true, "popular": true, "isActive": true, "sortOrder": 2,
+				"currency": "INR", "monthlyPricePaise": 99900, "annualPricePaise": 959000,
+				"priceMonthly": 19, "priceAnnual": 15, "priceInrMonthly": 999, "priceInrAnnual": 9590,
+				"maxEbooksLifetime": nil, "maxEbooksTotal": nil, "canShareLinks": true, "dailyShareLimit": 20,
+				"storageLimitMb": 25600, "storageGb": 25, "allowedRoles": []string{"editor", "viewer"},
+			},
+			{
+				"slug": "enterprise", "plan": "enterprise", "name": "Enterprise",
+				"tagline": "Scale with teams, SSO & custom domains", "badgeText": nil, "isPopular": false, "isActive": true, "sortOrder": 3,
+				"currency": "INR", "monthlyPricePaise": 299900, "annualPricePaise": 2879000,
+				"priceMonthly": 49, "priceAnnual": 39, "priceInrMonthly": 2999, "priceInrAnnual": 28790,
+				"maxEbooksLifetime": nil, "maxEbooksTotal": nil, "canShareLinks": true, "dailyShareLimit": nil,
+				"storageLimitMb": 256000, "storageGb": 250, "allowedRoles": []string{"admin", "editor", "viewer"},
+			},
 		},
 	})
 	return nil
