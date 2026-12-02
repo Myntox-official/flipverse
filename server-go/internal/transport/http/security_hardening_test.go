@@ -169,6 +169,29 @@ func TestSecurityHardeningControls(t *testing.T) {
 		t.Fatalf("expected __proto__ key stripped from settings")
 	}
 
+	// Safe data:image thumbnail + R2 storagePath key are accepted; javascript:/SVG data URLs are rejected
+	okDataReq := httptest.NewRequest(http.MethodPost, "/api/ebooks", bytes.NewBufferString(`{
+		"title":"PDF Upload Book",
+		"storagePath":"tenants/user_alpha/uploads/doc.pdf",
+		"thumbnailUrl":"data:image/jpeg;base64,/9j/4AAQ"
+	}`))
+	okDataReq.Header.Set("Authorization", "Bearer "+tokA)
+	okDataRec := httptest.NewRecorder()
+	router.ServeHTTP(okDataRec, okDataReq)
+	if okDataRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 for safe data:image thumbnail and R2 storagePath, got %d: %s", okDataRec.Code, okDataRec.Body.String())
+	}
+
+	for _, badThumb := range []string{"javascript:alert(1)", "data:image/svg+xml;base64,PHN2Zz4="} {
+		badThumbReq := httptest.NewRequest(http.MethodPost, "/api/ebooks", bytes.NewBufferString(fmt.Sprintf(`{"title":"Bad Thumb","thumbnailUrl":%q}`, badThumb)))
+		badThumbReq.Header.Set("Authorization", "Bearer "+tokA)
+		badThumbRec := httptest.NewRecorder()
+		router.ServeHTTP(badThumbRec, badThumbReq)
+		if badThumbRec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("expected 422 for unsafe thumbnailUrl %q, got %d", badThumb, badThumbRec.Code)
+		}
+	}
+
 	// H2: Cross-tenant R2 asset access without signed token is denied
 	assetKey := url.PathEscape("user_alpha/uploads/secret.pdf")
 	crossAssetReq := httptest.NewRequest(http.MethodGet, "/api/assets/r2/"+assetKey, nil)

@@ -157,18 +157,22 @@ func (h *FlipbookHandler) Create(w http.ResponseWriter, r *http.Request) error {
 	if strings.TrimSpace(req.Title) == "" {
 		return apperr.Validation("Title is required.", apperr.FieldError{Field: "title", Code: "REQUIRED", Message: "required"})
 	}
-	for _, pair := range []struct {
-		name string
-		val  *string
-	}{
-		{"storagePath", req.StoragePath},
-		{"thumbnailUrl", req.ThumbnailURL},
-		{"manifestUrl", req.ManifestURL},
-	} {
-		if pair.val != nil && strings.TrimSpace(*pair.val) != "" {
-			if err := validateHTTPOrRelativeURL(strings.TrimSpace(*pair.val)); err != nil {
-				return apperr.Validation("Invalid URL field.", apperr.FieldError{Field: pair.name, Code: "INVALID_URL", Message: err.Error()})
+	if req.StoragePath != nil && strings.TrimSpace(*req.StoragePath) != "" {
+		sp := strings.TrimSpace(*req.StoragePath)
+		if err := validateHTTPOrRelativeURL(sp); err != nil {
+			if _, keyErr := r2.SanitizeKey(sp); keyErr != nil || strings.Contains(sp, ":") {
+				return apperr.Validation("Invalid URL field.", apperr.FieldError{Field: "storagePath", Code: "INVALID_URL", Message: err.Error()})
 			}
+		}
+	}
+	if req.ThumbnailURL != nil && strings.TrimSpace(*req.ThumbnailURL) != "" {
+		if err := validateThumbnailURL(strings.TrimSpace(*req.ThumbnailURL)); err != nil {
+			return apperr.Validation("Invalid URL field.", apperr.FieldError{Field: "thumbnailUrl", Code: "INVALID_URL", Message: err.Error()})
+		}
+	}
+	if req.ManifestURL != nil && strings.TrimSpace(*req.ManifestURL) != "" {
+		if err := validateHTTPOrRelativeURL(strings.TrimSpace(*req.ManifestURL)); err != nil {
+			return apperr.Validation("Invalid URL field.", apperr.FieldError{Field: "manifestUrl", Code: "INVALID_URL", Message: err.Error()})
 		}
 	}
 	wsID := strings.TrimSpace(req.WorkspaceID)
@@ -972,6 +976,25 @@ func validateHTTPOrRelativeURL(raw string) error {
 		return fmt.Errorf("URL must use http or https")
 	}
 	return nil
+}
+
+func validateThumbnailURL(raw string) error {
+	lower := strings.ToLower(raw)
+	if strings.HasPrefix(lower, "data:") {
+		for _, prefix := range []string{
+			"data:image/png;base64,",
+			"data:image/jpeg;base64,",
+			"data:image/jpg;base64,",
+			"data:image/webp;base64,",
+			"data:image/gif;base64,",
+		} {
+			if strings.HasPrefix(lower, prefix) {
+				return nil
+			}
+		}
+		return fmt.Errorf("unsupported data URL image type")
+	}
+	return validateHTTPOrRelativeURL(raw)
 }
 
 func validateDetectedImageMIME(ext, detected string) error {
