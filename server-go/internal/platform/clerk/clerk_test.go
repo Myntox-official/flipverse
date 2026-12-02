@@ -134,7 +134,7 @@ func TestVerifyToken_ValidExpiredWrongAzpAndSingleflightKeyRotation(t *testing.T
 }
 
 func TestVerifyWebhook_SvixSignature(t *testing.T) {
-	secret := "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+	secret := "whsec_" + base64.StdEncoding.EncodeToString([]byte("test-svix-signing-key-24"))
 	wh, err := svix.NewWebhook(secret)
 	if err != nil {
 		t.Fatalf("svix new: %v", err)
