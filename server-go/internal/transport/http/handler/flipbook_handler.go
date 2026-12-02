@@ -957,11 +957,37 @@ func (h *FlipbookHandler) GetR2Asset(w http.ResponseWriter, r *http.Request) err
 	if h.r2 == nil || !h.r2.IsConfigured() {
 		return apperr.ServiceUnavailable("Cloudflare R2 storage is not configured.", nil)
 	}
+	if rangeHdr := r.Header.Get("Range"); rangeHdr != "" {
+		body, ct, cr, cl, err := h.r2.GetObjectRange(r.Context(), key, rangeHdr)
+		if err != nil {
+			return apperr.NotFound("Asset not found.")
+		}
+		defer body.Close()
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("Cache-Control", "private, max-age=300")
+		if cr != "" {
+			w.Header().Set("Content-Range", cr)
+		}
+		if cl >= 0 {
+			w.Header().Set("Content-Length", strconv.FormatInt(cl, 10))
+		}
+		status := http.StatusOK
+		if cr != "" {
+			status = http.StatusPartialContent
+		}
+		w.WriteHeader(status)
+		bufPtr := util.CopyBufferPool.Get().(*[]byte)
+		_, _ = io.CopyBuffer(w, body, *bufPtr)
+		util.CopyBufferPool.Put(bufPtr)
+		return nil
+	}
 	signedGet, err := h.r2.PresignGetObject(r.Context(), key, 5*time.Minute)
 	if err != nil {
 		return apperr.NotFound("Asset not found.")
 	}
 	w.Header().Set("Cache-Control", "private, max-age=300")
+	w.Header().Set("Accept-Ranges", "bytes")
 	http.Redirect(w, r, signedGet, http.StatusFound)
 	return nil
 }

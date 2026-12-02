@@ -180,6 +180,9 @@ func (c Config) Validate() error {
 		if c.ClerkSecretKey == "" {
 			return fmt.Errorf("config: CLERK_SECRET_KEY is required in production")
 		}
+		if !c.IsR2Configured() {
+			return fmt.Errorf("config: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME are required in production")
+		}
 	}
 	hasAnyR2 := c.R2AccountID != "" || c.R2AccessKeyID != "" || c.R2SecretAccessKey != "" || c.R2BucketName != ""
 	hasAllR2 := c.R2AccountID != "" && c.R2AccessKeyID != "" && c.R2SecretAccessKey != "" && c.R2BucketName != ""

@@ -110,7 +110,7 @@ function clearTimers(): void {
 function isSafePersistableUrl(value?: string): boolean {
   if (!value || !value.trim()) return true;
   const trimmed = value.trim();
-  if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/api/assets/')) return true;
+  if (trimmed.startsWith('/api/assets/')) return true;
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:' || parsed.protocol === 'tel:';

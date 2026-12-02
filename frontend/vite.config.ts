@@ -45,18 +45,6 @@ export default defineConfig({
       '/v1': {
         target: BACKEND_TARGET,
         changeOrigin: true
-      },
-      '/uploads': {
-        target: BACKEND_TARGET,
-        changeOrigin: true,
-        configure: (proxy) => {
-          proxy.on('error', (_err, _req, res) => {
-            if ('writeHead' in res && !res.headersSent) {
-              res.writeHead(404, { 'Content-Type': 'text/plain' });
-              res.end('Upload asset not found');
-            }
-          });
-        }
       }
     }
   }

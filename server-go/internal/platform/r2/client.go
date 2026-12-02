@@ -41,6 +41,8 @@ func NewClient(cfg config.Config) *Client {
 		o.BaseEndpoint = aws.String(endpoint)
 		o.UsePathStyle = true
 		o.HTTPClient = util.SharedHTTPClient(30 * time.Second)
+		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
+		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
 	})
 
 	return &Client{
@@ -171,6 +173,71 @@ func (c *Client) DeleteObjects(ctx context.Context, keys []string) error {
 		}
 	}
 	return nil
+}
+
+// DeletePrefix removes all objects stored under a key prefix (e.g., flipbooks/{id}/).
+func (c *Client) DeletePrefix(ctx context.Context, prefix string) error {
+	if !c.IsConfigured() || strings.TrimSpace(prefix) == "" {
+		return nil
+	}
+	var token *string
+	for {
+		out, err := c.s3.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+			Bucket:            aws.String(c.bucket),
+			Prefix:            aws.String(prefix),
+			ContinuationToken: token,
+		})
+		if err != nil {
+			return fmt.Errorf("r2 ListObjectsV2(%s): %w", prefix, err)
+		}
+		if len(out.Contents) > 0 {
+			keys := make([]string, 0, len(out.Contents))
+			for _, obj := range out.Contents {
+				if obj.Key != nil && *obj.Key != "" {
+					keys = append(keys, *obj.Key)
+				}
+			}
+			if err := c.DeleteObjects(ctx, keys); err != nil {
+				return err
+			}
+		}
+		if out.IsTruncated == nil || !*out.IsTruncated || out.NextContinuationToken == nil {
+			break
+		}
+		token = out.NextContinuationToken
+	}
+	return nil
+}
+
+// GetObjectRange streams an object (or byte range) from R2 with Content-Type, Content-Range, and Content-Length.
+func (c *Client) GetObjectRange(ctx context.Context, key, rangeHeader string) (io.ReadCloser, string, string, int64, error) {
+	if !c.IsConfigured() {
+		return nil, "", "", 0, fmt.Errorf("cloudflare R2 is not configured")
+	}
+	in := &s3.GetObjectInput{
+		Bucket: aws.String(c.bucket),
+		Key:    aws.String(key),
+	}
+	if strings.TrimSpace(rangeHeader) != "" {
+		in.Range = aws.String(strings.TrimSpace(rangeHeader))
+	}
+	out, err := c.s3.GetObject(ctx, in)
+	if err != nil {
+		return nil, "", "", 0, fmt.Errorf("r2 GetObject(%s): %w", key, err)
+	}
+	ct := "application/octet-stream"
+	if out.ContentType != nil && *out.ContentType != "" {
+		ct = *out.ContentType
+	}
+	var cr string
+	if out.ContentRange != nil {
+		cr = *out.ContentRange
+	}
+	var cl int64 = -1
+	if out.ContentLength != nil {
+		cl = *out.ContentLength
+	}
+	return out.Body, ct, cr, cl, nil
 }
 
 // HeadBucket checks R2 bucket reachability for readiness probes.

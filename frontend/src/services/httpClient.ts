@@ -3,7 +3,7 @@ import { ERROR_CODES } from '../lib/errors/errorCodes';
 import { clientEnv } from '../lib/env';
 
 export function resolveApiUrl(input: RequestInfo | URL): RequestInfo | URL {
-  if (typeof input === 'string' && clientEnv.apiBaseUrl && (input.startsWith('/api') || input.startsWith('/uploads'))) {
+  if (typeof input === 'string' && clientEnv.apiBaseUrl && input.startsWith('/api')) {
     return `${clientEnv.apiBaseUrl}${input}`;
   }
   return input;

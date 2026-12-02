@@ -32,7 +32,7 @@ const TYPE_ICONS: Record<InteractionType, React.ReactNode> = {
 function normalizeExternalUrl(raw: string, requireHttps = false): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
-  if (/^(https?:\/\/|\/uploads\/|\/api\/assets\/|mailto:|tel:)/i.test(trimmed)) {
+  if (/^(https?:\/\/|\/api\/assets\/|mailto:|tel:)/i.test(trimmed)) {
     if (requireHttps && trimmed.startsWith('http://')) {
       return `https://${trimmed.slice(7)}`;
     }

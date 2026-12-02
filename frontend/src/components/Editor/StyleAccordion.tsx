@@ -25,7 +25,7 @@ type StylePanelKey = 'title' | 'effect' | 'background' | 'logo' | 'controls' | '
 function normalizeOptionalUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
-  if (/^(https?:\/\/|\/uploads\/|\/api\/assets\/|mailto:|tel:)/i.test(trimmed)) return trimmed;
+  if (/^(https?:\/\/|\/api\/assets\/|mailto:|tel:)/i.test(trimmed)) return trimmed;
   if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(trimmed)) return `https://${trimmed}`;
   return trimmed;
 }
