@@ -462,8 +462,8 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     try {
       const payloadToSave = buildPersistableStyleConfig(styleConfig);
       const styleRes = await api.patchStyleConfig(ebookId, payloadToSave);
-      let finalBook = styleRes.flipbook;
-      if (flipbook && styleConfig.titleCard.title && styleConfig.titleCard.title !== finalBook.title) {
+      let finalBook = styleRes.flipbook ?? (styleRes as unknown as { ebook?: typeof flipbook }).ebook ?? flipbook;
+      if (flipbook && finalBook && styleConfig.titleCard.title && styleConfig.titleCard.title !== finalBook.title) {
         finalBook = await api.patchPublishSettings(ebookId, {
           title: styleConfig.titleCard.title,
           subtitle: styleConfig.titleCard.subtitle

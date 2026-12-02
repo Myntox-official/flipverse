@@ -791,6 +791,54 @@ func (h *PlatformHandler) AddCustomDomain(w http.ResponseWriter, r *http.Request
 	return nil
 }
 
+func (h *PlatformHandler) ListFlipbookCustomDomains(w http.ResponseWriter, r *http.Request) error {
+	id, bookID, err := h.ensureFlipbookOwner(r, chi.URLParam(r, "id"))
+	if err != nil {
+		return err
+	}
+	h.mu.RLock()
+	out := make([]map[string]any, 0)
+	for _, rec := range h.domains {
+		if rec["flipbookId"] == bookID && rec["ownerId"] == id {
+			out = append(out, rec)
+		}
+	}
+	h.mu.RUnlock()
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"domains": out})
+	return nil
+}
+
+func (h *PlatformHandler) GetCustomDomainStatus(w http.ResponseWriter, r *http.Request) error {
+	id, err := clerk.RequireIdentity(r)
+	if err != nil {
+		return err
+	}
+	dom := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "domain")))
+	h.mu.RLock()
+	rec, ok := h.domains[dom]
+	h.mu.RUnlock()
+	if !ok || rec["ownerId"] != id.ClerkUserID {
+		return apperr.NotFound("Custom domain not found.")
+	}
+	httpx.WriteJSON(w, http.StatusOK, rec)
+	return nil
+}
+
+func (h *PlatformHandler) DeleteCustomDomain(w http.ResponseWriter, r *http.Request) error {
+	id, err := clerk.RequireIdentity(r)
+	if err != nil {
+		return err
+	}
+	dom := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "domain")))
+	h.mu.Lock()
+	if rec, ok := h.domains[dom]; ok && rec["ownerId"] == id.ClerkUserID {
+		delete(h.domains, dom)
+	}
+	h.mu.Unlock()
+	httpx.WriteNoContent(w)
+	return nil
+}
+
 func (h *PlatformHandler) GetBillingPlans(w http.ResponseWriter, _ *http.Request) error {
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{

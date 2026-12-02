@@ -177,6 +177,8 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 	})
 	r.Get("/api/custom-domains/resolve", handle(h.Platform.ResolveCustomDomain))
 	r.With(requireAuth).Post("/api/custom-domains", handle(h.Platform.AddCustomDomain))
+	r.With(requireAuth).Get("/api/custom-domains/{domain}/status", handle(h.Platform.GetCustomDomainStatus))
+	r.With(requireAuth).Delete("/api/custom-domains/{domain}", handle(h.Platform.DeleteCustomDomain))
 	r.Get("/api/billing/plans", handle(h.Platform.GetBillingPlans))
 	r.With(requireAuth).Get("/api/billing/overview", handle(h.Platform.GetBillingOverview))
 	r.With(requireAuth).Post("/api/billing/verify", handle(h.Platform.PostBillingVerify))
@@ -218,6 +220,7 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 				pr.Get("/{id}/grants", handle(h.Platform.ListGrants))
 				pr.Post("/{id}/grants", handle(h.Platform.AddGrant))
 				pr.Delete("/{id}/grants/{grantId}", handle(h.Platform.DeleteGrant))
+				pr.Get("/{id}/custom-domains", handle(h.Platform.ListFlipbookCustomDomains))
 			})
 		})
 	}

@@ -405,7 +405,7 @@ func (h *FlipbookHandler) PatchStyle(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"styleConfig": updated.StyleConfig, "ebook": updated})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"styleConfig": updated.StyleConfig, "flipbook": updated, "ebook": updated})
 	return nil
 }
 
@@ -488,7 +488,7 @@ func (h *FlipbookHandler) PatchPages(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"pageManifest": updated.PageManifest, "ebook": updated})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"pageManifest": updated.PageManifest, "flipbook": updated, "ebook": updated})
 	return nil
 }
 
