@@ -21,6 +21,7 @@ import (
 	transporthttp "flipbook/server-go/internal/transport/http"
 	"flipbook/server-go/internal/transport/http/handler"
 	"flipbook/server-go/internal/worker"
+	"flipbook/server-go/migrations"
 )
 
 func main() {
@@ -42,6 +43,11 @@ func main() {
 	}
 	if pool != nil {
 		defer pool.Close()
+		migCtx, migCancel := context.WithTimeout(rootCtx, 45*time.Second)
+		if err := postgres.RunMigrations(migCtx, pool, migrations.FS, log); err != nil {
+			log.Error("startup migrations failed", slog.String("error", err.Error()))
+		}
+		migCancel()
 	}
 
 	txm := postgres.NewTxManager(pool)

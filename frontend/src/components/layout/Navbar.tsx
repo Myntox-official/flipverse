@@ -232,7 +232,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             )}
 
-            {(!isSignedIn || canGenerate) && (
+            {(!isSignedIn || canGenerate) && currentView !== 'dashboard' && (
               <button
                 type="button"
                 onClick={onUploadClick}

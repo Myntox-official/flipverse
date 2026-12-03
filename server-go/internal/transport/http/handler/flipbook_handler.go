@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,12 +22,14 @@ import (
 	"flipbook/server-go/internal/config"
 	"flipbook/server-go/internal/domain"
 	"flipbook/server-go/internal/platform/clerk"
+	"flipbook/server-go/internal/platform/logger"
 	"flipbook/server-go/internal/platform/postgres"
 	"flipbook/server-go/internal/platform/r2"
 	"flipbook/server-go/internal/repository"
 	"flipbook/server-go/internal/transport/http/httpx"
 	"flipbook/server-go/internal/util"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // FlipbookHandler serves /api/flipbooks, /api/ebooks, editor, uploads, and signed R2 assets.
@@ -93,6 +97,21 @@ func (h *FlipbookHandler) List(w http.ResponseWriter, r *http.Request) error {
 		Limit:        limit,
 	})
 	if err != nil {
+		var pgErr *pgconn.PgError
+		pgCode := ""
+		pgDetail := ""
+		if errors.As(err, &pgErr) {
+			pgCode = pgErr.Code
+			pgDetail = pgErr.Detail
+		}
+		slog.Default().Error("flipbook list query failed",
+			slog.String("request_id", logger.RequestIDFromContext(r.Context())),
+			slog.String("user_id", id.ClerkUserID),
+			slog.String("org_id", id.OrgID),
+			slog.String("pg_code", pgCode),
+			slog.String("pg_detail", pgDetail),
+			slog.String("error", err.Error()),
+		)
 		return err
 	}
 

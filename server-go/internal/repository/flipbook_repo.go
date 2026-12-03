@@ -420,8 +420,14 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 		page := max(opts.Page, 1)
 		offsetRows = (page - 1) * maxRows
 	}
+	args := []any{opts.Mine, opts.UserID, statusFilter, search, maxRows, offsetRows, colFilter}
+	categoryClause := ""
+	if catFilter != "" {
+		args = append(args, catFilter)
+		categoryClause = " AND EXISTS (SELECT 1 FROM public.ebook_categories ec WHERE ec.ebook_id = flipbooks.id AND ec.category_id::text = $8)"
+	}
 	rows, err := conn.Query(qCtx, `
-		SELECT id::text, COALESCE(user_id,''), COALESCE(workspace_id::text,''), org_id::text, collection_id::text, COALESCE(slug,''), title,
+		SELECT id::text, COALESCE(user_id,''), COALESCE(workspace_id::text,''), org_id::text, collection_id::text, COALESCE(slug,''), COALESCE(title,'Untitled Flipbook'),
 		       COALESCE(subtitle,''), COALESCE(description,''), storage_path, thumbnail_url,
 		       manifest_url, r2_prefix, COALESCE(processing_status,'ready'),
 		       COALESCE((SELECT jsonb_agg(jsonb_build_object('pageNumber', COALESCE((p->>'pageNumber')::int, 1))) FROM jsonb_array_elements(COALESCE(pages,'[]'::jsonb)) AS p),'[]'::jsonb), '[]'::jsonb,
@@ -431,7 +437,7 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 		       COALESCE(access_mode,'public_link'), COALESCE(allowed_embed_origins,'{}'::text[]),
 		       COALESCE(password_protected,false), NOT COALESCE(disable_download,false),
 		       NOT COALESCE(disable_print,false), COALESCE(size_bytes,0),
-		       COALESCE(views_count,views,0), COALESCE(version,1), created_at, updated_at,
+		       COALESCE(views_count,views,0), COALESCE(version,1), COALESCE(created_at, now()), COALESCE(updated_at, now()),
 		       COUNT(*) OVER()::int AS total_count
 		FROM public.flipbooks
 		WHERE deleted_at IS NULL AND (
@@ -448,11 +454,10 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 			))
 		)
 		AND ($3 = '' OR lower(visibility) = $3 OR lower(publish_status) = $3)
-		AND ($4 = '' OR title ILIKE '%' || $4 || '%' OR COALESCE(description,'') ILIKE '%' || $4 || '%')
-		AND ($7 = '' OR ($7 = 'unfiled' AND collection_id IS NULL) OR ($7 <> 'unfiled' AND collection_id::text = $7))
-		AND ($8 = '' OR EXISTS (SELECT 1 FROM public.ebook_categories ec WHERE ec.ebook_id = flipbooks.id AND ec.category_id::text = $8))
+		AND ($4 = '' OR COALESCE(title,'') ILIKE '%' || $4 || '%' OR COALESCE(description,'') ILIKE '%' || $4 || '%')
+		AND ($7 = '' OR ($7 = 'unfiled' AND collection_id IS NULL) OR ($7 <> 'unfiled' AND collection_id::text = $7))`+categoryClause+`
 		ORDER BY created_at DESC
-		LIMIT $5 OFFSET $6`, opts.Mine, opts.UserID, statusFilter, search, maxRows, offsetRows, colFilter, catFilter)
+		LIMIT $5 OFFSET $6`, args...)
 	if err != nil {
 		return nil, 0, postgres.MapError(err, "")
 	}

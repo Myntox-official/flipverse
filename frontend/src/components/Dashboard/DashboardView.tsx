@@ -823,17 +823,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              {onOpenPlayground && (
-                <button
-                  type="button"
-                  onClick={onOpenPlayground}
-                  className="min-h-11 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FFFFFF] hover:bg-[#EEF3FF] border border-slate-200/80 hover:border-[#D6E2FF] text-xs font-bold text-[#0F172A] hover:text-[#0145F2] shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
-                >
-                  <AnimatedSparklesIcon size={16} className="text-[#0145F2]" />
-                  <span>3D Physics Studio</span>
-                </button>
-              )}
-
               {canGenerate ? (
                 <button
                   type="button"
