@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export type CrossTabEvent =
   | { type: 'AUTH_SIGNED_OUT' }
@@ -34,6 +34,8 @@ export function useNetworkAndTabSync(handlers?: {
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
   );
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -45,9 +47,9 @@ export function useNetworkAndTabSync(handlers?: {
 
     const handleEvent = (evt: CrossTabEvent) => {
       if (evt.type === 'AUTH_SIGNED_OUT' || evt.type === 'AUTH_SESSION_EXPIRED') {
-        handlers?.onSessionExpired?.();
+        handlersRef.current?.onSessionExpired?.();
       } else if (evt.type === 'ORG_SWITCHED') {
-        handlers?.onOrgSwitched?.(evt.orgId);
+        handlersRef.current?.onOrgSwitched?.(evt.orgId);
       }
     };
 
@@ -78,7 +80,7 @@ export function useNetworkAndTabSync(handlers?: {
       window.removeEventListener('storage', onStorage);
       ch?.close();
     };
-  }, [handlers]);
+  }, []);
 
   return { isOnline };
 }

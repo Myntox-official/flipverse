@@ -14,6 +14,7 @@ import {
 import type { Collection, Flipbook } from '../../types';
 import { PagePeelCorner } from '../InteractiveBook/PagePeelCorner';
 import { TactileFolderIcon, getTactileColorSpec } from '../collections/TactileFolderIcon';
+import { usePrefetchFlipbook } from '../../hooks/usePrefetchFlipbook';
 
 export type GridDensity = 'compact' | 'large';
 
@@ -69,6 +70,7 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
 }) => {
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const menuButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const { bindPrefetch } = usePrefetchFlipbook();
 
   const isCompact = density === 'compact';
   const gridClasses = isCompact
@@ -97,6 +99,8 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
           triggerPreview();
         };
 
+        const hoverPrefetch = bindPrefetch(fb, 'all');
+
         return (
           <article
             key={fb.id}
@@ -106,8 +110,16 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
               e.dataTransfer.setData('application/x-flipverse-ebook-id', fb.id);
               e.dataTransfer.effectAllowed = 'move';
             }}
-            onMouseEnter={() => setHoveredCardId(fb.id)}
-            onMouseLeave={() => setHoveredCardId(null)}
+            onMouseEnter={() => {
+              setHoveredCardId(fb.id);
+              hoverPrefetch.onMouseEnter();
+            }}
+            onMouseLeave={() => {
+              setHoveredCardId(null);
+              hoverPrefetch.onMouseLeave();
+            }}
+            onFocus={hoverPrefetch.onFocus}
+            onBlur={hoverPrefetch.onBlur}
             className={`group bg-[#FFFFFF] rounded-lg border shadow-[0_6px_20px_rgb(15,23,42,0.04)] hover:shadow-[0_14px_32px_rgba(1,69,242,0.09)] transition-all duration-200 overflow-hidden flex flex-col justify-between ${
               isSelected ? 'border-[#0145F2] ring-2 ring-[#0145F2]/25' : 'border-[#E2E8F0] hover:border-[#0145F2]/40'
             }`}

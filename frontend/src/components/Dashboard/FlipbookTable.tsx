@@ -3,6 +3,7 @@ import { BookOpen, Check, Edit3, ExternalLink, Eye, Lock, MoreHorizontal, Share2
 import type { Collection, Flipbook } from '../../types';
 import { getVisibilityMeta } from './FlipbookGrid';
 import { TactileFolderIcon, getTactileColorSpec } from '../collections/TactileFolderIcon';
+import { usePrefetchFlipbook } from '../../hooks/usePrefetchFlipbook';
 
 export interface FlipbookTableProps {
   flipbooks: Flipbook[];
@@ -44,6 +45,7 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
   onSelectFolder
 }) => {
   const menuButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const { bindPrefetch } = usePrefetchFlipbook();
   return (
     <div className="bg-[#FFFFFF] rounded-lg border border-slate-200/80 shadow-[0_8px_24px_rgb(15,23,42,0.04)] overflow-x-auto">
       <table className="w-full text-left text-xs text-[#0F172A] min-w-[720px]">
@@ -70,7 +72,11 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
             const viewsCount = fb.viewsCount ?? fb.views ?? 0;
 
             return (
-              <tr key={fb.id} className="group hover:bg-[#E0E8FF]/25 transition">
+              <tr
+                key={fb.id}
+                {...bindPrefetch(fb, 'all')}
+                className="group hover:bg-[#E0E8FF]/25 transition"
+              >
                 {selectionMode && (
                   <td className="px-4 py-3.5">
                     <button

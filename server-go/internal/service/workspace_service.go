@@ -15,9 +15,10 @@ import (
 
 // WorkspaceService enforces multi-tenant RBAC, seat limits, invitations, and admin ownership transfers.
 type WorkspaceService struct {
-	txm        TxRunner
-	workspaces *repository.WorkspaceRepo
-	audits     *repository.AuditRepo
+	txm         TxRunner
+	workspaces  *repository.WorkspaceRepo
+	audits      *repository.AuditRepo
+	invalidator AuthCacheInvalidator
 }
 
 // NewWorkspaceService constructs a WorkspaceService.
@@ -27,6 +28,12 @@ func NewWorkspaceService(txm TxRunner, workspaces *repository.WorkspaceRepo, aud
 		workspaces: workspaces,
 		audits:     audits,
 	}
+}
+
+// WithAuthInvalidator registers an AuthService cache invalidator for membership/role/billing changes.
+func (s *WorkspaceService) WithAuthInvalidator(inv AuthCacheInvalidator) *WorkspaceService {
+	s.invalidator = inv
+	return s
 }
 
 func (s *WorkspaceService) ListForUser(ctx context.Context, id domain.AuthIdentity) ([]repository.WorkspaceSummary, error) {
@@ -164,6 +171,9 @@ func (s *WorkspaceService) ProvisionBilling(ctx context.Context, id domain.AuthI
 			return apperr.Validation("Plan must be standard or enterprise.", apperr.FieldError{Field: "plan", Message: "must be standard or enterprise"})
 		}
 	})
+	if err == nil && s.invalidator != nil {
+		s.invalidator.InvalidateAll()
+	}
 	return out, created, err
 }
 
@@ -377,6 +387,9 @@ func (s *WorkspaceService) AcceptInvitation(ctx context.Context, rawToken string
 			RequestID:   logger.RequestIDFromContext(txCtx),
 		})
 	})
+	if err == nil && s.invalidator != nil {
+		s.invalidator.InvalidateUser(actor.ClerkUserID)
+	}
 	return ws, role, err
 }
 
@@ -422,11 +435,15 @@ func (s *WorkspaceService) UpdateMemberRole(ctx context.Context, workspaceID, me
 			RequestID:   logger.RequestIDFromContext(txCtx),
 		})
 	})
+	if err == nil && s.invalidator != nil {
+		s.invalidator.InvalidateUser(updated.UserID)
+	}
 	return updated, err
 }
 
 func (s *WorkspaceService) RemoveMember(ctx context.Context, workspaceID, memberID, actorID string) error {
-	return s.txm.WithTx(ctx, func(txCtx context.Context) error {
+	var targetUID string
+	err := s.txm.WithTx(ctx, func(txCtx context.Context) error {
 		if _, _, err := s.Authorize(txCtx, workspaceID, actorID, domain.PermMembersManage, false); err != nil {
 			return err
 		}
@@ -434,6 +451,7 @@ func (s *WorkspaceService) RemoveMember(ctx context.Context, workspaceID, member
 		if err != nil {
 			return err
 		}
+		targetUID = removedUID
 		return s.audits.Append(txCtx, repository.AuditEntry{
 			WorkspaceID: workspaceID,
 			ActorUserID: actorID,
@@ -443,10 +461,14 @@ func (s *WorkspaceService) RemoveMember(ctx context.Context, workspaceID, member
 			RequestID:   logger.RequestIDFromContext(txCtx),
 		})
 	})
+	if err == nil && s.invalidator != nil && targetUID != "" {
+		s.invalidator.InvalidateUser(targetUID)
+	}
+	return err
 }
 
 func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, workspaceID, actorID string) error {
-	return s.txm.WithTx(ctx, func(txCtx context.Context) error {
+	err := s.txm.WithTx(ctx, func(txCtx context.Context) error {
 		if _, _, err := s.Authorize(txCtx, workspaceID, actorID, domain.PermResourceRead, false); err != nil {
 			return err
 		}
@@ -462,6 +484,10 @@ func (s *WorkspaceService) LeaveWorkspace(ctx context.Context, workspaceID, acto
 			RequestID:   logger.RequestIDFromContext(txCtx),
 		})
 	})
+	if err == nil && s.invalidator != nil {
+		s.invalidator.InvalidateUser(actorID)
+	}
+	return err
 }
 
 func (s *WorkspaceService) TransferAdmin(ctx context.Context, workspaceID, actorID, targetUserID, confirmSlug string) (domain.Workspace, error) {
@@ -491,6 +517,10 @@ func (s *WorkspaceService) TransferAdmin(ctx context.Context, workspaceID, actor
 			RequestID:   logger.RequestIDFromContext(txCtx),
 		})
 	})
+	if err == nil && s.invalidator != nil {
+		s.invalidator.InvalidateUser(actorID)
+		s.invalidator.InvalidateUser(targetUserID)
+	}
 	return updated, err
 }
 

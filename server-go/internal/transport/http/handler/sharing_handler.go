@@ -80,11 +80,10 @@ func (h *SharingHandler) List(w http.ResponseWriter, r *http.Request) error {
 	rType := domain.ShareResourceType(strings.TrimSpace(r.URL.Query().Get("resourceType")))
 	rID := strings.TrimSpace(r.URL.Query().Get("resourceId"))
 	orgID := strings.TrimSpace(r.Header.Get("x-org-id"))
-	links, err := h.repo.ListForResource(r.Context(), id.ClerkUserID, orgID, rType, rID)
+	links, quota, err := h.repo.ListForResourceWithQuota(r.Context(), id.ClerkUserID, orgID, rType, rID)
 	if err != nil {
 		return err
 	}
-	quota := h.repo.QuotaInfo(r.Context(), id.ClerkUserID, orgID)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"shareLinks": links,
 		"shareQuota": quota,

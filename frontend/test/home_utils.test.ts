@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import { cn } from '../src/utils/cn';
 import { formatBytes, formatNumber } from '../src/utils/formatters';
 import { validatePdfFile } from '../src/utils/fileValidation';
-import { resolvePlans } from '../src/features/home/data/pricing.data';
+import { PLAN_COMPARISON_SECTIONS, resolvePlans, resolvePlansFromCatalog } from '../src/features/home/data/pricing.data';
 import { computeSpreadPair, computeSpreadDimensions } from '../src/utils/spreadLayout';
 
 console.log('Running Frontend Home & Utilities Unit Tests...');
@@ -89,6 +89,45 @@ assert.strictEqual(plans[0].tier, 'free');
 assert.strictEqual(plans[1].tier, 'standard');
 assert.strictEqual(plans[1].popular, true);
 assert.strictEqual(plans[2].tier, 'enterprise');
+assert.ok(plans[0].featureItems.length >= 7);
+assert.ok(plans[1].featureItems.length >= 9);
+assert.ok(plans[2].featureItems.length >= 8);
+assert.ok(PLAN_COMPARISON_SECTIONS.length >= 5);
+
+const fallbackCatalogPlans = resolvePlansFromCatalog([
+  {
+    slug: 'free',
+    name: 'Free',
+    tagline: 'Starter',
+    badgeText: null,
+    isPopular: false,
+    isActive: true,
+    sortOrder: 1,
+    currency: 'INR',
+    monthlyPricePaise: 0,
+    annualPricePaise: 0,
+    annualDiscountPct: 0,
+    razorpayMonthlyPlanId: null,
+    razorpayAnnualPlanId: null,
+    defaultPaidRole: 'viewer',
+    allowedRoles: ['viewer'],
+    maxEbooksLifetime: 3,
+    canShareLinks: false,
+    dailyShareLimit: 0,
+    storageLimitMb: 1024,
+    canCreateOrgs: false,
+    removeWatermark: false,
+    customBranding: false,
+    passwordProtect: false,
+    readerTelemetry: false,
+    features: []
+  }
+]);
+assert.ok(fallbackCatalogPlans[0].featureItems.length >= 7);
+assert.strictEqual(
+  fallbackCatalogPlans[0].featureItems.find((f) => f.key === 'sharing')?.included,
+  false
+);
 
 assert.deepStrictEqual(computeSpreadPair(1, 6), [1, 2]);
 assert.deepStrictEqual(computeSpreadPair(2, 6), [1, 2]);

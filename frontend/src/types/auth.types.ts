@@ -87,6 +87,8 @@ export interface AccessSnapshot {
 export interface DynamicPlanFeature {
   key: string;
   label: string;
+  detail?: string;
+  category?: string;
   included: boolean;
 }
 

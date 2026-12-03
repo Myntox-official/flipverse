@@ -56,6 +56,15 @@ func New(status int, code Code, message string) *AppError {
 	return &AppError{Status: status, Code: code, Message: message}
 }
 
+// WithCause attaches the underlying root-cause error for internal structured logs
+// without exposing internal DB/network details to the HTTP client response.
+func (e *AppError) WithCause(err error) *AppError {
+	if e != nil && err != nil {
+		e.Cause = err
+	}
+	return e
+}
+
 func Validation(message string, fields ...FieldError) *AppError {
 	for i := range fields {
 		if fields[i].Code == "" {

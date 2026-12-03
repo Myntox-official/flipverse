@@ -11,13 +11,20 @@ import (
 	"flipbook/server-go/internal/repository"
 )
 
+// AuthCacheInvalidator evicts cached user/org authorization state after out-of-band mutations.
+type AuthCacheInvalidator interface {
+	InvalidateUser(userID string)
+	InvalidateAll()
+}
+
 // WebhookService processes verified Clerk Svix events idempotently inside a transaction,
 // recording failures into webhook_dead_letters for inspection and replay.
 type WebhookService struct {
-	txm        TxRunner
-	ledger     *repository.WebhookEventRepo
-	users      *repository.UserRepo
-	workspaces *repository.WorkspaceRepo
+	txm         TxRunner
+	ledger      *repository.WebhookEventRepo
+	users       *repository.UserRepo
+	workspaces  *repository.WorkspaceRepo
+	invalidator AuthCacheInvalidator
 }
 
 // NewWebhookService constructs a WebhookService.
@@ -32,6 +39,12 @@ func NewWebhookService(txm TxRunner, ledger *repository.WebhookEventRepo, users 
 // WithWorkspaces enables automatic personal workspace provisioning on Clerk user.created webhooks.
 func (s *WebhookService) WithWorkspaces(ws *repository.WorkspaceRepo) *WebhookService {
 	s.workspaces = ws
+	return s
+}
+
+// WithAuthInvalidator registers an AuthService cache invalidator for Clerk identity/membership webhooks.
+func (s *WebhookService) WithAuthInvalidator(inv AuthCacheInvalidator) *WebhookService {
+	s.invalidator = inv
 	return s
 }
 
@@ -207,6 +220,23 @@ func (s *WebhookService) ProcessClerkEvent(ctx context.Context, evt clerk.Webhoo
 			slog.Int64("duration_ms", time.Since(started).Milliseconds()),
 		)
 		return false, err
+	}
+
+	if processed && s.invalidator != nil {
+		switch evt.Type {
+		case "user.created", "user.updated", "user.deleted":
+			if entityID != "" {
+				s.invalidator.InvalidateUser(entityID)
+			}
+		case "organization.created", "organization.updated", "organization.deleted":
+			s.invalidator.InvalidateAll()
+		case "organizationMembership.created", "organizationMembership.updated", "organizationMembership.deleted":
+			if pubUser, ok := evt.Data["public_user_data"].(map[string]any); ok {
+				if uid, _ := pubUser["user_id"].(string); uid != "" {
+					s.invalidator.InvalidateUser(uid)
+				}
+			}
+		}
 	}
 
 	slog.Info("clerk_webhook_sync",

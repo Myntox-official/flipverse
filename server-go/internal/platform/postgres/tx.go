@@ -47,6 +47,15 @@ func (m *TxManager) Conn(ctx context.Context) DBTX {
 	return m.pool
 }
 
+// InTx reports whether ctx carries an active database transaction (not safe for concurrent queries).
+func (m *TxManager) InTx(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	tx, ok := ctx.Value(txCtxKey{}).(pgx.Tx)
+	return ok && tx != nil
+}
+
 // WithTx runs fn inside a single transaction, rolling back on error or panic.
 func (m *TxManager) WithTx(ctx context.Context, fn func(ctx context.Context) error) error {
 	if m.pool == nil {

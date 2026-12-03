@@ -8,8 +8,10 @@ import (
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/domain"
+	"flipbook/server-go/internal/platform/logger"
 	"flipbook/server-go/internal/platform/postgres"
 	"flipbook/server-go/internal/util"
+	"golang.org/x/sync/errgroup"
 )
 
 const MaxCollectionDepth = 3
@@ -95,11 +97,17 @@ func (r *CollectionRepo) List(ctx context.Context, userID, orgID string) (domain
 		}, nil
 	}
 
-	qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	t0 := time.Now()
+	defer func() { logger.RecordStage(ctx, "collections_db", time.Since(t0)) }()
+
+	qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	var totalCount, unfiledCount int
-	if err := conn.QueryRow(qCtx, `
+	var list []domain.Collection
+
+	fetchCounts := func(cCtx context.Context) error {
+		return conn.QueryRow(cCtx, `
 		SELECT
 			COUNT(*)::int,
 			COUNT(*) FILTER (WHERE collection_id IS NULL)::int
@@ -108,11 +116,11 @@ func (r *CollectionRepo) List(ctx context.Context, userID, orgID string) (domain
 			($2 <> '' AND (workspace_id = $2::uuid OR org_id = $2::uuid))
 			OR ($2 = '' AND user_id = $1 AND org_id IS NULL)
 		)`, userID, orgID,
-	).Scan(&totalCount, &unfiledCount); err != nil {
-		return domain.CollectionListResponse{}, postgres.MapError(err, "")
+		).Scan(&totalCount, &unfiledCount)
 	}
 
-	rows, err := conn.Query(qCtx, `
+	fetchTree := func(cCtx context.Context) error {
+		rows, err := conn.Query(cCtx, `
 		WITH RECURSIVE tree AS (
 			SELECT id, user_id, organization_id, parent_id, name, color, created_at, updated_at, 1 AS depth
 			FROM public.collections
@@ -133,32 +141,55 @@ func (r *CollectionRepo) List(ctx context.Context, userID, orgID string) (domain
 			ON f.collection_id = t.id AND f.deleted_at IS NULL
 		GROUP BY t.id, t.user_id, t.organization_id, t.parent_id, t.name, t.color, t.depth, t.created_at, t.updated_at
 		ORDER BY t.depth ASC, lower(t.name) ASC`,
-		userID, orgID,
-	)
-	if err != nil {
-		return domain.CollectionListResponse{}, postgres.MapError(err, "")
-	}
-	defer rows.Close()
+			userID, orgID,
+		)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
 
-	list := make([]domain.Collection, 0)
-	for rows.Next() {
-		var c domain.Collection
-		var createdAt, updatedAt time.Time
-		if err := rows.Scan(
-			&c.ID, &c.UserID, &c.OrganizationID, &c.ParentID, &c.Name, &c.Color, &c.Depth,
-			&c.BookCount, &createdAt, &updatedAt,
-		); err != nil {
+		local := make([]domain.Collection, 0)
+		for rows.Next() {
+			var c domain.Collection
+			var createdAt, updatedAt time.Time
+			if err := rows.Scan(
+				&c.ID, &c.UserID, &c.OrganizationID, &c.ParentID, &c.Name, &c.Color, &c.Depth,
+				&c.BookCount, &createdAt, &updatedAt,
+			); err != nil {
+				return err
+			}
+			c.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
+			c.UpdatedAt = updatedAt.UTC().Format(time.RFC3339Nano)
+			local = append(local, c)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		list = local
+		return nil
+	}
+
+	if r.txm.InTx(ctx) {
+		if err := fetchCounts(qCtx); err != nil {
 			return domain.CollectionListResponse{}, postgres.MapError(err, "")
 		}
-		c.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
-		c.UpdatedAt = updatedAt.UTC().Format(time.RFC3339Nano)
-		list = append(list, c)
+		if err := fetchTree(qCtx); err != nil {
+			return domain.CollectionListResponse{}, postgres.MapError(err, "")
+		}
+	} else {
+		g, gCtx := errgroup.WithContext(qCtx)
+		g.Go(func() error { return fetchCounts(gCtx) })
+		g.Go(func() error { return fetchTree(gCtx) })
+		if err := g.Wait(); err != nil {
+			return domain.CollectionListResponse{}, postgres.MapError(err, "")
+		}
 	}
+
 	return domain.CollectionListResponse{
 		Collections:  list,
 		TotalCount:   totalCount,
 		UnfiledCount: unfiledCount,
-	}, postgres.MapError(rows.Err(), "")
+	}, nil
 }
 
 func (r *CollectionRepo) memDepthLocked(id string) int {

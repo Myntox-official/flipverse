@@ -16,6 +16,7 @@ import {
   AnimatedTrashIcon
 } from '../icons/animated';
 import { useAnimatedIcon } from '../icons/motion-icon-kit';
+import { prefetchFlipbook } from '../../hooks/usePrefetchFlipbook';
 import type { Flipbook, PlanTier } from '../../types';
 import { cn } from '../../utils/cn';
 
@@ -553,6 +554,12 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
     }
     return undefined;
   }, [canShare, dailyShareUsageText, flipbook, isDraft, isEnterpriseViewer, isFreePlan, plan]);
+
+  useEffect(() => {
+    if (open && flipbook) {
+      void prefetchFlipbook(flipbook, 'all');
+    }
+  }, [open, flipbook]);
 
   if (typeof document === 'undefined') return null;
 

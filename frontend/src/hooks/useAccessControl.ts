@@ -9,6 +9,7 @@ export function useAccessControl() {
   return {
     isLoaded: ctx.isLoaded,
     isSignedIn: ctx.isSignedIn,
+    scopeKey: ctx.scopeKey,
     isSuspended: ctx.isSuspended,
     plan: ctx.plan,
     role: ctx.userRole,

@@ -1,7 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { ClerkProvider } from '@clerk/react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
+import { queryClient } from './lib/query-client';
 import { flipverseClerkAppearance, flipverseClerkLocalization } from './features/auth/config/clerkAppearance';
 import { RbacProvider } from './features/auth/hooks/useRbacContext';
 import { RootErrorBoundary } from './components/Errors/ErrorBoundaries';
@@ -25,9 +27,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         appearance={flipverseClerkAppearance}
         localization={flipverseClerkLocalization}
       >
-        <RbacProvider>
-          <App />
-        </RbacProvider>
+        <QueryClientProvider client={queryClient}>
+          <RbacProvider>
+            <App />
+          </RbacProvider>
+        </QueryClientProvider>
       </ClerkProvider>
     </RootErrorBoundary>
   </React.StrictMode>

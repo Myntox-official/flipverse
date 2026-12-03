@@ -4,16 +4,26 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/config"
 	"flipbook/server-go/internal/domain"
 	"flipbook/server-go/internal/platform/clerk"
+	"flipbook/server-go/internal/platform/logger"
 	"flipbook/server-go/internal/platform/r2"
 	"flipbook/server-go/internal/repository"
 	"flipbook/server-go/internal/util"
+	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
+)
+
+const (
+	authAccessCacheTTL        = 20 * time.Second
+	authAccessCacheMaxEntries = 2048
 )
 
 // TxRunner runs callbacks inside an atomic database transaction.
@@ -21,16 +31,30 @@ type TxRunner interface {
 	WithTx(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
+type txStateChecker interface {
+	InTx(ctx context.Context) bool
+}
+
+type accessCacheEntry struct {
+	snap      AccessSnapshot
+	expiresAt time.Time
+}
+
 // AuthService orchestrates user access hydration, account deletion, and Clerk OAuth tokens.
 type AuthService struct {
-	cfg          config.Config
-	txm          TxRunner
-	users        *repository.UserRepo
-	workspaces   *repository.WorkspaceRepo
-	clerk        *clerk.Client
-	r2           *r2.Client
-	shareCountFn func(userID string) int
-	jitGroup     singleflight.Group
+	cfg             config.Config
+	txm             TxRunner
+	users           *repository.UserRepo
+	workspaces      *repository.WorkspaceRepo
+	clerk           *clerk.Client
+	r2              *r2.Client
+	shareCountFn    func(userID string) int
+	shareCountCtxFn func(ctx context.Context, userID string) int
+	jitGroup        singleflight.Group
+	snapGroup       singleflight.Group
+	cacheMu         sync.RWMutex
+	snapCache       map[string]accessCacheEntry
+	cacheGen        atomic.Uint64
 }
 
 // WithR2 attaches an R2 client for object cleanup during account erasure.
@@ -45,6 +69,12 @@ func (s *AuthService) WithShareCountFn(fn func(userID string) int) *AuthService 
 	return s
 }
 
+// WithShareCountContextFn attaches a request-context-aware live share-usage counter.
+func (s *AuthService) WithShareCountContextFn(fn func(ctx context.Context, userID string) int) *AuthService {
+	s.shareCountCtxFn = fn
+	return s
+}
+
 // NewAuthService constructs an AuthService.
 func NewAuthService(
 	cfg config.Config,
@@ -53,13 +83,85 @@ func NewAuthService(
 	workspaces *repository.WorkspaceRepo,
 	clerkClient *clerk.Client,
 ) *AuthService {
-	return &AuthService{
+	svc := &AuthService{
 		cfg:        cfg,
 		txm:        txm,
 		users:      users,
 		workspaces: workspaces,
 		clerk:      clerkClient,
+		snapCache:  make(map[string]accessCacheEntry),
 	}
+	if users != nil {
+		users.SetInvalidator(svc.InvalidateUser)
+	}
+	return svc
+}
+
+// InvalidateUser immediately evicts cached entitlements/snapshots for userID across all scopes.
+func (s *AuthService) InvalidateUser(userID string) {
+	if s == nil || userID == "" {
+		return
+	}
+	s.cacheGen.Add(1)
+	s.jitGroup.Forget(userID)
+	prefix := userID + "\x00"
+	s.cacheMu.Lock()
+	for k := range s.snapCache {
+		if strings.HasPrefix(k, prefix) {
+			delete(s.snapCache, k)
+			s.snapGroup.Forget(k)
+		}
+	}
+	s.cacheMu.Unlock()
+}
+
+// InvalidateAll clears all cached access snapshots (e.g., on organization-wide membership or billing updates).
+func (s *AuthService) InvalidateAll() {
+	if s == nil {
+		return
+	}
+	s.cacheGen.Add(1)
+	s.cacheMu.Lock()
+	for k := range s.snapCache {
+		delete(s.snapCache, k)
+		s.snapGroup.Forget(k)
+	}
+	s.cacheMu.Unlock()
+}
+
+func (s *AuthService) getCachedSnapshot(key string, now time.Time) (AccessSnapshot, bool) {
+	s.cacheMu.RLock()
+	entry, ok := s.snapCache[key]
+	s.cacheMu.RUnlock()
+	if !ok || now.After(entry.expiresAt) {
+		return AccessSnapshot{}, false
+	}
+	return entry.snap, true
+}
+
+func (s *AuthService) setCachedSnapshot(key string, snap AccessSnapshot, now time.Time, expectedGen uint64) {
+	if s.cacheGen.Load() != expectedGen {
+		return
+	}
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if s.cacheGen.Load() != expectedGen {
+		return
+	}
+	if s.snapCache == nil {
+		s.snapCache = make(map[string]accessCacheEntry)
+	}
+	if len(s.snapCache) >= authAccessCacheMaxEntries {
+		for k, v := range s.snapCache {
+			if now.After(v.expiresAt) {
+				delete(s.snapCache, k)
+			}
+		}
+		if len(s.snapCache) >= authAccessCacheMaxEntries {
+			s.snapCache = make(map[string]accessCacheEntry)
+		}
+	}
+	s.snapCache[key] = accessCacheEntry{snap: snap, expiresAt: now.Add(authAccessCacheTTL)}
 }
 
 // AccessSnapshot matches the /api/auth/me/access frontend contract.
@@ -77,179 +179,253 @@ type AccessSnapshot struct {
 // GetAccessSnapshot hydrates the authenticated user's profile, workspaces, and effective permissions,
 // auto-provisioning and syncing public.profiles + personal workspace into Neon PostgreSQL on first sign-in.
 func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdentity, orgIDs ...string) (AccessSnapshot, error) {
-	u, err := s.users.GetByID(ctx, id.ClerkUserID)
-	if err != nil || u.Email == "" || u.Name == "" {
-		res, sfErr, _ := s.jitGroup.Do(id.ClerkUserID, func() (any, error) {
-			started := time.Now()
-			email, name := id.Email, id.Name
-			if (email == "" || name == "") && s.clerk != nil && s.cfg.ClerkSecretKey != "" {
-				apiCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-				cEmail, cName, fetchErr := s.clerk.FetchUserProfile(apiCtx, id.ClerkUserID)
-				cancel()
-				if fetchErr == nil {
-					if email == "" {
-						email = cEmail
-					}
-					if name == "" {
-						name = cName
-					}
-				}
-			}
-			if _, upsertErr := s.users.UpsertClerkIdentity(ctx, id.ClerkUserID, email, name, "", id.EmailVerified, time.Now().UTC()); upsertErr != nil {
-				slog.Warn("clerk_jit_sync",
-					slog.String("clerk_user_id", id.ClerkUserID),
-					slog.String("sync_source", "jit"),
-					slog.String("outcome", "failed"),
-					slog.Int64("duration_ms", time.Since(started).Milliseconds()),
-				)
-				return domain.User{}, upsertErr
-			}
-			synced, getErr := s.users.GetByID(ctx, id.ClerkUserID)
-			if getErr == nil {
-				slog.Info("clerk_jit_sync",
-					slog.String("clerk_user_id", id.ClerkUserID),
-					slog.String("sync_source", "jit"),
-					slog.String("outcome", "synced"),
-					slog.Int64("duration_ms", time.Since(started).Milliseconds()),
-				)
-			}
-			return synced, getErr
-		})
-		if sfErr != nil {
-			return AccessSnapshot{}, sfErr
-		}
-		if synced, ok := res.(domain.User); ok && synced.ID != "" {
-			u = synced
-		}
-	}
-	if u.IsSuspended {
-		return AccessSnapshot{}, apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
-	}
-
-	ws, _, err := s.workspaces.EnsurePersonal(ctx, id.ClerkUserID, u.Email, u.Name)
-	if err != nil {
-		return AccessSnapshot{}, err
-	}
-	summaries, err := s.workspaces.ListForUser(ctx, id.ClerkUserID)
-	if err != nil {
-		return AccessSnapshot{}, err
-	}
-
+	t0 := time.Now()
 	requestedOrgID := ""
 	if len(orgIDs) > 0 {
-		requestedOrgID = orgIDs[0]
+		requestedOrgID = strings.TrimSpace(orgIDs[0])
 	}
-
-	var activeOrg any
-	effectiveRole := u.Role
-	orgs := make([]any, 0)
-	for _, sum := range summaries {
-		if sum.Workspace.Type == domain.WorkspaceEnterprise {
-			orgs = append(orgs, map[string]any{
-				"id":            sum.Workspace.ID,
-				"name":          sum.Workspace.Name,
-				"slug":          sum.Workspace.Slug,
-				"role":          sum.Role,
-				"status":        "active",
-				"billingStatus": sum.Workspace.SubscriptionStatus,
-			})
-			if requestedOrgID != "" && sum.Workspace.ID == requestedOrgID {
-				billingStatus := "active"
-				if sum.Workspace.IsFrozen() {
-					billingStatus = "frozen"
-				}
-				activeOrg = map[string]any{
-					"orgId":         sum.Workspace.ID,
-					"orgName":       sum.Workspace.Name,
-					"orgSlug":       sum.Workspace.Slug,
-					"role":          sum.Role,
-					"status":        "active",
-					"billingStatus": billingStatus,
-					"adminUserId":   sum.Workspace.OwnerUserID,
-				}
-				effectiveRole = sum.Role
-			}
+	cacheKey := id.ClerkUserID + "\x00" + requestedOrgID
+	inTx := false
+	if tc, ok := s.txm.(txStateChecker); ok && tc.InTx(ctx) {
+		inTx = true
+	}
+	if !inTx {
+		if cached, ok := s.getCachedSnapshot(cacheKey, t0); ok {
+			logger.RecordStage(ctx, "auth_cache", time.Since(t0))
+			return cached, nil
 		}
 	}
 
-	plan := ws.Plan
-	if u.Plan != "" && u.Plan != domain.PlanFree {
-		plan = u.Plan
+	loadSnapshot := func(workCtx context.Context) (AccessSnapshot, error) {
+		genBefore := s.cacheGen.Load()
+		uStart := time.Now()
+		u, err := s.users.GetByID(workCtx, id.ClerkUserID)
+		if err != nil || u.Email == "" || u.Name == "" {
+			res, sfErr, _ := s.jitGroup.Do(id.ClerkUserID, func() (any, error) {
+				started := time.Now()
+				email, name := id.Email, id.Name
+				if (email == "" || name == "") && s.clerk != nil && s.cfg.ClerkSecretKey != "" {
+					apiCtx, cancel := context.WithTimeout(workCtx, 5*time.Second)
+					cEmail, cName, fetchErr := s.clerk.FetchUserProfile(apiCtx, id.ClerkUserID)
+					cancel()
+					if fetchErr == nil {
+						if email == "" {
+							email = cEmail
+						}
+						if name == "" {
+							name = cName
+						}
+					}
+				}
+				if _, upsertErr := s.users.UpsertClerkIdentity(workCtx, id.ClerkUserID, email, name, "", id.EmailVerified, time.Now().UTC()); upsertErr != nil {
+					slog.Warn("clerk_jit_sync",
+						slog.String("clerk_user_id", id.ClerkUserID),
+						slog.String("sync_source", "jit"),
+						slog.String("outcome", "failed"),
+						slog.Int64("duration_ms", time.Since(started).Milliseconds()),
+					)
+					return domain.User{}, upsertErr
+				}
+				synced, getErr := s.users.GetByID(workCtx, id.ClerkUserID)
+				if getErr == nil {
+					slog.Info("clerk_jit_sync",
+						slog.String("clerk_user_id", id.ClerkUserID),
+						slog.String("sync_source", "jit"),
+						slog.String("outcome", "synced"),
+						slog.Int64("duration_ms", time.Since(started).Milliseconds()),
+					)
+				}
+				return synced, getErr
+			})
+			if sfErr != nil {
+				return AccessSnapshot{}, sfErr
+			}
+			if synced, ok := res.(domain.User); ok && synced.ID != "" {
+				u = synced
+			}
+		}
+		logger.RecordStage(ctx, "auth_user", time.Since(uStart))
+		if u.IsSuspended {
+			return AccessSnapshot{}, apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+		}
+
+		fanStart := time.Now()
+		var summaries []repository.WorkspaceSummary
+		var ebooksUsed int
+		var storageUsedBytes int64
+		var sharesUsedToday int
+
+		fetchWorkspaces := func(c context.Context) error {
+			var listErr error
+			summaries, listErr = s.workspaces.ListForUser(c, id.ClerkUserID)
+			return listErr
+		}
+		fetchUsage := func(c context.Context) error {
+			ebooksUsed, storageUsedBytes, _ = s.users.GetUsageStats(c, u.ID)
+			return nil
+		}
+		fetchShares := func(c context.Context) error {
+			if s.shareCountCtxFn != nil {
+				sharesUsedToday = s.shareCountCtxFn(c, u.ID)
+			} else if s.shareCountFn != nil {
+				sharesUsedToday = s.shareCountFn(u.ID)
+			}
+			return nil
+		}
+
+		if inTx {
+			if err := fetchWorkspaces(workCtx); err != nil {
+				return AccessSnapshot{}, err
+			}
+			_ = fetchUsage(workCtx)
+			_ = fetchShares(workCtx)
+		} else {
+			g, gCtx := errgroup.WithContext(workCtx)
+			g.Go(func() error { return fetchWorkspaces(gCtx) })
+			g.Go(func() error { return fetchUsage(gCtx) })
+			g.Go(func() error { return fetchShares(gCtx) })
+			if err := g.Wait(); err != nil {
+				return AccessSnapshot{}, err
+			}
+		}
+		logger.RecordStage(ctx, "auth_fanout", time.Since(fanStart))
+
+		var ws domain.Workspace
+		foundPersonal := false
+		var activeOrg any
+		effectiveRole := u.Role
+		orgs := make([]any, 0)
+		for _, sum := range summaries {
+			if sum.Workspace.Type == domain.WorkspacePersonal {
+				ws = sum.Workspace
+				foundPersonal = true
+			} else if sum.Workspace.Type == domain.WorkspaceEnterprise {
+				orgs = append(orgs, map[string]any{
+					"id":            sum.Workspace.ID,
+					"name":          sum.Workspace.Name,
+					"slug":          sum.Workspace.Slug,
+					"role":          sum.Role,
+					"status":        "active",
+					"billingStatus": sum.Workspace.SubscriptionStatus,
+				})
+				if requestedOrgID != "" && sum.Workspace.ID == requestedOrgID {
+					billingStatus := "active"
+					if sum.Workspace.IsFrozen() {
+						billingStatus = "frozen"
+					}
+					activeOrg = map[string]any{
+						"orgId":         sum.Workspace.ID,
+						"orgName":       sum.Workspace.Name,
+						"orgSlug":       sum.Workspace.Slug,
+						"role":          sum.Role,
+						"status":        "active",
+						"billingStatus": billingStatus,
+						"adminUserId":   sum.Workspace.OwnerUserID,
+					}
+					effectiveRole = sum.Role
+				}
+			}
+		}
+
+		if !foundPersonal {
+			var epErr error
+			ws, _, epErr = s.workspaces.EnsurePersonal(workCtx, id.ClerkUserID, u.Email, u.Name)
+			if epErr != nil {
+				return AccessSnapshot{}, epErr
+			}
+		}
+
+		plan := ws.Plan
+		if u.Plan != "" && u.Plan != domain.PlanFree {
+			plan = u.Plan
+		}
+
+		perms := effectivePermissionsForPlanAndRole(plan, effectiveRole)
+
+		var dailyLimit any = 0
+		var maxLifetimeEbooks any = 3
+		var storageLimitBytes int64 = 1 << 30 // 1 GB
+		if plan == domain.PlanStandard {
+			dailyLimit = domain.StandardDailyShareLimit
+			maxLifetimeEbooks = nil
+			storageLimitBytes = 25 << 30
+		} else if plan == domain.PlanEnterprise {
+			dailyLimit = nil
+			maxLifetimeEbooks = nil
+			storageLimitBytes = 250 << 30
+		}
+
+		var sharesRemainingToday any = dailyLimit
+		if limitInt, ok := dailyLimit.(int); ok {
+			sharesRemainingToday = max(0, limitInt-sharesUsedToday)
+		}
+
+		var ebooksRemaining any
+		if maxLifetimeEbooks != nil {
+			ebooksRemaining = max(0, 3-ebooksUsed)
+		}
+
+		nowUTC := time.Now().UTC()
+		resetsAtUTC := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day()+1, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
+
+		snap := AccessSnapshot{
+			User: map[string]any{
+				"id":                   u.ID,
+				"name":                 u.Name,
+				"email":                u.Email,
+				"plan":                 plan,
+				"role":                 effectiveRole,
+				"status":               "active",
+				"isSuspended":          u.IsSuspended,
+				"ebooksGeneratedCount": ebooksUsed,
+				"storageUsedBytes":     storageUsedBytes,
+				"billingStatus":        u.BillingStatus,
+			},
+			PlanConfig: map[string]any{
+				"slug":            plan,
+				"canShareLinks":   plan != domain.PlanFree,
+				"dailyShareLimit": dailyLimit,
+			},
+			Organization:    activeOrg,
+			Organizations:   orgs,
+			SharesUsedToday: sharesUsedToday,
+			ShareQuota: map[string]any{
+				"usedToday":   sharesUsedToday,
+				"dailyLimit":  dailyLimit,
+				"resetsAtUtc": resetsAtUTC,
+			},
+			Permissions: perms,
+			Quotas: map[string]any{
+				"maxLifetimeEbooks":    maxLifetimeEbooks,
+				"ebooksUsed":           ebooksUsed,
+				"ebooksRemaining":      ebooksRemaining,
+				"dailyShareLimit":      dailyLimit,
+				"sharesUsedToday":      sharesUsedToday,
+				"sharesRemainingToday": sharesRemainingToday,
+				"resetsAtUtc":          resetsAtUTC,
+				"allowOrgs":            plan == domain.PlanEnterprise,
+				"storageUsedBytes":     storageUsedBytes,
+				"storageLimitBytes":    storageLimitBytes,
+			},
+		}
+		if !inTx {
+			s.setCachedSnapshot(cacheKey, snap, time.Now(), genBefore)
+		}
+		return snap, nil
 	}
 
-	perms := effectivePermissionsForPlanAndRole(plan, effectiveRole)
-
-	var dailyLimit any = 0
-	var maxLifetimeEbooks any = 3
-	var storageLimitBytes int64 = 1 << 30 // 1 GB
-	if plan == domain.PlanStandard {
-		dailyLimit = domain.StandardDailyShareLimit
-		maxLifetimeEbooks = nil
-		storageLimitBytes = 25 << 30
-	} else if plan == domain.PlanEnterprise {
-		dailyLimit = nil
-		maxLifetimeEbooks = nil
-		storageLimitBytes = 250 << 30
+	if inTx {
+		return loadSnapshot(ctx)
 	}
-
-	sharesUsedToday := 0
-	if s.shareCountFn != nil {
-		sharesUsedToday = s.shareCountFn(u.ID)
+	res, err, _ := s.snapGroup.Do(cacheKey, func() (any, error) {
+		sfCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return loadSnapshot(sfCtx)
+	})
+	if err != nil {
+		return AccessSnapshot{}, err
 	}
-	var sharesRemainingToday any = dailyLimit
-	if limitInt, ok := dailyLimit.(int); ok {
-		sharesRemainingToday = max(0, limitInt-sharesUsedToday)
-	}
-
-	ebooksUsed, storageUsedBytes, _ := s.users.GetUsageStats(ctx, u.ID)
-	var ebooksRemaining any
-	if maxLifetimeEbooks != nil {
-		ebooksRemaining = max(0, 3-ebooksUsed)
-	}
-
-	nowUTC := time.Now().UTC()
-	resetsAtUTC := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day()+1, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
-
-	return AccessSnapshot{
-		User: map[string]any{
-			"id":                   u.ID,
-			"name":                 u.Name,
-			"email":                u.Email,
-			"plan":                 plan,
-			"role":                 effectiveRole,
-			"status":               "active",
-			"isSuspended":          u.IsSuspended,
-			"ebooksGeneratedCount": ebooksUsed,
-			"storageUsedBytes":     storageUsedBytes,
-			"billingStatus":        u.BillingStatus,
-		},
-		PlanConfig: map[string]any{
-			"slug":            plan,
-			"canShareLinks":   plan != domain.PlanFree,
-			"dailyShareLimit": dailyLimit,
-		},
-		Organization:    activeOrg,
-		Organizations:   orgs,
-		SharesUsedToday: sharesUsedToday,
-		ShareQuota: map[string]any{
-			"usedToday":   sharesUsedToday,
-			"dailyLimit":  dailyLimit,
-			"resetsAtUtc": resetsAtUTC,
-		},
-		Permissions: perms,
-		Quotas: map[string]any{
-			"maxLifetimeEbooks":    maxLifetimeEbooks,
-			"ebooksUsed":           ebooksUsed,
-			"ebooksRemaining":      ebooksRemaining,
-			"dailyShareLimit":      dailyLimit,
-			"sharesUsedToday":      sharesUsedToday,
-			"sharesRemainingToday": sharesRemainingToday,
-			"resetsAtUtc":          resetsAtUTC,
-			"allowOrgs":            plan == domain.PlanEnterprise,
-			"storageUsedBytes":     storageUsedBytes,
-			"storageLimitBytes":    storageLimitBytes,
-		},
-	}, nil
+	return res.(AccessSnapshot), nil
 }
 
 // GetProviderOAuthToken retrieves a server-side OAuth access token via Clerk SDK v2.
@@ -273,6 +449,7 @@ func (s *AuthService) DeleteAccount(ctx context.Context, clerkUserID string) err
 	}); err != nil {
 		return err
 	}
+	s.InvalidateUser(clerkUserID)
 
 	if s.r2 != nil && s.r2.IsConfigured() && len(r2Keys) > 0 {
 		_ = s.r2.DeleteObjects(ctx, r2Keys)

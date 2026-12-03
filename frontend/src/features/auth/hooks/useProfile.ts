@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useMemo, useCallback } from 'react';
 import { useAuth, useUser } from '@clerk/react';
 import type { UserProfile } from '../../../types/auth.types';
 import { sanitizeText } from '../../../utils/security';
@@ -7,52 +7,38 @@ export function useProfile() {
   const { isLoaded, isSignedIn, userId } = useAuth();
   const { user } = useUser();
 
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const primaryEmail = user?.primaryEmailAddress?.emailAddress || '';
+  const rawFullName = user?.fullName || user?.firstName || user?.username || 'Flipverse Member';
+  const avatarUrl = user?.imageUrl || '';
 
-  const fetchProfile = useCallback(async () => {
-    if (!isLoaded) return;
-
-    if (!isSignedIn || !user || !userId) {
-      setProfile(null);
-      setIsLoading(false);
-      setError(null);
-      return;
+  const profile: UserProfile | null = useMemo(() => {
+    if (!isLoaded || !isSignedIn || !userId) {
+      return null;
     }
-
-    setIsLoading(true);
-    setError(null);
-
-    const email = user.primaryEmailAddress?.emailAddress || '';
-    const fullName = sanitizeText(
-      user.fullName || user.firstName || user.username || 'Flipverse Member',
-      100
-    );
-
-    setProfile({
+    return {
       id: userId,
-      email,
-      fullName,
-      avatarUrl: user.imageUrl,
+      email: primaryEmail,
+      fullName: sanitizeText(rawFullName, 100),
+      avatarUrl,
       role: 'viewer',
       planTier: 'free',
       isSuspended: false,
       ebooksGeneratedCount: 0,
       billingCycle: 'annual',
       storageUsedBytes: 0
-    });
-    setIsLoading(false);
-  }, [isLoaded, isSignedIn, user, userId]);
+    };
+  }, [isLoaded, isSignedIn, userId, primaryEmail, rawFullName, avatarUrl]);
 
-  useEffect(() => {
-    void fetchProfile();
-  }, [fetchProfile]);
+  const refreshProfile = useCallback(async () => {
+    if (user?.reload) {
+      await user.reload().catch(() => {});
+    }
+  }, [user]);
 
   return {
     profile,
-    isLoading,
-    error,
-    refreshProfile: fetchProfile
+    isLoading: !isLoaded,
+    error: null as string | null,
+    refreshProfile
   };
 }

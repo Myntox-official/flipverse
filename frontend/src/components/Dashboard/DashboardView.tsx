@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { motion } from 'motion/react';
 import {
   AlertCircle,
@@ -34,7 +35,9 @@ import { notify as toastNotify } from '../feedback/notify';
 import type { Category, Collection, CollectionColor, Flipbook, Organization, PlanLimits, PlanTier, User } from '../../types';
 import { useAccessControl } from '../../hooks/useAccessControl';
 import { useDebounce } from '../../hooks/useDebounce';
+import { useIdlePrefetchFlipbooks } from '../../hooks/usePrefetchFlipbook';
 import { api } from '../../services/api';
+import { queryClient, queryKeys } from '../../lib/query-client';
 import { rbacApi } from '../../services/rbacApi';
 import { getErrorMessage } from '../../utils/errors';
 import { getCanonicalPublishStatus } from '../../utils/flipbookStatus';
@@ -109,6 +112,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const {
     plan,
     role,
+    scopeKey,
     quotas,
     activeOrg,
     organizations,
@@ -204,9 +208,51 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
-  const [collections, setCollections] = useState<Collection[]>([]);
-  const [collectionsLoading, setCollectionsLoading] = useState(false);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const collectionsQueryKey = useMemo(() => queryKeys.collections.list(scopeKey), [scopeKey]);
+  const categoriesQueryKey = useMemo(() => queryKeys.categories.list(scopeKey), [scopeKey]);
+
+  const collectionsQuery = useQuery<Collection[]>({
+    queryKey: collectionsQueryKey,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const res = await api.getCollections();
+      return res.collections || [];
+    }
+  });
+
+  const categoriesQuery = useQuery<Category[]>({
+    queryKey: categoriesQueryKey,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const res = await api.getCategories();
+      return res.categories || [];
+    }
+  });
+
+  const collections = useMemo(() => collectionsQuery.data ?? [], [collectionsQuery.data]);
+  const collectionsLoading = collectionsQuery.isPending && !collectionsQuery.data;
+  const categories = useMemo(() => categoriesQuery.data ?? [], [categoriesQuery.data]);
+
+  const setCollections = useCallback(
+    (updater: Collection[] | ((prev: Collection[]) => Collection[])) => {
+      queryClient.setQueryData<Collection[]>(collectionsQueryKey, (prev = []) =>
+        typeof updater === 'function' ? updater(prev) : updater
+      );
+    },
+    [collectionsQueryKey]
+  );
+
+  const setCategories = useCallback(
+    (updater: Category[] | ((prev: Category[]) => Category[])) => {
+      queryClient.setQueryData<Category[]>(categoriesQueryKey, (prev = []) =>
+        typeof updater === 'function' ? updater(prev) : updater
+      );
+    },
+    [categoriesQueryKey]
+  );
+
   const [activeCategoryId, setActiveCategoryId] = useState<'all' | string>('all');
   const [organizingBook, setOrganizingBook] = useState<Flipbook | null>(null);
   const [activeCollectionId, setActiveCollectionId] = useState<'all' | 'unfiled' | string>('all');
@@ -225,7 +271,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [sharingCollection, setSharingCollection] = useState<Collection | null>(null);
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string; undo?: () => void } | null>(null);
   const confirm = useConfirm();
-  const collectionsReqRef = useRef(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -249,41 +294,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, [user.id, sortBy, viewMode, showKpiBar, showFoldersInGrid, showFolderBadges, pinnedFolderIds, folderDescriptions]);
 
   const loadCollections = useCallback(async () => {
-    const reqId = ++collectionsReqRef.current;
-    setCollectionsLoading(true);
-    try {
-      const res = await api.getCollections();
-      if (reqId === collectionsReqRef.current) {
-        setCollections(res.collections || []);
-      }
-    } catch {
-      if (reqId === collectionsReqRef.current) {
-        setCollections([]);
-      }
-    } finally {
-      if (reqId === collectionsReqRef.current) {
-        setCollectionsLoading(false);
-      }
-    }
-  }, []);
+    await collectionsQuery.refetch();
+  }, [collectionsQuery]);
 
   const loadCategories = useCallback(async () => {
-    try {
-      const res = await api.getCategories();
-      setCategories(res.categories || []);
-    } catch {
-      setCategories([]);
-    }
-  }, []);
+    await categoriesQuery.refetch();
+  }, [categoriesQuery]);
 
   useEffect(() => {
-    setCollections([]);
-    setCategories([]);
     setActiveCollectionId('all');
     setActiveCategoryId('all');
-    void loadCollections();
-    void loadCategories();
-  }, [user.id, activeOrg?.orgId, loadCollections, loadCategories]);
+  }, [user.id, activeOrg?.orgId]);
 
   const notify = (text: string, kind: 'success' | 'error' = 'success') => {
     if (kind === 'error') {
@@ -313,6 +334,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
     return flipbooks.filter((fb) => !fb.orgId && fb.userId === user.id);
   }, [flipbooks, activeOrg, user.id]);
+
+  useIdlePrefetchFlipbooks(ownedFlipbooks);
 
   const sharedFlipbooks = useMemo(() => {
     if (activeOrg) {

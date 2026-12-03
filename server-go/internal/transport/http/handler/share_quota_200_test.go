@@ -52,6 +52,10 @@ func TestStandardDailyShareLimit200_PlansAndAtomicConcurrency(t *testing.T) {
 		if p["slug"] == "standard" && int(p["dailyShareLimit"].(float64)) != 200 {
 			t.Fatalf("expected GetBillingPlans standard.dailyShareLimit=200, got %v", p["dailyShareLimit"])
 		}
+		feats, ok := p["features"].([]any)
+		if !ok || len(feats) < 7 {
+			t.Fatalf("expected GetBillingPlans %v to include detailed features list (>=7 items), got %v", p["slug"], p["features"])
+		}
 	}
 
 	// 2. Concurrent share creation under StandardDailyShareLimit=200: exactly 200 succeed, 10 fail with QUOTA_EXCEEDED

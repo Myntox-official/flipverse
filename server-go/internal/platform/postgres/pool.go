@@ -23,8 +23,8 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	}
 
 	// Neon serverless scale-to-zero and -pooler tuning
-	cfg.MaxConns = 15
-	cfg.MinConns = 1
+	cfg.MaxConns = 20
+	cfg.MinConns = 2
 	cfg.MaxConnLifetime = 30 * time.Minute
 	cfg.MaxConnIdleTime = 5 * time.Minute
 	cfg.HealthCheckPeriod = 1 * time.Minute

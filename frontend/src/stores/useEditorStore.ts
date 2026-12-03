@@ -11,6 +11,8 @@ import type {
   StyleConfig
 } from '../types';
 import { api } from '../services/api';
+import { queryClient, queryKeys } from '../lib/query-client';
+import { mergeFlipbookUpdate } from '../utils/flipbookMerge';
 import {
   DEFAULT_EDITOR_ZOOM,
   buildDefaultPageManifest,
@@ -164,13 +166,21 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   lastSavedAt: null,
 
   initFromEditorPayload: (payload) => {
-    clearTimers();
     const rawAny = payload as unknown as { ebook?: Flipbook; flipbook?: Flipbook };
     const book = payload.flipbook ?? rawAny.ebook;
     if (!book) return;
-    const styleConfig = payload.styleConfig && Object.keys(payload.styleConfig).length > 0
-      ? payload.styleConfig
-      : mergeStyleConfig(book);
+
+    const cur = get();
+    const sameBook = cur.ebookId === book.id;
+    if (sameBook && (cur.isDirty || cur.isSaving)) {
+      return;
+    }
+
+    clearTimers();
+    const styleConfig =
+      payload.styleConfig && Object.keys(payload.styleConfig).length > 0
+        ? payload.styleConfig
+        : mergeStyleConfig(book);
     const pageManifest =
       payload.pageManifest && payload.pageManifest.length > 0
         ? payload.pageManifest
@@ -186,12 +196,16 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       readerInputConfig: payload.readerInputConfig ?? book.readerInputConfig ?? createDefaultReaderInputConfig(),
       passwordProtected: Boolean(payload.passwordProtected ?? book.passwordProtected),
       interactions: payload.interactions || [],
-      undoStack: [],
-      redoStack: [],
-      selectedInteractionId: null,
-      activeTool: null,
-      currentPageIndex: 0,
-      zoomLevel: DEFAULT_EDITOR_ZOOM,
+      ...(sameBook
+        ? {}
+        : {
+            undoStack: [],
+            redoStack: [],
+            selectedInteractionId: null,
+            activeTool: null,
+            currentPageIndex: 0,
+            zoomLevel: DEFAULT_EDITOR_ZOOM
+          }),
       isDirty: false,
       isSaving: false,
       saveError: null,
@@ -200,6 +214,11 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
   },
 
   initFromFlipbook: (fb) => {
+    const cur = get();
+    const sameBook = cur.ebookId === fb.id;
+    if (sameBook && (cur.isDirty || cur.isSaving)) {
+      return;
+    }
     clearTimers();
     const styleConfig = mergeStyleConfig(fb);
     const pageManifest =
@@ -213,12 +232,16 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       readerInputConfig: fb.readerInputConfig || createDefaultReaderInputConfig(),
       passwordProtected: Boolean(fb.passwordProtected || fb.hasPassword || fb.status === 'password'),
       interactions: fb.interactions || [],
-      undoStack: [],
-      redoStack: [],
-      selectedInteractionId: null,
-      activeTool: null,
-      currentPageIndex: 0,
-      zoomLevel: DEFAULT_EDITOR_ZOOM,
+      ...(sameBook
+        ? {}
+        : {
+            undoStack: [],
+            redoStack: [],
+            selectedInteractionId: null,
+            activeTool: null,
+            currentPageIndex: 0,
+            zoomLevel: DEFAULT_EDITOR_ZOOM
+          }),
       isDirty: false,
       isSaving: false,
       saveError: null,
@@ -255,7 +278,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     if (autoSaveTimer) clearTimeout(autoSaveTimer);
     autoSaveTimer = setTimeout(() => {
       void get().saveNow();
-    }, 1200);
+    }, 600);
   },
 
   updateTitleAndSubtitle: (title, subtitle) => {
@@ -284,7 +307,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
     if (autoSaveTimer) clearTimeout(autoSaveTimer);
     autoSaveTimer = setTimeout(() => {
       void get().saveNow();
-    }, 1200);
+    }, 600);
   },
 
   setPageManifest: (pages, updatedBook) => {
@@ -481,37 +504,55 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
           subtitle: styleConfig.titleCard.subtitle
         });
       }
+      const mergedBook = finalBook ? mergeFlipbookUpdate(flipbook ?? undefined, finalBook) : finalBook;
       const nextBookWithLocal = {
-        ...finalBook,
+        ...mergedBook,
         pageManifest,
         interactions: get().interactions,
         leadFormConfig: get().leadFormConfig,
         readerInputConfig: get().readerInputConfig
       };
+      const mergedStyle: StyleConfig = {
+        ...styleRes.styleConfig,
+        background: {
+          ...styleRes.styleConfig.background,
+          imageUrl: styleConfig.background.imageUrl
+        },
+        logo: {
+          ...styleRes.styleConfig.logo,
+          imageUrl: styleConfig.logo.imageUrl,
+          linkUrl: styleConfig.logo.linkUrl
+        },
+        backgroundAudio: {
+          ...styleRes.styleConfig.backgroundAudio,
+          audioUrl: styleConfig.backgroundAudio.audioUrl
+        }
+      };
       set({
         flipbook: nextBookWithLocal,
-        styleConfig: {
-          ...styleRes.styleConfig,
-          background: {
-            ...styleRes.styleConfig.background,
-            imageUrl: styleConfig.background.imageUrl
-          },
-          logo: {
-            ...styleRes.styleConfig.logo,
-            imageUrl: styleConfig.logo.imageUrl,
-            linkUrl: styleConfig.logo.linkUrl
-          },
-          backgroundAudio: {
-            ...styleRes.styleConfig.backgroundAudio,
-            audioUrl: styleConfig.backgroundAudio.audioUrl
-          }
-        },
+        styleConfig: mergedStyle,
         isDirty: false,
         isSaving: false,
         saveError: null,
         lastSavedAt: new Date().toISOString()
       });
-      return nextBookWithLocal;
+
+      queryClient.setQueryData(queryKeys.ebooks.detail(ebookId), nextBookWithLocal);
+      queryClient.setQueryData(queryKeys.ebooks.editor(ebookId), {
+        flipbook: nextBookWithLocal,
+        styleConfig: mergedStyle,
+        pageManifest,
+        leadFormConfig: nextBookWithLocal.leadFormConfig,
+        readerInputConfig: nextBookWithLocal.readerInputConfig,
+        passwordProtected: get().passwordProtected,
+        interactions: get().interactions
+      });
+      queryClient.setQueriesData<Flipbook[]>({ queryKey: ['ebooks', 'list'] }, (prev) =>
+        Array.isArray(prev)
+          ? prev.map((b) => (b.id === ebookId ? { ...b, ...nextBookWithLocal } : b))
+          : prev
+      );
+      return nextBookWithLocal as Flipbook;
     } catch (err: unknown) {
       set({
         isSaving: false,

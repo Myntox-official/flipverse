@@ -1,8 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { useAuth, useUser } from '@clerk/react';
+import { useQuery } from '@tanstack/react-query';
 import { rbacApi, setActiveOrgIdGetter, setAuthTokenGetter } from '../../../services/rbacApi';
 import { clearCachedFlipbooks } from '../../../services/api';
 import { broadcastCrossTabEvent } from '../../../hooks/useNetworkSync';
+import { useStableAuthToken } from '../../../hooks/useStableAuthToken';
+import { queryClient, queryKeys } from '../../../lib/query-client';
 import { useEditorStore } from '../../../stores/useEditorStore';
 import type {
   AccessQuotaSummary,
@@ -20,7 +22,10 @@ interface RbacContextValue {
   userRole: AppRole | null;
   plan: PlanTier;
   isLoaded: boolean;
+  accessLoaded: boolean;
   isSignedIn: boolean;
+  userId: string | null;
+  scopeKey: string;
   isViewer: boolean;
   isEditor: boolean;
   isAdmin: boolean;
@@ -41,25 +46,28 @@ interface RbacContextValue {
 const RbacContext = createContext<RbacContextValue | null>(null);
 
 export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isLoaded, isSignedIn, getToken } = useAuth();
-  const { user } = useUser();
-  const { profile, isLoading: profileLoading, refreshProfile } = useProfile();
-  const [accessSnapshot, setAccessSnapshot] = useState<AccessSnapshot | null>(null);
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
-  const [syncing, setSyncing] = useState(false);
+  const { isLoaded: clerkLoaded, isSignedIn, userId, scopeKey, getAuthToken } = useStableAuthToken(activeOrgId);
+  const { profile, refreshProfile } = useProfile();
 
-  const getTokenRef = useRef(getToken);
-  getTokenRef.current = getToken;
   const activeOrgIdRef = useRef<string | null>(activeOrgId);
   activeOrgIdRef.current = activeOrgId;
 
-  if (isLoaded && isSignedIn) {
-    setAuthTokenGetter((force) => getTokenRef.current({ skipCache: Boolean(force) }));
+  // Bind getters synchronously when authenticated so child t=0ms queries never fire without a token getter.
+  if (clerkLoaded && isSignedIn) {
+    setAuthTokenGetter((force) => getAuthToken(Boolean(force)));
     setActiveOrgIdGetter(() => activeOrgIdRef.current);
-  } else if (isLoaded && !isSignedIn) {
-    setAuthTokenGetter(null);
-    setActiveOrgIdGetter(null);
   }
+
+  useEffect(() => {
+    if (clerkLoaded && isSignedIn) {
+      setAuthTokenGetter((force) => getAuthToken(Boolean(force)));
+      setActiveOrgIdGetter(() => activeOrgIdRef.current);
+    } else if (clerkLoaded && !isSignedIn) {
+      setAuthTokenGetter(null);
+      setActiveOrgIdGetter(null);
+    }
+  }, [clerkLoaded, isSignedIn, getAuthToken]);
 
   useEffect(() => {
     return () => {
@@ -70,44 +78,35 @@ export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const wasSignedInRef = useRef(false);
   useEffect(() => {
-    if (isLoaded && wasSignedInRef.current && !isSignedIn) {
-      broadcastCrossTabEvent({ type: 'AUTH_SIGNED_OUT' });
-    }
+    const prevSignedIn = wasSignedInRef.current;
     wasSignedInRef.current = Boolean(isSignedIn);
 
-    if (isLoaded && !isSignedIn) {
-      setAccessSnapshot(null);
+    if (clerkLoaded && prevSignedIn && !isSignedIn) {
+      broadcastCrossTabEvent({ type: 'AUTH_SIGNED_OUT' });
       if (activeOrgId) setActiveOrgId(null);
       clearCachedFlipbooks();
+      queryClient.clear();
       useEditorStore.getState().resetStore();
     }
-  }, [isLoaded, isSignedIn, activeOrgId]);
+  }, [clerkLoaded, isSignedIn, activeOrgId]);
 
-  const userId = user?.id || null;
-  const syncRole = useCallback(async () => {
-    if (!isLoaded || !isSignedIn || !userId) {
-      setAccessSnapshot(null);
-      return;
-    }
-
-    setSyncing(true);
-    try {
-      const snapshot = await rbacApi.getAccessSnapshot(activeOrgId || undefined);
-      setAccessSnapshot(snapshot);
-    } catch {
-      if (activeOrgId) {
-        setActiveOrgId(null);
-      } else {
-        setAccessSnapshot(null);
-      }
-    } finally {
-      setSyncing(false);
-    }
-  }, [isLoaded, isSignedIn, userId, activeOrgId]);
+  const accessQuery = useQuery<AccessSnapshot | null>({
+    queryKey: queryKeys.auth.access(scopeKey),
+    enabled: Boolean(clerkLoaded && isSignedIn && userId),
+    staleTime: 30 * 1000,
+    refetchOnWindowFocus: false,
+    queryFn: () => rbacApi.getAccessSnapshot(activeOrgId || undefined)
+  });
 
   useEffect(() => {
-    void syncRole();
-  }, [syncRole]);
+    if (accessQuery.isError && activeOrgId) {
+      setActiveOrgId(null);
+    }
+  }, [accessQuery.isError, activeOrgId]);
+
+  const accessSnapshot = clerkLoaded && isSignedIn ? (accessQuery.data ?? null) : null;
+  const refetchAccessRef = useRef(accessQuery.refetch);
+  refetchAccessRef.current = accessQuery.refetch;
 
   const userRole: AppRole | null = !isSignedIn
     ? null
@@ -141,15 +140,21 @@ export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const refreshRole = useCallback(async () => {
-    await Promise.all([syncRole(), refreshProfile()]);
-  }, [syncRole, refreshProfile]);
+    await Promise.all([refetchAccessRef.current(), refreshProfile()]);
+  }, [refreshProfile]);
+
+  const isLoaded = Boolean(clerkLoaded && (!isSignedIn || profile));
+  const accessLoaded = Boolean(clerkLoaded && (!isSignedIn || accessQuery.isFetched || accessSnapshot));
 
   const value: RbacContextValue = {
     role: userRole,
     userRole,
     plan,
-    isLoaded: isLoaded && !syncing && !profileLoading,
+    isLoaded,
+    accessLoaded,
     isSignedIn: Boolean(isSignedIn),
+    userId,
+    scopeKey,
     isViewer: userRole === 'viewer',
     isEditor: userRole === 'editor',
     isAdmin: userRole === 'admin',
@@ -173,7 +178,7 @@ export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children
 export function useRbacContext(): RbacContextValue {
   const ctx = useContext(RbacContext);
   if (!ctx) {
-    throw new Error('useRbacContext must be used inside <RbacProvider>.');
+    throw new Error('useRbacContext must be used inside <RbacProvider>');
   }
   return ctx;
 }

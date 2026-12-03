@@ -2,12 +2,14 @@ package httpx
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/platform/logger"
+	"flipbook/server-go/internal/platform/postgres"
 )
 
 type sampleDTO struct {
@@ -58,5 +60,30 @@ func TestHandleCanonicalErrorEnvelope(t *testing.T) {
 		!bytes.Contains(body, []byte(`"retryable":false`)) ||
 		!bytes.Contains(body, []byte(`"upgradeUrl":"/pricing"`)) {
 		t.Fatalf("unexpected error envelope: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandlePreservesUpstreamTimeoutCause(t *testing.T) {
+	var logBuf bytes.Buffer
+	log := logger.New("production", &logBuf)
+	h := Handle(log, func(_ http.ResponseWriter, _ *http.Request) error {
+		return postgres.MapError(context.DeadlineExceeded, "")
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPatch, "/api/ebooks/book-1/publish-settings", nil)
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusGatewayTimeout {
+		t.Fatalf("expected 504 status, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if !bytes.Contains(rec.Body.Bytes(), []byte("UPSTREAM_TIMEOUT")) {
+		t.Fatalf("expected UPSTREAM_TIMEOUT code, got %s", rec.Body.String())
+	}
+	if bytes.Contains(rec.Body.Bytes(), []byte("context deadline exceeded")) {
+		t.Fatalf("client response leaked internal cause: %s", rec.Body.String())
+	}
+	logged := logBuf.String()
+	if !bytes.Contains([]byte(logged), []byte("context deadline exceeded")) {
+		t.Fatalf("expected server log to preserve non-null cause, got: %s", logged)
 	}
 }

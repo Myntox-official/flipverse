@@ -15,7 +15,7 @@ func MapError(err error, notFoundMsg string) error {
 		return nil
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return apperr.New(504, apperr.CodeUpstreamTimeout, "Database operation timed out. Please retry.")
+		return apperr.New(504, apperr.CodeUpstreamTimeout, "Database operation timed out. Please retry.").WithCause(err)
 	}
 	if errors.Is(err, context.Canceled) {
 		return apperr.New(499, apperr.Code("CLIENT_CLOSED_REQUEST"), "Request was canceled by client.")
@@ -39,7 +39,7 @@ func MapError(err error, notFoundMsg string) error {
 		case "40001":
 			return apperr.StaleVersion("Concurrent update conflict; please retry.", 0)
 		case "57014":
-			return apperr.New(504, apperr.CodeUpstreamTimeout, "Database query timed out.")
+			return apperr.New(504, apperr.CodeUpstreamTimeout, "Database query timed out.").WithCause(err)
 		case "53300", "08006", "08001":
 			return apperr.ServiceUnavailable("Database temporarily unavailable.", err)
 		}

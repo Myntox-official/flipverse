@@ -9,6 +9,7 @@ import (
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/domain"
+	"flipbook/server-go/internal/platform/logger"
 	"flipbook/server-go/internal/platform/postgres"
 	"flipbook/server-go/internal/util"
 )
@@ -82,7 +83,10 @@ func (r *CategoryRepo) List(ctx context.Context, userID, orgID string) ([]domain
 		return out, nil
 	}
 
-	qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	t0 := time.Now()
+	defer func() { logger.RecordStage(ctx, "categories_db", time.Since(t0)) }()
+
+	qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	rows, err := conn.Query(qCtx, `
@@ -164,7 +168,10 @@ func (r *CategoryRepo) Create(ctx context.Context, userID, orgID, name, color st
 		return c, nil
 	}
 
-	qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	t0 := time.Now()
+	defer func() { logger.RecordStage(ctx, "categories_db", time.Since(t0)) }()
+
+	qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	var c domain.Category
@@ -232,7 +239,10 @@ func (r *CategoryRepo) Update(ctx context.Context, userID, orgID, id string, nam
 		return c, nil
 	}
 
-	qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	t0 := time.Now()
+	defer func() { logger.RecordStage(ctx, "categories_db", time.Since(t0)) }()
+
+	qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	var slugPtr *string
@@ -293,7 +303,10 @@ func (r *CategoryRepo) Delete(ctx context.Context, userID, orgID, id string) err
 		return nil
 	}
 
-	qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	t0 := time.Now()
+	defer func() { logger.RecordStage(ctx, "categories_db", time.Since(t0)) }()
+
+	qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	tag, err := conn.Exec(qCtx, `
@@ -442,7 +455,10 @@ func (r *CategoryRepo) AttachCategoriesToFlipbooks(ctx context.Context, books []
 	if len(ids) == 0 {
 		return
 	}
-	qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	t0 := time.Now()
+	defer func() { logger.RecordStage(ctx, "attach_categories_db", time.Since(t0)) }()
+
+	qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	rows, err := conn.Query(qCtx, `

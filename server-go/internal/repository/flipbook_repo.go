@@ -10,6 +10,7 @@ import (
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/domain"
+	"flipbook/server-go/internal/platform/logger"
 	"flipbook/server-go/internal/platform/postgres"
 	"flipbook/server-go/internal/util"
 	"github.com/jackc/pgx/v5"
@@ -182,8 +183,89 @@ func (r *FlipbookRepo) Create(ctx context.Context, fb domain.Flipbook) (domain.F
 	return fb, nil
 }
 
+// PublishSettingsPatch updates lightweight publication metadata and access flags
+// without fetching or rewriting heavy pages/page_manifest JSONB payloads.
+type PublishSettingsPatch struct {
+	Title               *string
+	Subtitle            *string
+	Description         *string
+	Visibility          *string
+	PublishStatus       *string
+	AllowDownload       *bool
+	AllowPrint          *bool
+	AllowAIAssistant    *bool
+	AllowedEmbedOrigins []string
+}
+
+func populateFlipbookFields(fb *domain.Flipbook, pagesJSON, manifestJSON, settingsJSON, styleJSON, leadJSON, readerJSON []byte, createdAt, updatedAt time.Time) {
+	_ = json.Unmarshal(pagesJSON, &fb.Pages)
+	_ = json.Unmarshal(manifestJSON, &fb.PageManifest)
+	_ = json.Unmarshal(settingsJSON, &fb.Settings)
+	_ = json.Unmarshal(styleJSON, &fb.StyleConfig)
+	_ = json.Unmarshal(leadJSON, &fb.LeadFormConfig)
+	_ = json.Unmarshal(readerJSON, &fb.ReaderInputConfig)
+	fb.Views = fb.ViewsCount
+	fb.AllowAIAssistant = true
+	fb.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
+	fb.UpdatedAt = updatedAt.UTC().Format(time.RFC3339Nano)
+}
+
 func (r *FlipbookRepo) Update(ctx context.Context, id, userID string, mutate func(*domain.Flipbook)) (domain.Flipbook, error) {
 	return r.UpdateVersioned(ctx, id, userID, 0, mutate)
+}
+
+// UpdatePublishSettings atomically updates publication metadata/flags in a single
+// SQL round-trip without transferring or rewriting full pages/page_manifest JSONB.
+func (r *FlipbookRepo) UpdatePublishSettings(ctx context.Context, idOrSlug, userID string, patch PublishSettingsPatch) (domain.Flipbook, error) {
+	if strings.TrimSpace(idOrSlug) == "" {
+		return domain.Flipbook{}, apperr.NotFound("Flipbook not found.")
+	}
+	if r.txm.Conn(ctx) != nil {
+		return r.updatePublishSettingsPg(ctx, idOrSlug, userID, patch)
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for i := range r.memBooks {
+		if (r.memBooks[i].ID == idOrSlug || r.memBooks[i].Slug == idOrSlug) && r.memBooks[i].DeletedAt == nil {
+			if r.memBooks[i].UserID != userID {
+				return domain.Flipbook{}, apperr.NotFound("Flipbook not found.")
+			}
+			fb := &r.memBooks[i]
+			if patch.Title != nil && strings.TrimSpace(*patch.Title) != "" {
+				fb.Title = *patch.Title
+			}
+			if patch.Subtitle != nil {
+				fb.Subtitle = *patch.Subtitle
+			}
+			if patch.Description != nil {
+				fb.Description = *patch.Description
+			}
+			if patch.Visibility != nil {
+				fb.Visibility = *patch.Visibility
+			}
+			if patch.PublishStatus != nil {
+				fb.PublishStatus = *patch.PublishStatus
+			}
+			if patch.AllowDownload != nil {
+				fb.AllowDownload = *patch.AllowDownload
+			}
+			if patch.AllowPrint != nil {
+				fb.AllowPrint = *patch.AllowPrint
+			}
+			if patch.AllowAIAssistant != nil {
+				fb.AllowAIAssistant = *patch.AllowAIAssistant
+			}
+			if patch.AllowedEmbedOrigins != nil {
+				fb.AllowedEmbedOrigins = patch.AllowedEmbedOrigins
+			}
+			fb.Version = max(1, fb.Version) + 1
+			normalizeFlipbook(fb)
+			return *fb, nil
+		}
+	}
+	return domain.Flipbook{}, apperr.NotFound("Flipbook not found.")
 }
 
 // UpdateVersioned updates a flipbook atomically, enforcing expectedVersion when > 0 and returning CONFLICT_STALE_VERSION on mismatch.
@@ -400,7 +482,9 @@ func (r *FlipbookRepo) Duplicate(ctx context.Context, id, userID string) (domain
 }
 
 func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]domain.Flipbook, int, error) {
-	qCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	t0 := time.Now()
+	defer func() { logger.RecordStage(ctx, "flipbooks_list_db", time.Since(t0)) }()
+	qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	conn := r.txm.Conn(qCtx)
 	statusFilter := strings.ToLower(strings.TrimSpace(opts.Status))
@@ -495,8 +579,71 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 	return all, total, postgres.MapError(rows.Err(), "")
 }
 
+func (r *FlipbookRepo) updatePublishSettingsPg(ctx context.Context, idOrSlug, userID string, patch PublishSettingsPatch) (domain.Flipbook, error) {
+	t0 := time.Now()
+	defer func() { logger.RecordStage(ctx, "publish_settings_db", time.Since(t0)) }()
+	qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	conn := r.txm.Conn(qCtx)
+	whereClause := "slug = $1"
+	if util.IsUUID(idOrSlug) {
+		whereClause = "id = $1::uuid"
+	}
+	var titlePtr *string
+	if patch.Title != nil && strings.TrimSpace(*patch.Title) != "" {
+		t := *patch.Title
+		titlePtr = &t
+	}
+	var fb domain.Flipbook
+	var pagesJSON, manifestJSON, settingsJSON, styleJSON, leadJSON, readerJSON []byte
+	var createdAt, updatedAt time.Time
+	err := conn.QueryRow(qCtx, `
+		UPDATE public.flipbooks SET
+			title = COALESCE($3, title),
+			subtitle = COALESCE($4, subtitle),
+			description = COALESCE($5, description),
+			visibility = COALESCE($6, visibility),
+			publish_status = COALESCE($7, publish_status),
+			disable_download = CASE WHEN $8::boolean IS NULL THEN disable_download ELSE NOT $8::boolean END,
+			disable_print = CASE WHEN $9::boolean IS NULL THEN disable_print ELSE NOT $9::boolean END,
+			allowed_embed_origins = COALESCE($10::text[], allowed_embed_origins),
+			version = COALESCE(version, 1) + 1,
+			updated_at = now()
+		WHERE deleted_at IS NULL AND user_id = $2 AND `+whereClause+`
+		RETURNING id::text, COALESCE(user_id,''), COALESCE(workspace_id::text,''), org_id::text, collection_id::text, COALESCE(slug,''), COALESCE(title,'Untitled Flipbook'),
+		          COALESCE(subtitle,''), COALESCE(description,''), storage_path, thumbnail_url,
+		          manifest_url, r2_prefix, COALESCE(processing_status,'ready'),
+		          COALESCE((SELECT jsonb_agg(jsonb_build_object('pageNumber', COALESCE((p->>'pageNumber')::int, 1))) FROM jsonb_array_elements(COALESCE(pages,'[]'::jsonb)) AS p),'[]'::jsonb), '[]'::jsonb,
+		          COALESCE(settings,'{}'::jsonb), COALESCE(style_config,'{}'::jsonb),
+		          COALESCE(lead_form_config,'{}'::jsonb), COALESCE(reader_input_config,'{}'::jsonb),
+		          COALESCE(visibility,'private'), COALESCE(publish_status,'draft'),
+		          COALESCE(access_mode,'public_link'), COALESCE(allowed_embed_origins,'{}'::text[]),
+		          COALESCE(password_protected,false), NOT COALESCE(disable_download,false),
+		          NOT COALESCE(disable_print,false), COALESCE(size_bytes,0),
+		          COALESCE(views_count,views,0), COALESCE(version,1), COALESCE(created_at, now()), COALESCE(updated_at, now())`,
+		idOrSlug, userID, titlePtr, patch.Subtitle, patch.Description,
+		patch.Visibility, patch.PublishStatus, patch.AllowDownload, patch.AllowPrint, patch.AllowedEmbedOrigins,
+	).Scan(
+		&fb.ID, &fb.UserID, &fb.WorkspaceID, &fb.OrgID, &fb.CollectionID, &fb.Slug, &fb.Title,
+		&fb.Subtitle, &fb.Description, &fb.StoragePath, &fb.ThumbnailURL,
+		&fb.ManifestURL, &fb.R2Prefix, &fb.ProcessingStatus,
+		&pagesJSON, &manifestJSON, &settingsJSON, &styleJSON, &leadJSON, &readerJSON,
+		&fb.Visibility, &fb.PublishStatus, &fb.AccessMode, &fb.AllowedEmbedOrigins,
+		&fb.PasswordProtected, &fb.AllowDownload, &fb.AllowPrint, &fb.SizeBytes,
+		&fb.ViewsCount, &fb.Version, &createdAt, &updatedAt,
+	)
+	if err != nil {
+		return domain.Flipbook{}, postgres.MapError(err, "Flipbook not found.")
+	}
+	populateFlipbookFields(&fb, pagesJSON, manifestJSON, settingsJSON, styleJSON, leadJSON, readerJSON, createdAt, updatedAt)
+	if patch.AllowAIAssistant != nil {
+		fb.AllowAIAssistant = *patch.AllowAIAssistant
+	}
+	return fb, nil
+}
+
 func (r *FlipbookRepo) getPg(ctx context.Context, idOrSlug string) (domain.Flipbook, error) {
-	qCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	conn := r.txm.Conn(qCtx)
 	var fb domain.Flipbook

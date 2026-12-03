@@ -25,9 +25,10 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   fallbackTitle = 'Authentication Required',
   fallbackDescription = 'Sign in with your Flipverse account to access this workspace.'
 }) => {
-  const { isLoaded, isSignedIn, role, isSuspended, hasRole, hasPermission } = useRbacContext();
+  const { isLoaded, accessLoaded, isSignedIn, role, isSuspended, hasRole, hasPermission } = useRbacContext();
+  const needsAccessGate = Boolean(requiredPermission || (allowedRoles && allowedRoles.length > 0));
 
-  if (!isLoaded) {
+  if (!isLoaded || (isSignedIn && needsAccessGate && !accessLoaded)) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
         <div className="w-10 h-10 border-4 border-[#0145F2] border-t-transparent rounded-full animate-spin" />

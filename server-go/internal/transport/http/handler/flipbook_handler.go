@@ -30,6 +30,7 @@ import (
 	"flipbook/server-go/internal/util"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"golang.org/x/sync/errgroup"
 )
 
 // FlipbookHandler serves /api/flipbooks, /api/ebooks, editor, uploads, and signed R2 assets.
@@ -242,27 +243,50 @@ func resolveEditorMediaRefs(ctx context.Context, mv *MediaVaultHandler, style ma
 	if mv == nil || style == nil {
 		return
 	}
+	type mediaTask struct {
+		targetMap map[string]any
+		urlField  string
+		assetID   string
+	}
+	var tasks []mediaTask
 	if logo, ok := style["logo"].(map[string]any); ok {
 		if aid, ok := logo["assetId"].(string); ok && aid != "" {
-			if u := mv.ResolveAssetID(ctx, aid, allowPublic); u != "" {
-				logo["imageUrl"] = u
-			}
+			tasks = append(tasks, mediaTask{targetMap: logo, urlField: "imageUrl", assetID: aid})
 		}
 	}
 	if bg, ok := style["background"].(map[string]any); ok {
 		if aid, ok := bg["imageAssetId"].(string); ok && aid != "" {
-			if u := mv.ResolveAssetID(ctx, aid, allowPublic); u != "" {
-				bg["imageUrl"] = u
-			}
+			tasks = append(tasks, mediaTask{targetMap: bg, urlField: "imageUrl", assetID: aid})
 		}
 	}
 	if audio, ok := style["backgroundAudio"].(map[string]any); ok {
 		if aid, ok := audio["assetId"].(string); ok && aid != "" {
-			if u := mv.ResolveAssetID(ctx, aid, allowPublic); u != "" {
-				audio["audioUrl"] = u
-			}
+			tasks = append(tasks, mediaTask{targetMap: audio, urlField: "audioUrl", assetID: aid})
 		}
 	}
+	if len(tasks) == 0 {
+		return
+	}
+	if len(tasks) == 1 {
+		if u := mv.ResolveAssetID(ctx, tasks[0].assetID, allowPublic); u != "" {
+			tasks[0].targetMap[tasks[0].urlField] = u
+		}
+		return
+	}
+	var mu sync.Mutex
+	var g errgroup.Group
+	for _, t := range tasks {
+		t := t
+		g.Go(func() error {
+			if u := mv.ResolveAssetID(ctx, t.assetID, allowPublic); u != "" {
+				mu.Lock()
+				t.targetMap[t.urlField] = u
+				mu.Unlock()
+			}
+			return nil
+		})
+	}
+	_ = g.Wait()
 }
 
 // sanitizePublicFlipbook strips owner and internal tenant identifiers before returning a flipbook to non-owners.
@@ -599,11 +623,21 @@ func (h *FlipbookHandler) requireOwnedFlipbook(r *http.Request) (domain.AuthIden
 	if err != nil {
 		return domain.AuthIdentity{}, domain.Flipbook{}, err
 	}
-	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
-		return domain.AuthIdentity{}, domain.Flipbook{}, err
-	}
-	fb, err := h.repo.GetByIDOrSlug(r.Context(), chi.URLParam(r, "id"))
-	if err != nil {
+	bookID := chi.URLParam(r, "id")
+	var fb domain.Flipbook
+	g, gCtx := errgroup.WithContext(r.Context())
+	g.Go(func() error {
+		return h.requireMutatePermission(gCtx, id.ClerkUserID)
+	})
+	g.Go(func() error {
+		loaded, getErr := h.repo.GetByIDOrSlug(gCtx, bookID)
+		if getErr != nil {
+			return getErr
+		}
+		fb = loaded
+		return nil
+	})
+	if err := g.Wait(); err != nil {
 		return domain.AuthIdentity{}, domain.Flipbook{}, err
 	}
 	if fb.UserID != id.ClerkUserID {
@@ -728,34 +762,16 @@ func (h *FlipbookHandler) PatchPublishSettings(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		return err
 	}
-	updated, err := h.repo.Update(r.Context(), chi.URLParam(r, "id"), id.ClerkUserID, func(fb *domain.Flipbook) {
-		if body.Title != nil && strings.TrimSpace(*body.Title) != "" {
-			fb.Title = *body.Title
-		}
-		if body.Subtitle != nil {
-			fb.Subtitle = *body.Subtitle
-		}
-		if body.Description != nil {
-			fb.Description = *body.Description
-		}
-		if body.Visibility != nil {
-			fb.Visibility = *body.Visibility
-		}
-		if body.PublishStatus != nil {
-			fb.PublishStatus = *body.PublishStatus
-		}
-		if body.AllowDownload != nil {
-			fb.AllowDownload = *body.AllowDownload
-		}
-		if body.AllowPrint != nil {
-			fb.AllowPrint = *body.AllowPrint
-		}
-		if body.AllowAIAssistant != nil {
-			fb.AllowAIAssistant = *body.AllowAIAssistant
-		}
-		if body.AllowedEmbedOrigins != nil {
-			fb.AllowedEmbedOrigins = body.AllowedEmbedOrigins
-		}
+	updated, err := h.repo.UpdatePublishSettings(r.Context(), chi.URLParam(r, "id"), id.ClerkUserID, repository.PublishSettingsPatch{
+		Title:               body.Title,
+		Subtitle:            body.Subtitle,
+		Description:         body.Description,
+		Visibility:          body.Visibility,
+		PublishStatus:       body.PublishStatus,
+		AllowDownload:       body.AllowDownload,
+		AllowPrint:          body.AllowPrint,
+		AllowAIAssistant:    body.AllowAIAssistant,
+		AllowedEmbedOrigins: body.AllowedEmbedOrigins,
 	})
 	if err != nil {
 		return err

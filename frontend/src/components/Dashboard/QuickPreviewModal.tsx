@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   BookOpen,
   ExternalLink,
@@ -16,6 +17,8 @@ import {
 } from '../icons/animated';
 import type { Flipbook, FlipbookPage } from '../../types';
 import { api } from '../../services/api';
+import { queryClient, queryKeys } from '../../lib/query-client';
+import { predecodeFlipbookImages } from '../../hooks/usePrefetchFlipbook';
 import { mergeStyleConfig } from '../../utils/editorDefaults';
 import { sound } from '../../services/soundEffects';
 import { resolvePageImageUrl } from '../../utils/lazyPageWindow';
@@ -114,8 +117,6 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
   onEdit,
   onShare
 }) => {
-  const [hydratedBook, setHydratedBook] = useState<Flipbook | null>(flipbook);
-  const [loadingPages, setLoadingPages] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [spreadMode, setSpreadMode] = useState<'1p' | '2p'>('2p');
   const [zoom, setZoom] = useState<ZoomMode>('fit');
@@ -133,32 +134,26 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
   }, []);
 
   useEffect(() => {
-    setHydratedBook(flipbook);
     setCurrentPage(1);
-    if (!flipbook) return;
+  }, [flipbook?.id]);
 
-    let cancelled = false;
-    setLoadingPages(true);
-    api
-      .getFlipbookById(flipbook.id)
-      .then((full: Flipbook) => {
-        if (!cancelled && full) {
-          setHydratedBook(full);
-        }
-      })
-      .catch(() => {
-        // Keep initial flipbook payload if detail fetch fails
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingPages(false);
-      });
+  const { data: detailBook, isFetching: loadingPages } = useQuery({
+    queryKey: queryKeys.ebooks.detail(flipbook?.id || ''),
+    enabled: Boolean(flipbook?.id),
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+    placeholderData: () =>
+      flipbook?.id
+        ? queryClient.getQueryData<Flipbook>(queryKeys.ebooks.detail(flipbook.id)) ?? flipbook
+        : undefined,
+    queryFn: () => api.getFlipbookById(flipbook!.id)
+  });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [flipbook]);
+  const activeBook = detailBook || flipbook;
 
-  const activeBook = hydratedBook || flipbook;
+  useEffect(() => {
+    if (activeBook) predecodeFlipbookImages(activeBook);
+  }, [activeBook]);
   const pages = useMemo(() => activeBook?.pages || [], [activeBook]);
   const totalPages = Math.max(1, pages.length || 1);
   const effectiveStyle = useMemo(

@@ -7,10 +7,12 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -185,5 +187,103 @@ func TestSharingEndpointsRotateInvitesPostResolveAndCSP(t *testing.T) {
 	goneRec := doReq(http.MethodPost, "/api/public/shares/"+rotOut.ShareLink.Token+"/resolve", "", `{}`)
 	if goneRec.Code != http.StatusGone || !strings.Contains(goneRec.Body.String(), `"LINK_EXPIRED"`) {
 		t.Fatalf("expected 410 LINK_EXPIRED after revoke, got %d: %s", goneRec.Code, goneRec.Body.String())
+	}
+}
+
+func TestConcurrentPublishSettingsAndSharesRace(t *testing.T) {
+	priv, _ := rsa.GenerateKey(rand.Reader, 2048)
+	jwks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"keys": []map[string]string{{
+				"kid": "k1", "kty": "RSA", "use": "sig", "alg": "RS256",
+				"n": base64.RawURLEncoding.EncodeToString(priv.N.Bytes()),
+				"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(priv.E)).Bytes()),
+			}},
+		})
+	}))
+	defer jwks.Close()
+
+	cfg := config.Config{
+		Env:            "test",
+		Port:           "3001",
+		ClerkIssuerURL: "https://example.clerk.accounts.dev",
+		ClerkJWKSURL:   jwks.URL,
+		MaxBodyBytes:   2 << 20,
+	}
+	log := logger.New("test", &bytes.Buffer{})
+	txm := postgres.NewTxManager(nil)
+	clerkClient := clerk.NewClient(cfg)
+	r2Client := r2.NewClient(cfg)
+
+	userRepo := repository.NewUserRepo(txm)
+	wsRepo := repository.NewWorkspaceRepo(txm)
+	webhookRepo := repository.NewWebhookEventRepo(txm)
+	auditRepo := repository.NewAuditRepo(txm)
+	fbRepo := repository.NewFlipbookRepo(txm)
+	colRepo := repository.NewCollectionRepo(txm, fbRepo)
+	sharingRepo := repository.NewSharingRepo(txm, fbRepo, colRepo)
+
+	_ = userRepo.UpsertFromWebhook(context.Background(), "user_race_owner", "owner@example.com", "Owner", time.Now().UTC())
+	book, _ := fbRepo.Create(context.Background(), domain.Flipbook{
+		ID:            "55555555-5555-4555-8555-555555555555",
+		UserID:        "user_race_owner",
+		Title:         "Concurrent Book",
+		Visibility:    "unlisted",
+		PublishStatus: "published",
+		Pages:         []any{map[string]any{"pageNumber": 1, "imageUrl": "https://cdn.example/p1.webp"}},
+	})
+
+	router := transporthttp.NewRouter(cfg, log, clerkClient, transporthttp.Handlers{
+		Health:   handler.NewHealthHandler(cfg, nil, r2Client),
+		Auth:     handler.NewAuthHandler(service.NewAuthService(cfg, txm, userRepo, wsRepo, clerkClient)),
+		Webhook:  handler.NewClerkWebhookHandler(cfg, service.NewWebhookService(txm, webhookRepo, userRepo)),
+		WS:       handler.NewWorkspaceHandler(cfg, service.NewWorkspaceService(txm, wsRepo, auditRepo)),
+		Flipbook: handler.NewFlipbookHandler(cfg, r2Client, fbRepo, txm),
+		Platform: handler.NewPlatformHandler(cfg, txm, fbRepo),
+		Sharing:  handler.NewSharingHandler(cfg, sharingRepo),
+	})
+
+	tok := signListTestJWT(priv, "user_race_owner", "", "")
+	const workers = 10
+	var wg sync.WaitGroup
+	errs := make(chan string, workers*2)
+
+	for i := 0; i < workers; i++ {
+		wg.Add(2)
+		go func(idx int) {
+			defer wg.Done()
+			payload := fmt.Sprintf(`{"visibility":"unlisted","publishStatus":"published","allowDownload":%t,"title":"Concurrent Book %d"}`, idx%2 == 0, idx)
+			req := httptest.NewRequest(http.MethodPatch, "/api/ebooks/"+book.ID+"/publish-settings", bytes.NewBufferString(payload))
+			req.Header.Set("Authorization", "Bearer "+tok)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				errs <- fmt.Sprintf("patch status=%d body=%s", rec.Code, rec.Body.String())
+			}
+		}(i)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest(http.MethodGet, "/api/shares?resourceType=ebook&resourceId="+book.ID, nil)
+			req.Header.Set("Authorization", "Bearer "+tok)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				errs <- fmt.Sprintf("shares status=%d body=%s", rec.Code, rec.Body.String())
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for msg := range errs {
+		t.Fatal(msg)
+	}
+
+	finalBook, err := fbRepo.GetByIDOrSlug(context.Background(), book.ID)
+	if err != nil {
+		t.Fatalf("GetByIDOrSlug: %v", err)
+	}
+	if len(finalBook.Pages) != 1 {
+		t.Fatalf("expected Pages preserved after PatchPublishSettings, got %+v", finalBook.Pages)
 	}
 }

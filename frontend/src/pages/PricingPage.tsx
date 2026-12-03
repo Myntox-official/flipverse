@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowLeft, Check, RefreshCw, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, RefreshCw, ShieldCheck } from 'lucide-react';
 import { api } from '../services/api';
 import { useAccessControl } from '../hooks/useAccessControl';
 import { useRazorpayCheckout } from '../hooks/useRazorpayCheckout';
@@ -8,6 +8,8 @@ import type { BillingInterval, DynamicPlanRecord } from '../types/auth.types';
 import type { PlanTier } from '../types';
 import { Button } from '../components/ui/Button';
 import { Toggle } from '../components/ui/Toggle';
+import { PlanCard } from '../components/SaaS/PlanCard';
+import { PlanComparisonMatrix } from '../components/SaaS/PlanComparisonMatrix';
 
 export interface PricingPageProps {
   onBack: () => void;
@@ -75,6 +77,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({
 
   const plans = resolvePlansFromCatalog(catalog);
   const interval: BillingInterval = isAnnual ? 'year' : 'month';
+  const billingCycle = isAnnual ? 'annual' : 'monthly';
 
   const handleSubscribe = async (tier: PlanTier) => {
     if (tier === 'free') {
@@ -155,11 +158,11 @@ export const PricingPage: React.FC<PricingPageProps> = ({
   return (
     <div className="min-h-screen bg-[#EDF1F5] py-10 px-4 sm:px-6 lg:px-10">
       <div className="max-w-6xl mx-auto space-y-8">
-        <div className="bg-[#FFFFFF] border border-slate-200/80 rounded-lg px-4 py-3 shadow-[0_6px_24px_rgb(15,23,42,0.04)] flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg px-4 py-3 shadow-card flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="min-h-10 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#EDF1F5] hover:bg-[#EEF3FF] border border-slate-200/80 text-xs font-bold text-[#0F172A] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
+            className="min-h-10 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#EDF1F5] hover:bg-[#EEF3FF] border border-[#DCE3EC] text-xs font-bold text-[#0F172A] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
           >
             <ArrowLeft className="w-4 h-4 text-[#0145F2]" />
             Back
@@ -169,7 +172,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({
               <button
                 type="button"
                 onClick={onOpenBilling}
-                className="min-h-10 px-3.5 py-2 rounded-lg bg-[#FFFFFF] hover:bg-[#EDF1F5] border border-slate-200/80 text-xs font-bold text-[#0F172A] transition"
+                className="min-h-10 px-3.5 py-2 rounded-lg bg-[#FFFFFF] hover:bg-[#EDF1F5] border border-[#DCE3EC] text-xs font-bold text-[#0F172A] transition"
               >
                 Billing &amp; Invoices
               </button>
@@ -183,24 +186,24 @@ export const PricingPage: React.FC<PricingPageProps> = ({
         </div>
 
         <div className="text-center space-y-3">
-          <span className="inline-block px-3.5 py-1 rounded-lg bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] text-xs font-bold uppercase tracking-wider">
+          <span className="inline-block px-3.5 py-1 rounded-full bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] text-xs font-bold uppercase tracking-wider">
             Transparent SaaS Plans
           </span>
           <h1 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-extrabold text-[#0F172A] tracking-tight">
             Plans Built to Grow With You
           </h1>
           <p className="text-sm sm:text-base text-[#475569] max-w-2xl mx-auto">
-            Live plans, dynamic quotas, and verified Razorpay subscriptions synchronized directly with Flipverse RBAC.
+            Live plans, detailed quotas across every feature category, and verified Razorpay subscriptions synchronized directly with Flipverse RBAC.
           </p>
           <div className="pt-3 flex justify-center">
-            <div className="bg-[#FFFFFF] border border-slate-200/80 rounded-lg px-5 py-2.5 shadow-[0_6px_24px_rgb(15,23,42,0.04)]">
+            <div className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg px-5 py-2.5 shadow-card">
               <Toggle
                 checked={isAnnual}
                 onChange={() => setIsAnnual((v) => !v)}
                 labelLeft="Monthly"
                 labelRight="Annual Billing"
                 badge={
-                  <span className="bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] text-[10px] font-bold px-2.5 py-0.5 rounded-lg uppercase tracking-wider">
+                  <span className="bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] text-[10px] font-bold px-2.5 py-0.5 rounded-md uppercase tracking-wider">
                     SAVE {plans.find((p) => p.annualDiscountPct > 0)?.annualDiscountPct || 20}%
                   </span>
                 }
@@ -210,7 +213,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({
         </div>
 
         {(error || checkoutError) && (
-          <div className="bg-[#FFFFFF] border border-red-200 rounded-lg p-6 shadow-[0_8px_30px_rgb(15,23,42,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-[#FFFFFF] border border-red-200 rounded-lg p-6 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-lg bg-red-50 text-red-600 flex items-center justify-center shrink-0">
                 <AlertCircle className="w-5 h-5" />
@@ -233,118 +236,54 @@ export const PricingPage: React.FC<PricingPageProps> = ({
         )}
 
         {loading && plans.length === 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {[1, 2, 3].map((n) => (
-              <div key={n} className="h-[460px] rounded-lg bg-[#FFFFFF] border border-slate-200/80 animate-pulse" />
+              <div key={n} className="h-[480px] rounded-lg bg-[#FFFFFF] border border-[#DCE3EC] animate-pulse" />
             ))}
           </div>
         ) : plans.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8 items-stretch pt-2">
-            {plans.map((plan) => {
-              const isPopular = Boolean(plan.popular);
-              const isCurrent = isSignedIn && currentPlan === plan.tier;
-              const isDowngrade = isSignedIn && currentPlan === 'enterprise' && plan.tier === 'standard';
-              const monthlyInr =
-                plan.priceInrMonthly === 0
-                  ? 0
-                  : isAnnual
-                    ? Math.round(plan.priceInrAnnual / 12)
-                    : plan.priceInrMonthly;
-              const roleBadge =
-                plan.tier === 'free'
-                  ? 'Viewer Role'
-                  : plan.tier === 'standard'
-                    ? 'Editor + Viewer Roles'
-                    : 'Admin + Organizations';
+          <>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch pt-2">
+              {plans.map((plan) => {
+                const isCurrent = Boolean(isSignedIn && currentPlan === plan.tier);
+                const isDowngrade = Boolean(isSignedIn && currentPlan === 'enterprise' && plan.tier === 'standard');
+                const actionLabel = isCurrent
+                  ? 'Current Plan'
+                  : isProcessing || changingPlan
+                    ? 'Processing...'
+                    : isDowngrade
+                      ? `Switch to ${plan.name}`
+                      : plan.ctaText;
 
-              return (
-                <div
-                  key={plan.tier}
-                  className={`rounded-lg p-7 sm:p-8 flex flex-col justify-between bg-[#FFFFFF] relative transition-all duration-300 ${
-                    isPopular
-                      ? 'border-2 border-[#0145F2] shadow-[0_16px_40px_rgba(1,69,242,0.12)]'
-                      : 'border border-slate-200/80 shadow-[0_8px_30px_rgb(15,23,42,0.04)] hover:border-[#0145F2]/35'
-                  }`}
-                >
-                  {(isPopular || plan.badgeText) && (
-                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-[#0145F2] text-[#FFFFFF] text-[10px] font-bold uppercase tracking-wider py-1 px-4 rounded-lg shadow-[0_6px_16px_rgba(1,69,242,0.28)] flex items-center gap-1 whitespace-nowrap">
-                      <Sparkles className="w-3 h-3" />
-                      <span>{plan.badgeText || 'Most Popular'}</span>
-                    </div>
-                  )}
+                return (
+                  <PlanCard
+                    key={plan.tier}
+                    plan={plan}
+                    billingCycle={billingCycle}
+                    isCurrent={isCurrent}
+                    currentRole={isCurrent ? role : null}
+                    actionLabel={actionLabel}
+                    actionDisabled={isCurrent || Boolean(isSignedIn && plan.tier === 'free')}
+                    actionLoading={isProcessing || changingPlan}
+                    onAction={() => void handleSubscribe(plan.tier)}
+                    secondaryAction={
+                      isCurrent && onOpenBilling ? (
+                        <button
+                          type="button"
+                          onClick={onOpenBilling}
+                          className="w-full text-center text-xs font-bold text-[#0145F2] hover:underline py-1"
+                        >
+                          Manage Billing &amp; Invoices
+                        </button>
+                      ) : undefined
+                    }
+                  />
+                );
+              })}
+            </div>
 
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="font-display text-xl font-extrabold text-[#0F172A]">{plan.name}</h2>
-                      <span className="px-2.5 py-0.5 rounded-lg bg-[#EEF3FF] border border-[#D6E2FF] text-[10px] font-bold text-[#0145F2] whitespace-nowrap">
-                        {roleBadge}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#475569] mt-1.5 min-h-[34px] leading-relaxed">
-                      {plan.tagline}
-                    </p>
-                    <div className="mt-5 flex items-baseline gap-1.5">
-                      <span className="font-display text-4xl font-extrabold text-[#0F172A] tabular-nums">
-                        ₹{monthlyInr.toLocaleString('en-IN')}
-                      </span>
-                      <span className="text-xs text-[#64748B] font-medium">/ month</span>
-                    </div>
-                    <span className="text-[11px] text-[#64748B] block mt-1 tabular-nums">
-                      {plan.priceMonthly === 0
-                        ? 'Free forever'
-                        : isAnnual
-                          ? `Billed annually (₹${plan.priceInrAnnual.toLocaleString('en-IN')}/year)`
-                          : 'Billed month-to-month'}
-                    </span>
-
-                    <hr className="my-6 border-slate-200/80" />
-
-                    <ul className="space-y-3 text-xs text-[#0F172A]">
-                      {plan.featureItems.map((feat) => (
-                        <li key={feat.key} className="flex items-start gap-2.5">
-                          {feat.included ? (
-                            <Check className="w-4 h-4 text-[#0145F2] flex-shrink-0 mt-0.5" />
-                          ) : (
-                            <X className="w-4 h-4 text-slate-300 flex-shrink-0 mt-0.5" />
-                          )}
-                          <span className={feat.included ? 'text-[#0F172A] font-medium' : 'text-[#64748B]'}>
-                            {feat.label}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="mt-8 pt-4 space-y-2.5">
-                    <Button
-                      variant={isPopular ? 'primary' : 'secondary'}
-                      size="md"
-                      className="w-full min-h-11 text-xs font-bold"
-                      disabled={isProcessing || changingPlan || isCurrent || (isSignedIn && plan.tier === 'free')}
-                      onClick={() => void handleSubscribe(plan.tier)}
-                    >
-                      {isCurrent
-                        ? 'Current Plan'
-                        : isProcessing || changingPlan
-                          ? 'Processing...'
-                          : isDowngrade
-                            ? `Switch to ${plan.name}`
-                            : plan.ctaText}
-                    </Button>
-                    {isCurrent && onOpenBilling && (
-                      <button
-                        type="button"
-                        onClick={onOpenBilling}
-                        className="w-full text-center text-xs font-bold text-[#0145F2] hover:underline"
-                      >
-                        Manage Billing &amp; Invoices
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+            <PlanComparisonMatrix id="pricing-page-comparison" currentPlan={isSignedIn ? currentPlan : null} />
+          </>
         ) : null}
 
         <div className="flex items-center justify-center gap-2 text-xs text-[#475569] pt-2">

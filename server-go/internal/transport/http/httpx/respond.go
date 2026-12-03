@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -53,14 +54,24 @@ func WriteError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err er
 	reqID := logger.RequestIDFromContext(r.Context())
 
 	if appErr.Status >= 500 && log != nil {
-		log.Error("request failed",
+		causeMsg := "<none>"
+		errType := ""
+		if appErr.Cause != nil {
+			causeMsg = appErr.Cause.Error()
+			errType = fmt.Sprintf("%T", appErr.Cause)
+		}
+		attrs := []any{
 			slog.String("request_id", reqID),
 			slog.String("method", r.Method),
 			slog.String("path", r.URL.Path),
 			slog.String("code", string(appErr.Code)),
 			slog.Int("status", appErr.Status),
-			slog.Any("cause", appErr.Cause),
-		)
+			slog.String("cause", causeMsg),
+		}
+		if errType != "" {
+			attrs = append(attrs, slog.String("err_type", errType))
+		}
+		log.Error("request failed", attrs...)
 	}
 
 	if reqID != "" {

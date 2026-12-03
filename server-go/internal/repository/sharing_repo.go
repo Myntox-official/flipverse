@@ -11,8 +11,10 @@ import (
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/domain"
+	"flipbook/server-go/internal/platform/logger"
 	"flipbook/server-go/internal/platform/postgres"
 	"flipbook/server-go/internal/util"
+	"golang.org/x/sync/errgroup"
 )
 
 // CreateShareInput defines validated parameters for minting a polymorphic share link.
@@ -100,13 +102,33 @@ func normalizeOriginList(origins []string) []string {
 
 // SharingRepo manages polymorphic share_links and atomic share_daily_quotas in Neon Postgres (with in-memory fallback).
 type SharingRepo struct {
-	txm         *postgres.TxManager
-	flipbooks   *FlipbookRepo
-	collections *CollectionRepo
-	mu          sync.RWMutex
-	links       map[string]domain.ShareLink
-	byID        map[string]string
-	dailyQuotas map[string]int
+	txm             *postgres.TxManager
+	flipbooks       *FlipbookRepo
+	collections     *CollectionRepo
+	mu              sync.RWMutex
+	links           map[string]domain.ShareLink
+	byID            map[string]string
+	dailyQuotas     map[string]int
+	onShareMutation func(userID string)
+}
+
+// SetShareMutationCallback registers an optional hook invoked after a user creates a share link.
+func (r *SharingRepo) SetShareMutationCallback(fn func(userID string)) {
+	r.mu.Lock()
+	r.onShareMutation = fn
+	r.mu.Unlock()
+}
+
+func (r *SharingRepo) notifyShareMutation(userID string) {
+	if userID == "" {
+		return
+	}
+	r.mu.RLock()
+	fn := r.onShareMutation
+	r.mu.RUnlock()
+	if fn != nil {
+		fn(userID)
+	}
 }
 
 // NewSharingRepo constructs a SharingRepo.
@@ -208,26 +230,38 @@ func (r *SharingRepo) resolvePlanAndRole(ctx context.Context, userID, orgID stri
 	}
 	var planStr, roleStr string
 	var isSuspended bool
+	if util.IsUUID(orgID) {
+		var memberRole, memberStatus *string
+		if err := conn.QueryRow(ctx, `
+			SELECT COALESCE(p.plan_tier, 'free'),
+			       COALESCE(p.role, 'viewer'),
+			       COALESCE(p.is_suspended, false),
+			       m.role,
+			       m.status
+			FROM public.profiles p
+			LEFT JOIN public.workspace_members m
+			  ON m.workspace_id = $2::uuid AND m.user_id = p.id
+			WHERE p.id = $1
+			LIMIT 1`, userID, orgID,
+		).Scan(&planStr, &roleStr, &isSuspended, &memberRole, &memberStatus); err != nil {
+			return domain.PlanFree, domain.RoleViewer, false, nil
+		}
+		role := domain.Role(roleStr)
+		if memberRole != nil {
+			role = domain.Role(*memberRole)
+			if memberStatus == nil || *memberStatus != string(domain.MemberActive) {
+				isSuspended = true
+			}
+		}
+		return domain.Plan(planStr), role, isSuspended, nil
+	}
 	if err := conn.QueryRow(ctx,
 		`SELECT COALESCE(plan_tier, 'free'), COALESCE(role, 'viewer'), COALESCE(is_suspended, false)
 		 FROM public.profiles WHERE id = $1 LIMIT 1`, userID,
 	).Scan(&planStr, &roleStr, &isSuspended); err != nil {
 		return domain.PlanFree, domain.RoleViewer, false, nil
 	}
-	role := domain.Role(roleStr)
-	if orgID != "" {
-		var mRole, mStatus string
-		if err := conn.QueryRow(ctx,
-			`SELECT role, status FROM public.workspace_members WHERE workspace_id = $1::uuid AND user_id = $2 LIMIT 1`,
-			orgID, userID,
-		).Scan(&mRole, &mStatus); err == nil {
-			if mStatus != string(domain.MemberActive) {
-				isSuspended = true
-			}
-			role = domain.Role(mRole)
-		}
-	}
-	return domain.Plan(planStr), role, isSuspended, nil
+	return domain.Plan(planStr), domain.Role(roleStr), isSuspended, nil
 }
 
 // Create mints a new polymorphic share link and atomically increments share_daily_quotas for Standard users.
@@ -430,34 +464,126 @@ func (r *SharingRepo) Create(ctx context.Context, in CreateShareInput) (domain.S
 		}
 		return nil
 	})
+	if err == nil {
+		r.notifyShareMutation(in.UserID)
+	}
 	return created, err
 }
 
 // ListForResource returns active share links for a resource owned by caller.
 func (r *SharingRepo) ListForResource(ctx context.Context, userID, orgID string, rType domain.ShareResourceType, rID string) ([]domain.ShareLink, error) {
-	_, _, isSuspended, err := r.resolvePlanAndRole(ctx, userID, orgID)
-	if err != nil {
-		return nil, err
+	links, _, err := r.listResourceInternal(ctx, userID, orgID, rType, rID, false)
+	return links, err
+}
+
+// ListForResourceWithQuota returns active share links and the caller's daily share quota
+// concurrently in a single parallel DB round-trip when not inside a transaction.
+func (r *SharingRepo) ListForResourceWithQuota(ctx context.Context, userID, orgID string, rType domain.ShareResourceType, rID string) ([]domain.ShareLink, domain.ShareQuotaInfo, error) {
+	return r.listResourceInternal(ctx, userID, orgID, rType, rID, true)
+}
+
+func (r *SharingRepo) listResourceInternal(ctx context.Context, userID, orgID string, rType domain.ShareResourceType, rID string, includeQuota bool) ([]domain.ShareLink, domain.ShareQuotaInfo, error) {
+	t0 := time.Now()
+	defer func() { logger.RecordStage(ctx, "shares_list_db", time.Since(t0)) }()
+
+	if !rType.IsValid() || strings.TrimSpace(rID) == "" {
+		return nil, domain.ShareQuotaInfo{}, apperr.Validation("Valid resourceType and resourceId are required.")
 	}
-	if isSuspended {
-		return nil, apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
-	}
-	if err := r.verifyResourceOwnership(ctx, userID, orgID, rType, rID); err != nil {
-		return nil, err
-	}
+
 	conn := r.txm.Conn(ctx)
 	if conn == nil {
+		_, _, isSuspended, err := r.resolvePlanAndRole(ctx, userID, orgID)
+		if err != nil {
+			return nil, domain.ShareQuotaInfo{}, err
+		}
+		if isSuspended {
+			return nil, domain.ShareQuotaInfo{}, apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+		}
+		if err := r.verifyResourceOwnership(ctx, userID, orgID, rType, rID); err != nil {
+			return nil, domain.ShareQuotaInfo{}, err
+		}
 		r.mu.RLock()
-		defer r.mu.RUnlock()
 		out := make([]domain.ShareLink, 0)
 		for _, l := range r.links {
 			if l.ResourceType == rType && l.ResourceID == rID && l.RevokedAt == nil {
 				out = append(out, l)
 			}
 		}
-		return out, nil
+		r.mu.RUnlock()
+		var quota domain.ShareQuotaInfo
+		if includeQuota {
+			quota = r.QuotaInfo(ctx, userID, orgID)
+		}
+		return out, quota, nil
 	}
 
+	qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	var (
+		plan        domain.Plan
+		isSuspended bool
+		planErr     error
+		ownErr      error
+		links       []domain.ShareLink
+		linksErr    error
+		usedToday   int
+	)
+
+	fetchLinks := func(cCtx context.Context) error {
+		links, linksErr = r.fetchLinksPg(cCtx, rType, rID)
+		return nil
+	}
+
+	if r.txm.InTx(ctx) {
+		plan, _, isSuspended, planErr = r.resolvePlanAndRole(qCtx, userID, orgID)
+		ownErr = r.verifyResourceOwnership(qCtx, userID, orgID, rType, rID)
+		_ = fetchLinks(qCtx)
+		if includeQuota {
+			usedToday = r.SharesUsedToday(qCtx, userID)
+		}
+	} else {
+		g, gCtx := errgroup.WithContext(qCtx)
+		g.Go(func() error {
+			plan, _, isSuspended, planErr = r.resolvePlanAndRole(gCtx, userID, orgID)
+			return nil
+		})
+		g.Go(func() error {
+			ownErr = r.verifyResourceOwnership(gCtx, userID, orgID, rType, rID)
+			return nil
+		})
+		g.Go(func() error { return fetchLinks(gCtx) })
+		if includeQuota {
+			g.Go(func() error {
+				usedToday = r.SharesUsedToday(gCtx, userID)
+				return nil
+			})
+		}
+		_ = g.Wait()
+	}
+
+	if planErr != nil {
+		return nil, domain.ShareQuotaInfo{}, planErr
+	}
+	if isSuspended {
+		return nil, domain.ShareQuotaInfo{}, apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+	}
+	if ownErr != nil {
+		return nil, domain.ShareQuotaInfo{}, ownErr
+	}
+	if linksErr != nil {
+		return nil, domain.ShareQuotaInfo{}, linksErr
+	}
+
+	var quota domain.ShareQuotaInfo
+	if includeQuota {
+		quota = buildShareQuotaInfo(plan, usedToday)
+	}
+	return links, quota, nil
+}
+
+func (r *SharingRepo) fetchLinksPg(ctx context.Context, rType domain.ShareResourceType, rID string) ([]domain.ShareLink, error) {
+	conn := r.txm.Conn(ctx)
 	rows, err := conn.Query(ctx, `
 		SELECT id::text, token, resource_type, resource_id, organization_id::text, label,
 		       access_mode, (passcode_hash IS NOT NULL AND passcode_hash <> ''),
@@ -1084,17 +1210,14 @@ func (r *SharingRepo) resolveCollectionBooks(ctx context.Context, colID string, 
 	return books, col, postgres.MapError(rows.Err(), "")
 }
 
-// QuotaInfo returns the caller's daily share usage, plan limit, and UTC reset timestamp.
-func (r *SharingRepo) QuotaInfo(ctx context.Context, userID, orgID string) domain.ShareQuotaInfo {
+func buildShareQuotaInfo(plan domain.Plan, used int) domain.ShareQuotaInfo {
 	nowUTC := time.Now().UTC()
 	resetsAt := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day()+1, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
-	used := r.SharesUsedToday(ctx, userID)
-	plan, _, _, err := r.resolvePlanAndRole(ctx, userID, orgID)
 	var limit *int
-	if err == nil && plan == domain.PlanStandard {
+	if plan == domain.PlanStandard {
 		l := domain.StandardDailyShareLimit
 		limit = &l
-	} else if err == nil && plan == domain.PlanFree {
+	} else if plan == domain.PlanFree {
 		z := 0
 		limit = &z
 	}
@@ -1103,6 +1226,34 @@ func (r *SharingRepo) QuotaInfo(ctx context.Context, userID, orgID string) domai
 		DailyLimit:  limit,
 		ResetsAtUtc: resetsAt,
 	}
+}
+
+// QuotaInfo returns the caller's daily share usage, plan limit, and UTC reset timestamp.
+func (r *SharingRepo) QuotaInfo(ctx context.Context, userID, orgID string) domain.ShareQuotaInfo {
+	conn := r.txm.Conn(ctx)
+	if conn == nil || r.txm.InTx(ctx) {
+		used := r.SharesUsedToday(ctx, userID)
+		plan, _, _, err := r.resolvePlanAndRole(ctx, userID, orgID)
+		if err != nil {
+			return buildShareQuotaInfo(domain.PlanEnterprise, used)
+		}
+		return buildShareQuotaInfo(plan, used)
+	}
+	var used int
+	plan := domain.PlanEnterprise
+	g, gCtx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		used = r.SharesUsedToday(gCtx, userID)
+		return nil
+	})
+	g.Go(func() error {
+		if p, _, _, err := r.resolvePlanAndRole(gCtx, userID, orgID); err == nil {
+			plan = p
+		}
+		return nil
+	})
+	_ = g.Wait()
+	return buildShareQuotaInfo(plan, used)
 }
 
 // Unlock verifies a share link passcode using constant-time comparison.

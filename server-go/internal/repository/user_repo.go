@@ -12,9 +12,30 @@ import (
 
 // UserRepo manages user profiles in Neon Postgres (with in-memory fallback when pool is nil).
 type UserRepo struct {
-	txm   *postgres.TxManager
-	mu    sync.RWMutex
-	users map[string]domain.User
+	txm          *postgres.TxManager
+	mu           sync.RWMutex
+	users        map[string]domain.User
+	invMu        sync.RWMutex
+	onInvalidate func(userID string)
+}
+
+// SetInvalidator registers a callback invoked whenever a user's profile or suspension state changes.
+func (r *UserRepo) SetInvalidator(fn func(userID string)) {
+	r.invMu.Lock()
+	r.onInvalidate = fn
+	r.invMu.Unlock()
+}
+
+func (r *UserRepo) invalidate(userID string) {
+	if userID == "" {
+		return
+	}
+	r.invMu.RLock()
+	fn := r.onInvalidate
+	r.invMu.RUnlock()
+	if fn != nil {
+		fn(userID)
+	}
 }
 
 // NewUserRepo constructs a UserRepo.
@@ -70,9 +91,9 @@ func (r *UserRepo) UpsertClerkIdentity(ctx context.Context, userID, email, name,
 	conn := r.txm.Conn(ctx)
 	if conn == nil {
 		r.mu.Lock()
-		defer r.mu.Unlock()
 		existing, ok := r.users[userID]
 		if ok && existing.UpdatedAt.After(clerkUpdatedAt) {
+			r.mu.Unlock()
 			return false, nil
 		}
 		if !ok {
@@ -92,6 +113,8 @@ func (r *UserRepo) UpsertClerkIdentity(ctx context.Context, userID, email, name,
 		}
 		existing.UpdatedAt = clerkUpdatedAt
 		r.users[userID] = existing
+		r.mu.Unlock()
+		r.invalidate(userID)
 		return true, nil
 	}
 
@@ -113,7 +136,11 @@ func (r *UserRepo) UpsertClerkIdentity(ctx context.Context, userID, email, name,
 	if err != nil {
 		return false, postgres.MapError(err, "")
 	}
-	return tag.RowsAffected() > 0, nil
+	if tag.RowsAffected() > 0 {
+		r.invalidate(userID)
+		return true, nil
+	}
+	return false, nil
 }
 
 // SoftDeleteUser soft-deletes a Clerk-deleted user and revokes active workspace memberships.
@@ -126,6 +153,7 @@ func (r *UserRepo) SoftDeleteUser(ctx context.Context, userID string) error {
 			r.users[userID] = u
 		}
 		r.mu.Unlock()
+		r.invalidate(userID)
 		return nil
 	}
 	if _, err := conn.Exec(ctx,
@@ -140,6 +168,7 @@ func (r *UserRepo) SoftDeleteUser(ctx context.Context, userID string) error {
 	); err != nil {
 		return postgres.MapError(err, "")
 	}
+	r.invalidate(userID)
 	return nil
 }
 
@@ -153,10 +182,14 @@ func (r *UserRepo) SuspendUser(ctx context.Context, userID string) error {
 			r.users[userID] = u
 		}
 		r.mu.Unlock()
+		r.invalidate(userID)
 		return nil
 	}
-	_, err := conn.Exec(ctx, `UPDATE public.profiles SET is_suspended = true, updated_at = now() WHERE id = $1 AND deleted_at IS NULL`, userID)
-	return postgres.MapError(err, "")
+	if _, err := conn.Exec(ctx, `UPDATE public.profiles SET is_suspended = true, updated_at = now() WHERE id = $1 AND deleted_at IS NULL`, userID); err != nil {
+		return postgres.MapError(err, "")
+	}
+	r.invalidate(userID)
+	return nil
 }
 
 // GetUsageStats returns live active flipbook count and total storage bytes for a user from Neon Postgres.
@@ -219,6 +252,7 @@ func (r *UserRepo) DeleteAccountCascade(ctx context.Context, userID string) erro
 		r.mu.Lock()
 		delete(r.users, userID)
 		r.mu.Unlock()
+		r.invalidate(userID)
 		return nil
 	}
 	queries := []string{
@@ -236,5 +270,6 @@ func (r *UserRepo) DeleteAccountCascade(ctx context.Context, userID string) erro
 			return postgres.MapError(err, "")
 		}
 	}
+	r.invalidate(userID)
 	return nil
 }

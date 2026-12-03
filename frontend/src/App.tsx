@@ -1,8 +1,11 @@
-import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@clerk/react';
+import { useQuery } from '@tanstack/react-query';
 import type { Flipbook, User, PlanTier, PlanLimits } from '@/types';
 import type { AuthModalMode } from '@/types/auth.types';
-import { api, getCachedFlipbooks, getCachedPlans, setCachedPlans } from '@/services/api';
+import { api, getCachedFlipbooks, getCachedPlans, setCachedFlipbooks, setCachedPlans } from '@/services/api';
+import { mergeFlipbookUpdate } from '@/utils/flipbookMerge';
+import { queryClient, queryKeys } from '@/lib/query-client';
 import { ApiRequestError, subscribeHttpClientEvents } from '@/services/rbacApi';
 import { AppError } from '@/lib/errors/appError';
 import { ERROR_CODES } from '@/lib/errors/errorCodes';
@@ -72,8 +75,15 @@ const InviteAcceptPage = lazy(() =>
 );
 
 const RouteFallback: React.FC = () => (
-  <div className="w-full min-h-[50vh] flex items-center justify-center p-8">
-    <div className="w-8 h-8 border-2 border-[#0145F2] border-t-transparent rounded-full animate-spin" />
+  <div className="w-full min-h-[50vh] bg-[#EDF1F5] p-6">
+    <div className="max-w-6xl mx-auto space-y-4">
+      <div className="h-8 w-48 rounded-lg fv-shimmer" />
+      <div className="h-64 w-full rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="rounded-md fv-shimmer" />
+        <div className="rounded-md fv-shimmer" />
+        <div className="rounded-md fv-shimmer" />
+      </div>
+    </div>
   </div>
 );
 
@@ -146,6 +156,8 @@ export function App() {
   const { isLoaded: authLoaded, isSignedIn } = useAuth();
   const {
     profile,
+    userId: authUserId,
+    scopeKey,
     accessSnapshot,
     activeOrgId,
     setActiveOrgId,
@@ -183,17 +195,11 @@ export function App() {
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
 
   const initialCachedBooks = useMemo(() => getCachedFlipbooks(), []);
-  const [flipbooks, setFlipbooks] = useState<Flipbook[]>(() => initialCachedBooks || []);
-  const [plans, setPlans] = useState<Record<PlanTier, PlanLimits> | null>(() => getCachedPlans());
 
   const [activeFlipbook, setActiveFlipbook] = useState<Flipbook | null>(null);
   const [activeAnalyticsId, setActiveAnalyticsId] = useState<string | null>(null);
   const [publishingFlipbook, setPublishingFlipbook] = useState<Flipbook | null>(null);
   const [isPricingOpen, setIsPricingOpen] = useState<boolean>(false);
-  const [isLoading, setIsLoading] = useState<boolean>(() => initialCachedBooks === null);
-  const [flipbooksError, setFlipbooksError] = useState<string | null>(null);
-  const [plansError, setPlansError] = useState<string | null>(null);
-  const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [isSlowLoading, setIsSlowLoading] = useState<boolean>(false);
   const [cancelSlowFn, setCancelSlowFn] = useState<(() => void) | undefined>(undefined);
   const [sessionExpiredBanner, setSessionExpiredBanner] = useState<boolean>(false);
@@ -202,6 +208,70 @@ export function App() {
     draft: Flipbook;
     currentVersion?: number;
   } | null>(null);
+
+  const ebooksQuery = useQuery({
+    queryKey: queryKeys.ebooks.list(scopeKey),
+    enabled: authLoaded,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
+    placeholderData: () => {
+      if (isSignedIn && authUserId) {
+        return queryClient.getQueryData<Flipbook[]>(queryKeys.ebooks.list(scopeKey)) ?? initialCachedBooks ?? undefined;
+      }
+      return initialCachedBooks ?? undefined;
+    },
+    queryFn: () => api.getFlipbooks()
+  });
+
+  const plansQuery = useQuery<Record<PlanTier, PlanLimits>>({
+    queryKey: queryKeys.plans.all,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    placeholderData: () => getCachedPlans() ?? undefined,
+    queryFn: async () => {
+      const p = await api.getPlans();
+      setCachedPlans(p);
+      return p;
+    }
+  });
+
+  const flipbooks = useMemo(() => ebooksQuery.data ?? [], [ebooksQuery.data]);
+  const plans = plansQuery.data ?? null;
+  const isLoading = ebooksQuery.isPending && !ebooksQuery.data;
+  const flipbooksError = ebooksQuery.isError
+    ? (ebooksQuery.error instanceof Error ? ebooksQuery.error.message : 'Unable to load flipbooks from server.')
+    : null;
+  const plansError = plansQuery.isError
+    ? (plansQuery.error instanceof Error ? plansQuery.error.message : 'Unable to load pricing tiers from server.')
+    : null;
+
+  const updateFlipbooksCache = useCallback(
+    (updater: (prev: Flipbook[]) => Flipbook[]) => {
+      queryClient.setQueryData<Flipbook[]>(queryKeys.ebooks.list(scopeKey), (prev) => {
+        const next = updater(prev ?? []);
+        setCachedFlipbooks(next);
+        return next;
+      });
+    },
+    [scopeKey]
+  );
+
+  const applyFlipbookUpdate = useCallback(
+    (updated: Flipbook) => {
+      updateFlipbooksCache((prev) => {
+        const exists = prev.some((f) => f.id === updated.id);
+        return exists
+          ? prev.map((f) => (f.id === updated.id ? mergeFlipbookUpdate(f, updated) : f))
+          : [updated, ...prev];
+      });
+      queryClient.setQueryData<Flipbook>(queryKeys.ebooks.detail(updated.id), (prev) =>
+        mergeFlipbookUpdate(prev, updated)
+      );
+      setActiveFlipbook((prev) => (prev?.id === updated.id ? mergeFlipbookUpdate(prev, updated) : prev));
+      setPublishingFlipbook((prev) => (prev?.id === updated.id ? mergeFlipbookUpdate(prev, updated) : prev));
+    },
+    [updateFlipbooksCache]
+  );
 
   const { isOnline } = useNetworkAndTabSync({
     onSessionExpired: () => setSessionExpiredBanner(true),
@@ -269,7 +339,7 @@ export function App() {
       } else if (returnTo && (returnTo.startsWith('/view/') || returnTo.startsWith('/embed/'))) {
         setDirectAccessError(null);
         window.history.replaceState(null, '', returnTo);
-        setReloadNonce((n) => n + 1);
+        void ebooksQuery.refetch();
       } else if (returnTo && returnTo.startsWith(APP_ROUTES.PRICING)) {
         setCurrentView('pricing');
         window.history.replaceState(null, '', returnTo);
@@ -360,125 +430,107 @@ export function App() {
     if (!authLoaded) return;
     if (prevOrgIdRef.current !== activeOrgId) {
       prevOrgIdRef.current = activeOrgId;
-      setFlipbooks([]);
       setActiveFlipbook(null);
       setActiveAnalyticsId(null);
       setPublishingFlipbook(null);
     }
-    const initApp = async () => {
-      if (flipbooks.length === 0) {
-        setIsLoading(true);
-      }
-      setFlipbooksError(null);
-      setPlansError(null);
-      try {
-        const [booksRes, plansRes] = await Promise.allSettled([
-          api.getFlipbooks(),
-          api.getPlans()
-        ]);
 
-        const fetchedBooks = booksRes.status === 'fulfilled' ? booksRes.value : [];
-        if (booksRes.status === 'fulfilled') {
-          setFlipbooks(fetchedBooks || []);
-        } else {
-          setFlipbooks([]);
-          setFlipbooksError(booksRes.reason?.message || 'Unable to load flipbooks from server.');
-        }
-
-        if (plansRes.status === 'fulfilled') {
-          setPlans(plansRes.value);
-          setCachedPlans(plansRes.value);
-        } else {
-          setPlans(null);
-          setPlansError(plansRes.reason?.message || 'Unable to load pricing tiers from server.');
-        }
-
-        const path = window.location.pathname;
-        const shareMatch = parseShareTokenFromPath(path, window.location.search);
-        if (shareMatch) {
-          setActiveShareToken(shareMatch.token);
-          setIsShareEmbedded(shareMatch.embedded);
-          setDirectAccessError(null);
-          setCurrentView('read');
-        } else if (path.startsWith('/view/')) {
-          const id = decodeURIComponent(path.replace('/view/', ''));
-          let match: Flipbook | null = (fetchedBooks || []).find(f => f.id === id || f.slug === id) || null;
-          if (!match) {
-            try {
-              match = await api.getFlipbookById(id);
-            } catch (err: unknown) {
-              const apiErr = err instanceof ApiRequestError ? err : null;
-              setDirectAccessError({
-                status: apiErr?.status,
-                code: apiErr?.code,
-                message: err instanceof Error ? err.message : 'Unable to access this publication.',
-                returnToPath: path,
-                embedded: false
-              });
-              setCurrentView('viewer');
-            }
-          }
-          if (match) {
-            setDirectAccessError(null);
-            setActiveFlipbook(match);
+    const syncDeepRoute = async () => {
+      const path = window.location.pathname;
+      const shareMatch = parseShareTokenFromPath(path, window.location.search);
+      if (shareMatch) {
+        setActiveShareToken(shareMatch.token);
+        setIsShareEmbedded(shareMatch.embedded);
+        setDirectAccessError(null);
+        setCurrentView('read');
+      } else if (path.startsWith('/view/')) {
+        const id = decodeURIComponent(path.replace('/view/', ''));
+        let match: Flipbook | null = flipbooks.find((f) => f.id === id || f.slug === id) || null;
+        if (!match) {
+          try {
+            match = await queryClient.fetchQuery({
+              queryKey: queryKeys.ebooks.detail(id),
+              staleTime: 60 * 1000,
+              queryFn: () => api.getFlipbookById(id)
+            });
+          } catch (err: unknown) {
+            const apiErr = err instanceof ApiRequestError ? err : null;
+            setDirectAccessError({
+              status: apiErr?.status,
+              code: apiErr?.code,
+              message: err instanceof Error ? err.message : 'Unable to access this publication.',
+              returnToPath: path,
+              embedded: false
+            });
             setCurrentView('viewer');
-            api.recordAnalytics({ flipbookId: match.id, event: 'view' }).catch(() => {});
-          }
-        } else if (path.startsWith('/embed/')) {
-          const id = decodeURIComponent(path.replace('/embed/', ''));
-          let match: Flipbook | null = (fetchedBooks || []).find(f => f.id === id || f.slug === id) || null;
-          if (!match) {
-            try {
-              match = await api.getFlipbookById(id);
-            } catch (err: unknown) {
-              const apiErr = err instanceof ApiRequestError ? err : null;
-              setDirectAccessError({
-                status: apiErr?.status,
-                code: apiErr?.code,
-                message: err instanceof Error ? err.message : 'Unable to embed this publication.',
-                returnToPath: path + window.location.search,
-                embedded: true
-              });
-              setCurrentView('embed');
-            }
-          }
-          if (match) {
-            setDirectAccessError(null);
-            setActiveFlipbook(match);
-            setCurrentView('embed');
-            api.recordAnalytics({ flipbookId: match.id, event: 'view' }).catch(() => {});
-          }
-        } else if (path.startsWith('/editor/')) {
-          const id = path.replace('/editor/', '');
-          let match: Flipbook | null = (fetchedBooks || []).find(f => f.id === id || f.slug === id) || null;
-          if (!match) {
-            match = await api.getFlipbookById(id).catch(() => null);
-          }
-          if (match) {
-            setActiveFlipbook(match);
-            setCurrentView('editor');
-          }
-        } else if (path.startsWith('/3d-book') || path.startsWith('/interactive-book')) {
-          setCurrentView('3d-book');
-        } else if (path.startsWith('/sign-in')) {
-          setCurrentView('signin');
-        } else if (path.startsWith('/sign-up')) {
-          setCurrentView('signup');
-        } else {
-          const classified = classifyPathToView(path);
-          if (classified !== 'landing') {
-            setCurrentView(classified);
           }
         }
-      } catch (e) {
-        console.error('Initialization error', e);
-      } finally {
-        setIsLoading(false);
+        if (match) {
+          setDirectAccessError(null);
+          setActiveFlipbook(match);
+          setCurrentView('viewer');
+          api.recordAnalytics({ flipbookId: match.id, event: 'view' }).catch(() => {});
+        }
+      } else if (path.startsWith('/embed/')) {
+        const id = decodeURIComponent(path.replace('/embed/', ''));
+        let match: Flipbook | null = flipbooks.find((f) => f.id === id || f.slug === id) || null;
+        if (!match) {
+          try {
+            match = await queryClient.fetchQuery({
+              queryKey: queryKeys.ebooks.detail(id),
+              staleTime: 60 * 1000,
+              queryFn: () => api.getFlipbookById(id)
+            });
+          } catch (err: unknown) {
+            const apiErr = err instanceof ApiRequestError ? err : null;
+            setDirectAccessError({
+              status: apiErr?.status,
+              code: apiErr?.code,
+              message: err instanceof Error ? err.message : 'Unable to embed this publication.',
+              returnToPath: path + window.location.search,
+              embedded: true
+            });
+            setCurrentView('embed');
+          }
+        }
+        if (match) {
+          setDirectAccessError(null);
+          setActiveFlipbook(match);
+          setCurrentView('embed');
+          api.recordAnalytics({ flipbookId: match.id, event: 'view' }).catch(() => {});
+        }
+      } else if (path.startsWith('/editor/')) {
+        const id = path.replace('/editor/', '');
+        let match: Flipbook | null = flipbooks.find((f) => f.id === id || f.slug === id) || null;
+        if (!match) {
+          match = await queryClient
+            .fetchQuery({
+              queryKey: queryKeys.ebooks.detail(id),
+              staleTime: 60 * 1000,
+              queryFn: () => api.getFlipbookById(id)
+            })
+            .catch(() => null);
+        }
+        if (match) {
+          setActiveFlipbook(match);
+          setCurrentView('editor');
+        }
+      } else if (path.startsWith('/3d-book') || path.startsWith('/interactive-book')) {
+        setCurrentView('3d-book');
+      } else if (path.startsWith('/sign-in')) {
+        setCurrentView('signin');
+      } else if (path.startsWith('/sign-up')) {
+        setCurrentView('signup');
+      } else {
+        const classified = classifyPathToView(path);
+        if (classified !== 'landing') {
+          setCurrentView(classified);
+        }
       }
     };
 
-    initApp();
-  }, [authLoaded, isSignedIn, activeOrgId, reloadNonce]);
+    void syncDeepRoute();
+  }, [authLoaded, isSignedIn, activeOrgId, flipbooks]);
 
   const handleCreateFlipbook = async (data: Partial<Flipbook>) => {
     if (!isSignedIn) {
@@ -486,12 +538,13 @@ export function App() {
       return;
     }
     const created = await api.createFlipbook(data);
-    setFlipbooks(prev => [created, ...prev]);
+    updateFlipbooksCache((prev) => [created, ...prev.filter((f) => f.id !== created.id)]);
+    queryClient.setQueryData(queryKeys.ebooks.detail(created.id), created);
     setActiveFlipbook(created);
     if (currentView !== 'dashboard') {
       setCurrentView('editor');
     }
-    await refreshProfile().catch(() => {});
+    void refreshProfile().catch(() => {});
   };
 
   const handleUpdateFlipbook = async (updated: Flipbook, forceOverwrite = false) => {
@@ -503,7 +556,8 @@ export function App() {
         forceOverwrite ? undefined : updated.version
       );
       setPendingConflict(null);
-      setFlipbooks(prev => prev.map(f => (f.id === saved.id ? saved : f)));
+      updateFlipbooksCache((prev) => prev.map((f) => (f.id === saved.id ? saved : f)));
+      queryClient.setQueryData(queryKeys.ebooks.detail(saved.id), saved);
       setActiveFlipbook(saved);
     } catch (err: unknown) {
       if (err instanceof AppError && (err.status === 409 || err.code === ERROR_CODES.CONFLICT_STALE_VERSION)) {
@@ -516,20 +570,23 @@ export function App() {
   };
 
   const handleDeleteFlipbook = async (id: string) => {
-    await api.deleteFlipbook(id);
-    setFlipbooks(prev => prev.filter(f => f.id !== id));
+    updateFlipbooksCache((prev) => prev.filter((f) => f.id !== id));
+    queryClient.removeQueries({ queryKey: queryKeys.ebooks.detail(id) });
+    queryClient.removeQueries({ queryKey: queryKeys.ebooks.editor(id) });
     if (activeFlipbook?.id === id) {
       setActiveFlipbook(null);
       setCurrentView('dashboard');
     }
-    await refreshProfile().catch(() => {});
+    await api.deleteFlipbook(id);
+    void refreshProfile().catch(() => {});
   };
 
   const handleDuplicateFlipbook = async (id: string) => {
     const copy = await api.duplicateFlipbook(id);
     if (copy) {
-      setFlipbooks(prev => [copy, ...prev]);
-      await refreshProfile().catch(() => {});
+      updateFlipbooksCache((prev) => [copy, ...prev.filter((f) => f.id !== copy.id)]);
+      queryClient.setQueryData(queryKeys.ebooks.detail(copy.id), copy);
+      void refreshProfile().catch(() => {});
     }
   };
 
@@ -628,11 +685,7 @@ export function App() {
               flipbook={publishingFlipbook}
               isOpen={true}
               onClose={() => setPublishingFlipbook(null)}
-              onFlipbookUpdated={(updated) => {
-                setFlipbooks(prev => prev.map(f => (f.id === updated.id ? updated : f)));
-                setActiveFlipbook(updated);
-                setPublishingFlipbook(updated);
-              }}
+              onFlipbookUpdated={applyFlipbookUpdate}
             />
           )}
         </div>
@@ -659,7 +712,7 @@ export function App() {
       ? orgMembershipRole === 'editor' || orgMembershipRole === 'admin'
       : hasPermission('ebook:edit');
     return (
-      <Suspense fallback={<RouteFallback />}>
+      <Suspense fallback={<EditorSkeleton />}>
         <ProtectedRoute
           onOpenAuth={openAuthModal}
           allowedRoles={['editor', 'admin']}
@@ -671,17 +724,18 @@ export function App() {
             flipbook={activeFlipbook}
             onSave={handleUpdateFlipbook}
             onFlipbookSync={(updated) => {
-              setFlipbooks(prev =>
-                prev.some(f => f.id === updated.id)
-                  ? prev.map(f => (f.id === updated.id ? updated : f))
+              updateFlipbooksCache((prev) =>
+                prev.some((f) => f.id === updated.id)
+                  ? prev.map((f) => (f.id === updated.id ? updated : f))
                   : [updated, ...prev]
               );
+              queryClient.setQueryData(queryKeys.ebooks.detail(updated.id), updated);
               if (activeFlipbook?.id === updated.id) {
                 setActiveFlipbook(updated);
               }
             }}
             onDuplicated={(copy) => {
-              setFlipbooks(prev => [copy, ...prev.filter(f => f.id !== copy.id)]);
+              updateFlipbooksCache((prev) => [copy, ...prev.filter((f) => f.id !== copy.id)]);
             }}
             onPublish={() => setPublishingFlipbook(activeFlipbook)}
             onBack={() => setCurrentView('dashboard')}
@@ -692,11 +746,7 @@ export function App() {
               flipbook={publishingFlipbook}
               isOpen={true}
               onClose={() => setPublishingFlipbook(null)}
-              onFlipbookUpdated={(updated) => {
-                setFlipbooks(prev => prev.map(f => (f.id === updated.id ? updated : f)));
-                setActiveFlipbook(updated);
-                setPublishingFlipbook(updated);
-              }}
+              onFlipbookUpdated={applyFlipbookUpdate}
             />
           )}
         </ProtectedRoute>
@@ -711,7 +761,8 @@ export function App() {
           setPendingConflict(null);
           const fresh = await api.getFlipbookById(id).catch(() => null);
           if (fresh) {
-            setFlipbooks((prev) => prev.map((f) => (f.id === fresh.id ? fresh : f)));
+            updateFlipbooksCache((prev) => prev.map((f) => (f.id === fresh.id ? fresh : f)));
+            queryClient.setQueryData(queryKeys.ebooks.detail(fresh.id), fresh);
             setActiveFlipbook(fresh);
           }
         }}
@@ -837,7 +888,7 @@ export function App() {
             requestId={maintenanceError?.requestId}
             onRetry={() => {
               setMaintenanceError(null);
-              setReloadNonce((n) => n + 1);
+              void ebooksQuery.refetch();
             }}
           />
         )}
@@ -910,7 +961,7 @@ export function App() {
             isLoading={isLoading}
             flipbooksError={flipbooksError}
             plansError={plansError}
-            onRetry={() => setReloadNonce(n => n + 1)}
+            onRetry={() => void ebooksQuery.refetch()}
           />
         )}
 
@@ -930,7 +981,7 @@ export function App() {
                   plans={plans}
                   isLoading={isLoading}
                   error={flipbooksError}
-                  onRetry={() => setReloadNonce(n => n + 1)}
+                  onRetry={() => void ebooksQuery.refetch()}
                   onSelectFlipbook={(fb) => {
                     setActiveFlipbook(fb);
                     setCurrentView('viewer');
@@ -939,14 +990,7 @@ export function App() {
                     setActiveFlipbook(fb);
                     setCurrentView('editor');
                   }}
-                  onFlipbookUpdated={(updated) => {
-                    setFlipbooks((prev) =>
-                      prev.some((f) => f.id === updated.id)
-                        ? prev.map((f) => (f.id === updated.id ? updated : f))
-                        : [updated, ...prev]
-                    );
-                    if (activeFlipbook?.id === updated.id) setActiveFlipbook(updated);
-                  }}
+                  onFlipbookUpdated={applyFlipbookUpdate}
                   onViewAnalytics={(fb) => {
                     setActiveAnalyticsId(fb.id);
                     setCurrentView('analytics');
@@ -1110,7 +1154,8 @@ export function App() {
           setPendingConflict(null);
           const fresh = await api.getFlipbookById(id).catch(() => null);
           if (fresh) {
-            setFlipbooks((prev) => prev.map((f) => (f.id === fresh.id ? fresh : f)));
+            updateFlipbooksCache((prev) => prev.map((f) => (f.id === fresh.id ? fresh : f)));
+            queryClient.setQueryData(queryKeys.ebooks.detail(fresh.id), fresh);
             setActiveFlipbook(fresh);
           }
         }}
@@ -1134,7 +1179,8 @@ export function App() {
             isOpen={true}
             onClose={() => setPublishingFlipbook(null)}
             onFlipbookUpdated={(updated) => {
-              setFlipbooks(prev => prev.map(f => (f.id === updated.id ? updated : f)));
+              updateFlipbooksCache((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+              queryClient.setQueryData(queryKeys.ebooks.detail(updated.id), updated);
               setPublishingFlipbook(updated);
               if (activeFlipbook?.id === updated.id) setActiveFlipbook(updated);
             }}

@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft, Palette, SlidersHorizontal, Layers, ExternalLink,
@@ -14,8 +15,14 @@ import {
   AnimatedUndoIcon
 } from '../icons/animated';
 import { useShallow } from 'zustand/react/shallow';
-import type { Flipbook, PlanLimits } from '../../types';
+import type { EditorPayload, Flipbook, PlanLimits } from '../../types';
 import { useEditorStore, useEditorSaveStatus } from '../../stores/useEditorStore';
+import {
+  buildDefaultPageManifest,
+  createDefaultLeadFormConfig,
+  createDefaultReaderInputConfig,
+  mergeStyleConfig
+} from '../../utils/editorDefaults';
 import { StyleAccordion } from './StyleAccordion';
 import { SettingsAccordion } from './SettingsAccordion';
 import { InteractionsAccordion } from './InteractionsAccordion';
@@ -23,6 +30,8 @@ import { EditorPageCanvas } from './EditorPageCanvas';
 import { InteractionPayloadEditor } from './InteractionPayloadEditor';
 import { authFetch } from '../../services/rbacApi';
 import { api } from '../../services/api';
+import { queryClient, queryKeys } from '../../lib/query-client';
+import { predecodeFlipbookImages } from '../../hooks/usePrefetchFlipbook';
 import { getErrorMessage } from '../../utils/errors';
 import { computeSpreadPair } from '../../utils/spreadLayout';
 import { useUnsavedChanges } from '../../hooks/useUnsavedChanges';
@@ -121,7 +130,6 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
   const saveStatus = useEditorSaveStatus();
   useUnsavedChanges(saveStatus.isDirty || saveStatus.isSaving);
 
-  const [isFetchingPayload, setIsFetchingPayload] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('style');
   const [studioMode, setStudioMode] = useState<'edit' | 'preview'>('edit');
@@ -136,49 +144,102 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
   const [syncR2Message, setSyncR2Message] = useState<string | null>(null);
   const [syncR2Kind, setSyncR2Kind] = useState<'success' | 'error'>('success');
 
-  const loadedBookIdRef = useRef<string | null>(null);
+  const seededBookIdRef = useRef<string | null>(null);
+  const hydratedPayloadAtRef = useRef<string | null>(null);
   const initialFlipbookRef = useRef(initialFlipbook);
   initialFlipbookRef.current = initialFlipbook;
 
+  // Seed Studio synchronously on frame 1 from cache / Dashboard summary — zero blank spinner
   useEffect(() => {
     const targetId = initialFlipbook.id;
-    if (loadedBookIdRef.current === targetId) return;
-    loadedBookIdRef.current = targetId;
+    if (seededBookIdRef.current === targetId) return;
+    seededBookIdRef.current = targetId;
+    hydratedPayloadAtRef.current = null;
+    setFetchError(null);
 
-    const load = async () => {
-      setIsFetchingPayload(true);
-      setFetchError(null);
-      try {
-        const payload = await api.getEditorPayload(targetId);
-        useEditorStore.getState().initFromEditorPayload(payload);
-      } catch {
-        try {
-          const fullBook = await api.getFlipbookById(targetId);
-          initFromFlipbook(fullBook);
-        } catch {
-          initFromFlipbook(initialFlipbookRef.current);
-          setFetchError('Unable to load full page previews. Please retry.');
-        }
-      } finally {
-        setIsFetchingPayload(false);
-      }
-    };
+    const cachedEditor = queryClient.getQueryData<Awaited<ReturnType<typeof api.getEditorPayload>>>(
+      queryKeys.ebooks.editor(targetId)
+    );
+    if (cachedEditor) {
+      useEditorStore.getState().initFromEditorPayload(cachedEditor);
+      predecodeFlipbookImages(cachedEditor.flipbook ?? initialFlipbookRef.current);
+      return;
+    }
 
-    void load();
-
-    authFetch(`/api/flipbooks/${encodeURIComponent(targetId)}/custom-domains`)
-      .then((res) => (res.ok ? (res.json() as Promise<CustomDomainRecord[]>) : []))
-      .then((records) => {
-        if (Array.isArray(records) && records.length > 0) {
-          setActiveDomainRecord(records[0]);
-          setCustomDomainInput(records[0].domain);
-        } else {
-          setActiveDomainRecord(null);
-          setCustomDomainInput('');
-        }
-      })
-      .catch(() => {});
+    const cachedDetail = queryClient.getQueryData<Flipbook>(queryKeys.ebooks.detail(targetId));
+    const seed = cachedDetail ?? initialFlipbookRef.current;
+    initFromFlipbook(seed);
+    predecodeFlipbookImages(seed);
   }, [initialFlipbook.id, initFromFlipbook]);
+
+  const [editorQuery, domainsQuery] = useQueries({
+    queries: [
+      {
+        queryKey: queryKeys.ebooks.editor(initialFlipbook.id),
+        staleTime: 60 * 1000,
+        refetchOnWindowFocus: false,
+        queryFn: async (): Promise<EditorPayload> => {
+          try {
+            return await api.getEditorPayload(initialFlipbook.id);
+          } catch {
+            const fullBook = await api.getFlipbookById(initialFlipbook.id);
+            return {
+              flipbook: fullBook,
+              styleConfig: fullBook.styleConfig ?? mergeStyleConfig(fullBook),
+              pageManifest:
+                fullBook.pageManifest && fullBook.pageManifest.length > 0
+                  ? fullBook.pageManifest
+                  : buildDefaultPageManifest(fullBook.pages),
+              leadFormConfig: fullBook.leadFormConfig ?? createDefaultLeadFormConfig(),
+              readerInputConfig: fullBook.readerInputConfig ?? createDefaultReaderInputConfig(),
+              passwordProtected: Boolean(fullBook.passwordProtected || fullBook.hasPassword),
+              interactions: fullBook.interactions || []
+            };
+          }
+        }
+      },
+      {
+        queryKey: queryKeys.customDomains.list(initialFlipbook.id),
+        staleTime: 60 * 1000,
+        refetchOnWindowFocus: false,
+        queryFn: async () => {
+          const res = await authFetch(`/api/flipbooks/${encodeURIComponent(initialFlipbook.id)}/custom-domains`);
+          if (!res.ok) return [] as CustomDomainRecord[];
+          const records = (await res.json()) as CustomDomainRecord[];
+          return Array.isArray(records) ? records : [];
+        }
+      }
+    ]
+  });
+
+  useEffect(() => {
+    if (!editorQuery.data) return;
+    const key = `${initialFlipbook.id}:${editorQuery.dataUpdatedAt}`;
+    if (hydratedPayloadAtRef.current === key) return;
+    hydratedPayloadAtRef.current = key;
+    useEditorStore.getState().initFromEditorPayload(editorQuery.data);
+    predecodeFlipbookImages(editorQuery.data.flipbook ?? initialFlipbookRef.current);
+    setFetchError(null);
+  }, [editorQuery.data, editorQuery.dataUpdatedAt, initialFlipbook.id]);
+
+  useEffect(() => {
+    if (editorQuery.isError && !editorQuery.data && (initialFlipbookRef.current.pages?.length ?? 0) === 0) {
+      setFetchError('Unable to load full page previews. Please retry.');
+    }
+  }, [editorQuery.isError, editorQuery.data]);
+
+  useEffect(() => {
+    const records = domainsQuery.data;
+    if (!records) return;
+    if (records.length > 0) {
+      setActiveDomainRecord(records[0]);
+      setCustomDomainInput((prev) => prev || records[0].domain);
+    } else {
+      setActiveDomainRecord(null);
+    }
+  }, [domainsQuery.data]);
+
+  const isFetchingPayload = editorQuery.isFetching;
 
   useEffect(() => {
     if (styleConfig.pageEffect.mode === 'onepage' || styleConfig.pageEffect.mode === 'one_page') {
@@ -414,15 +475,6 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
     [onDuplicated]
   );
 
-  if (isFetchingPayload) {
-    return (
-      <div className="flex flex-col items-center justify-center gap-3 w-full h-screen bg-[#EDF1F5]">
-        <div className="w-9 h-9 border-[3px] border-[#0145F2] border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs font-semibold text-[#64748B]">Loading Studio...</p>
-      </div>
-    );
-  }
-
   const sidebarInner = (
     <>
       <div className="p-2 border-b border-slate-200/80 bg-[#EDF1F5]/75">
@@ -640,15 +692,28 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 <span className="hidden sm:inline">Saving…</span>
               </motion.span>
             ) : saveStatus.saveError ? (
-              <motion.span
+              <motion.button
                 key="error"
+                type="button"
+                onClick={() => void saveStatus.saveNow()}
                 initial={{ opacity: 0, y: 2 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -2 }}
-                className="text-xs font-semibold text-[#DC2626] flex items-center gap-1.5 px-2"
+                className="text-xs font-semibold text-[#DC2626] hover:text-rose-700 flex items-center gap-1.5 px-2"
               >
                 <AlertCircle size={13} />
-                <span>Save failed</span>
+                <span>Save failed — Retry</span>
+              </motion.button>
+            ) : isFetchingPayload ? (
+              <motion.span
+                key="syncing"
+                initial={{ opacity: 0, y: 2 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -2 }}
+                className="text-xs font-semibold text-[#475569] flex items-center gap-1.5 px-2"
+              >
+                <span className="w-2 h-2 rounded-full bg-[#0145F2] animate-pulse" />
+                <span className="hidden sm:inline">Syncing…</span>
               </motion.span>
             ) : saveStatus.lastSavedAt ? (
               <motion.span
@@ -782,8 +847,11 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
             <div className="flex-1 overflow-hidden relative">
               <Suspense
                 fallback={
-                  <div className="w-full h-full flex items-center justify-center bg-[#EDF1F5]">
-                    <div className="w-8 h-8 border-2 border-[#0145F2] border-t-transparent rounded-full animate-spin" />
+                  <div className="w-full h-full flex items-center justify-center p-6 bg-[#EDF1F5]">
+                    <div className="w-full max-w-3xl aspect-[16/10] rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-4 grid grid-cols-2 gap-4">
+                      <div className="rounded-md bg-slate-200/70 animate-pulse" />
+                      <div className="rounded-md bg-slate-200/70 animate-pulse" />
+                    </div>
                   </div>
                 }
               >

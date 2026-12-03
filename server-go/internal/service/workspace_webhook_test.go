@@ -307,3 +307,70 @@ func TestAuthService_ConcurrentJITSingleflight(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthService_CacheAndImmediateSuspensionInvalidation(t *testing.T) {
+	txm := postgres.NewTxManager(nil)
+	users := repository.NewUserRepo(txm)
+	wsRepo := repository.NewWorkspaceRepo(txm)
+	ledger := repository.NewWebhookEventRepo(txm)
+	authSvc := NewAuthService(config.Config{}, txm, users, wsRepo, nil)
+	webhookSvc := NewWebhookService(txm, ledger, users).WithWorkspaces(wsRepo).WithAuthInvalidator(authSvc)
+
+	ctx := context.Background()
+	t1 := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	_, err := webhookSvc.ProcessClerkEvent(ctx, clerk.WebhookEvent{
+		SvixID:    "svix_cache_1",
+		Type:      "user.created",
+		Timestamp: t1.UnixMilli(),
+		Data: map[string]any{
+			"id":              "user_cache_test",
+			"first_name":      "Initial",
+			"last_name":       "Name",
+			"email_addresses": []any{map[string]any{"email_address": "cache@example.com"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("webhook create user: %v", err)
+	}
+
+	id := domain.AuthIdentity{ClerkUserID: "user_cache_test", Email: "cache@example.com", Name: "Initial Name"}
+	snap1, err := authSvc.GetAccessSnapshot(ctx, id)
+	if err != nil || snap1.User["name"] != "Initial Name" {
+		t.Fatalf("expected Initial Name, got %+v err=%v", snap1, err)
+	}
+	// Cache hit succeeds cleanly
+	snap2, err := authSvc.GetAccessSnapshot(ctx, id)
+	if err != nil || snap2.User["name"] != "Initial Name" {
+		t.Fatalf("expected cached Initial Name, got %+v err=%v", snap2, err)
+	}
+
+	// Webhook update immediately invalidates cache
+	_, err = webhookSvc.ProcessClerkEvent(ctx, clerk.WebhookEvent{
+		SvixID:    "svix_cache_2",
+		Type:      "user.updated",
+		Timestamp: t1.Add(time.Minute).UnixMilli(),
+		Data: map[string]any{
+			"id":              "user_cache_test",
+			"first_name":      "Updated",
+			"last_name":       "User",
+			"email_addresses": []any{map[string]any{"email_address": "cache@example.com"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("webhook update user: %v", err)
+	}
+	snap3, err := authSvc.GetAccessSnapshot(ctx, id)
+	if err != nil || snap3.User["name"] != "Updated User" {
+		t.Fatalf("expected cache invalidated to Updated User, got %+v err=%v", snap3, err)
+	}
+
+	// SuspendUser immediately evicts cache and enforces 403 ACCOUNT_SUSPENDED
+	if err := users.SuspendUser(ctx, "user_cache_test"); err != nil {
+		t.Fatalf("SuspendUser: %v", err)
+	}
+	_, suspErr := authSvc.GetAccessSnapshot(ctx, id)
+	appErr := apperr.AsAppError(suspErr)
+	if appErr == nil || appErr.Code != apperr.CodeAccountSuspended {
+		t.Fatalf("expected ACCOUNT_SUSPENDED immediately after suspension, got %v", suspErr)
+	}
+}

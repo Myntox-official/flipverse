@@ -3,6 +3,7 @@ import { AppError, normalizeResponseError, normalizeUnknownError } from '../src/
 import { ERROR_CODES } from '../src/lib/errors/errorCodes';
 import { createResilientHttpClient } from '../src/services/httpClient';
 import { isSafeHttpUrl } from '../src/utils/security';
+import { mergeFlipbookUpdate } from '../src/utils/flipbookMerge';
 
 async function main() {
   console.log('🛡️ Running Frontend Resilience, Error Normalization & Security Tests...');
@@ -131,6 +132,36 @@ async function main() {
     assert.equal(isSafeHttpUrl('https://example.com/ok'), true);
     assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
     console.log('✔ Redirect URL guardrails verified');
+  }
+
+  // 6. Lightweight publish-settings patch preserves full pages and signed thumbnailUrl
+  {
+    const prev = {
+      id: 'book-1',
+      title: 'Old Title',
+      slug: 'old-title',
+      visibility: 'private' as const,
+      publishStatus: 'draft' as const,
+      thumbnailUrl: 'https://cdn.example.com/signed-thumb.webp',
+      pages: [{ pageNumber: 1, imageUrl: 'https://cdn.example.com/p1.webp', width: 800, height: 1000 }],
+      pageManifest: [{ pageNumber: 1, imageUrl: 'https://cdn.example.com/p1.webp', width: 800, height: 1000 }]
+    };
+    const lightPatch = {
+      ...prev,
+      title: 'Published Title',
+      visibility: 'unlisted' as const,
+      publishStatus: 'published' as const,
+      thumbnailUrl: 'r2/raw-key-thumb.webp',
+      pages: [{ pageNumber: 1 }] as unknown as typeof prev.pages,
+      pageManifest: []
+    };
+    const merged = mergeFlipbookUpdate(prev as never, lightPatch as never);
+    assert.equal(merged.title, 'Published Title');
+    assert.equal(merged.visibility, 'unlisted');
+    assert.equal(merged.thumbnailUrl, 'https://cdn.example.com/signed-thumb.webp');
+    assert.equal((merged.pages[0] as { imageUrl?: string }).imageUrl, 'https://cdn.example.com/p1.webp');
+    assert.equal(merged.pageManifest?.length, 1);
+    console.log('✔ Lightweight publish-settings merge preserves rich pages and signed assets');
   }
 
   console.log('🎉 ALL PHASE 6 RESILIENCE & ERROR CONTRACT TESTS PASSED!');

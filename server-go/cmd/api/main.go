@@ -67,10 +67,11 @@ func main() {
 
 	// Services
 	authSvc := service.NewAuthService(cfg, txm, userRepo, wsRepo, clerkClient).WithR2(r2Client)
-	wsSvc := service.NewWorkspaceService(txm, wsRepo, auditRepo)
+	wsSvc := service.NewWorkspaceService(txm, wsRepo, auditRepo).WithAuthInvalidator(authSvc)
 	storageSvc := service.NewStorageService(r2Client, mediaRepo)
-	webhookSvc := service.NewWebhookService(txm, webhookRepo, userRepo).WithWorkspaces(wsRepo)
+	webhookSvc := service.NewWebhookService(txm, webhookRepo, userRepo).WithWorkspaces(wsRepo).WithAuthInvalidator(authSvc)
 	privacySvc := service.NewPrivacyService(exportRepo, userRepo, wsRepo, flipbookRepo, r2Client, log)
+	sharingRepo.SetShareMutationCallback(authSvc.InvalidateUser)
 
 	// Background workers (bounded via rootCtx)
 	var wg sync.WaitGroup
@@ -96,8 +97,8 @@ func main() {
 	flipbookHandler.SetMediaVault(mediaVaultHandler)
 	platformHandler := handler.NewPlatformHandler(cfg, txm, flipbookRepo)
 	platformHandler.SetMediaVault(mediaVaultHandler)
-	authSvc.WithShareCountFn(func(userID string) int {
-		return platformHandler.SharesUsedToday(userID) + sharingRepo.SharesUsedToday(rootCtx, userID)
+	authSvc.WithShareCountContextFn(func(ctx context.Context, userID string) int {
+		return platformHandler.SharesUsedToday(userID) + sharingRepo.SharesUsedToday(ctx, userID)
 	})
 	sharingHandler := handler.NewSharingHandler(cfg, sharingRepo)
 	sharingHandler.SetMediaVault(mediaVaultHandler)
