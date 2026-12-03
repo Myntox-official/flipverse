@@ -11,9 +11,16 @@ ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS clerk_updated_at timestamptz,
   ADD COLUMN IF NOT EXISTS last_synced_at timestamptz;
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_active_lower_email
-  ON public.profiles (lower(email))
-  WHERE deleted_at IS NULL AND email IS NOT NULL AND email <> '';
+DO $$
+BEGIN
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_active_lower_email
+    ON public.profiles (lower(email))
+    WHERE deleted_at IS NULL AND email IS NOT NULL AND email <> '';
+EXCEPTION WHEN unique_violation THEN
+  CREATE INDEX IF NOT EXISTS idx_profiles_active_lower_email
+    ON public.profiles (lower(email))
+    WHERE deleted_at IS NULL AND email IS NOT NULL AND email <> '';
+END $$;
 
 -- 2. Workspaces: Clerk Organization ID mapping (for organization.* webhooks & reconcile)
 ALTER TABLE public.workspaces
