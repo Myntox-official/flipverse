@@ -23,18 +23,25 @@ type TxRunner interface {
 
 // AuthService orchestrates user access hydration, account deletion, and Clerk OAuth tokens.
 type AuthService struct {
-	cfg        config.Config
-	txm        TxRunner
-	users      *repository.UserRepo
-	workspaces *repository.WorkspaceRepo
-	clerk      *clerk.Client
-	r2         *r2.Client
-	jitGroup   singleflight.Group
+	cfg          config.Config
+	txm          TxRunner
+	users        *repository.UserRepo
+	workspaces   *repository.WorkspaceRepo
+	clerk        *clerk.Client
+	r2           *r2.Client
+	shareCountFn func(userID string) int
+	jitGroup     singleflight.Group
 }
 
 // WithR2 attaches an R2 client for object cleanup during account erasure.
 func (s *AuthService) WithR2(client *r2.Client) *AuthService {
 	s.r2 = client
+	return s
+}
+
+// WithShareCountFn attaches a live share-usage counter for /api/auth/me/access quota reporting.
+func (s *AuthService) WithShareCountFn(fn func(userID string) int) *AuthService {
+	s.shareCountFn = fn
 	return s
 }
 
@@ -176,13 +183,22 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 	var maxLifetimeEbooks any = 3
 	var storageLimitBytes int64 = 1 << 30 // 1 GB
 	if plan == domain.PlanStandard {
-		dailyLimit = 20
+		dailyLimit = domain.StandardDailyShareLimit
 		maxLifetimeEbooks = nil
 		storageLimitBytes = 25 << 30
 	} else if plan == domain.PlanEnterprise {
 		dailyLimit = nil
 		maxLifetimeEbooks = nil
 		storageLimitBytes = 250 << 30
+	}
+
+	sharesUsedToday := 0
+	if s.shareCountFn != nil {
+		sharesUsedToday = s.shareCountFn(u.ID)
+	}
+	var sharesRemainingToday any = dailyLimit
+	if limitInt, ok := dailyLimit.(int); ok {
+		sharesRemainingToday = max(0, limitInt-sharesUsedToday)
 	}
 
 	ebooksUsed, storageUsedBytes, _ := s.users.GetUsageStats(ctx, u.ID)
@@ -214,9 +230,9 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 		},
 		Organization:    activeOrg,
 		Organizations:   orgs,
-		SharesUsedToday: 0,
+		SharesUsedToday: sharesUsedToday,
 		ShareQuota: map[string]any{
-			"usedToday":   0,
+			"usedToday":   sharesUsedToday,
 			"dailyLimit":  dailyLimit,
 			"resetsAtUtc": resetsAtUTC,
 		},
@@ -226,8 +242,8 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 			"ebooksUsed":           ebooksUsed,
 			"ebooksRemaining":      ebooksRemaining,
 			"dailyShareLimit":      dailyLimit,
-			"sharesUsedToday":      0,
-			"sharesRemainingToday": dailyLimit,
+			"sharesUsedToday":      sharesUsedToday,
+			"sharesRemainingToday": sharesRemainingToday,
 			"resetsAtUtc":          resetsAtUTC,
 			"allowOrgs":            plan == domain.PlanEnterprise,
 			"storageUsedBytes":     storageUsedBytes,

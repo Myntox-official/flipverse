@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS public.plans (
 INSERT INTO public.plans (slug, name, price_monthly, price_annual, max_ebooks_total, can_share_links, daily_share_limit, storage_gb)
 VALUES
   ('free', 'Free', 0, 0, 3, false, 0, 1),
-  ('standard', 'Standard', 19, 15, NULL, true, 20, 25),
+  ('standard', 'Standard', 19, 15, NULL, true, 200, 25),
   ('enterprise', 'Enterprise', 49, 39, NULL, true, NULL, 250)
 ON CONFLICT (slug) DO NOTHING;
 

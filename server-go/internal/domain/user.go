@@ -9,6 +9,9 @@ const (
 	PlanFree       Plan = "free"
 	PlanStandard   Plan = "standard"
 	PlanEnterprise Plan = "enterprise"
+
+	// StandardDailyShareLimit is the single source of truth for the Standard plan's daily UTC share cap.
+	StandardDailyShareLimit = 200
 )
 
 // IsValid reports whether p is a valid plan tier.

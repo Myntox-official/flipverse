@@ -80,6 +80,8 @@ func main() {
 	}()
 
 	// HTTP Transport
+	platformHandler := handler.NewPlatformHandler(cfg, txm, flipbookRepo)
+	authSvc.WithShareCountFn(platformHandler.SharesUsedToday)
 	router := transporthttp.NewRouter(cfg, log, clerkClient, transporthttp.Handlers{
 		Health:   handler.NewHealthHandler(cfg, pool, r2Client),
 		Auth:     handler.NewAuthHandler(authSvc),
@@ -87,7 +89,7 @@ func main() {
 		WS:       handler.NewWorkspaceHandler(cfg, wsSvc),
 		Media:    handler.NewMediaHandler(cfg, storageSvc, wsSvc),
 		Flipbook: handler.NewFlipbookHandler(cfg, r2Client, flipbookRepo, txm),
-		Platform: handler.NewPlatformHandler(cfg, txm, flipbookRepo),
+		Platform: platformHandler,
 		Privacy:  handler.NewPrivacyHandler(privacySvc),
 	})
 	srv := transporthttp.NewServer(cfg, router)

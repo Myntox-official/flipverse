@@ -71,10 +71,10 @@ func NewPlatformHandler(cfg config.Config, txm *postgres.TxManager, repo *reposi
 }
 
 func (h *PlatformHandler) GetPlans(w http.ResponseWriter, _ *http.Request) error {
-	zero, twenty := 0, 20
+	zero, standardLimit := 0, domain.StandardDailyShareLimit
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"free":       map[string]any{"tier": "free", "name": "Free", "priceMonthly": 0, "priceAnnual": 0, "flipbookLimit": 3, "dailyShareLimit": &zero, "storageLimitMB": 1024, "removeWatermark": false, "customLogo": false, "passwordProtection": false, "analytics": false, "leadCapture": false, "customDomain": false},
-		"standard":   map[string]any{"tier": "standard", "name": "Standard", "priceMonthly": 19, "priceAnnual": 15, "flipbookLimit": -1, "dailyShareLimit": &twenty, "storageLimitMB": 25600, "removeWatermark": true, "customLogo": true, "passwordProtection": true, "analytics": true, "leadCapture": false, "customDomain": false},
+		"standard":   map[string]any{"tier": "standard", "name": "Standard", "priceMonthly": 19, "priceAnnual": 15, "flipbookLimit": -1, "dailyShareLimit": &standardLimit, "storageLimitMB": 25600, "removeWatermark": true, "customLogo": true, "passwordProtection": true, "analytics": true, "leadCapture": false, "customDomain": false},
 		"enterprise": map[string]any{"tier": "enterprise", "name": "Enterprise", "priceMonthly": 49, "priceAnnual": 39, "flipbookLimit": -1, "dailyShareLimit": nil, "storageLimitMB": 256000, "removeWatermark": true, "customLogo": true, "passwordProtection": true, "analytics": true, "leadCapture": true, "customDomain": true},
 	})
 	return nil
@@ -412,15 +412,38 @@ func (h *PlatformHandler) CreateShareLink(w http.ResponseWriter, r *http.Request
 				}
 			}
 		}
-		if usedToday >= 20 {
+		if usedToday >= domain.StandardDailyShareLimit {
 			h.mu.Unlock()
-			return apperr.Forbidden(apperr.CodeQuotaExceeded, "Daily share limit (20/day) reached on Standard plan.")
+			resetsAtUTC := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day()+1, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
+			qErr := apperr.Forbidden(apperr.CodeQuotaExceeded, fmt.Sprintf("Daily share limit (%d/day) reached on Standard plan.", domain.StandardDailyShareLimit))
+			qErr.Meta = map[string]any{
+				"limit":       domain.StandardDailyShareLimit,
+				"usedToday":   usedToday,
+				"resetsAtUtc": resetsAtUTC,
+			}
+			return qErr
 		}
 	}
 	h.shareLinks[tok] = link
 	h.mu.Unlock()
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"shareLink": sanitizeShareLink(link), "shareToken": tok, "shareUrl": "/s/" + tok})
 	return nil
+}
+
+// SharesUsedToday returns the number of share links created by userID in the current UTC day.
+func (h *PlatformHandler) SharesUsedToday(userID string) int {
+	today := time.Now().UTC().Format("2006-01-02")
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	used := 0
+	for _, l := range h.shareLinks {
+		if l["createdBy"] == userID {
+			if ts, ok := l["createdAt"].(string); ok && strings.HasPrefix(ts, today) {
+				used++
+			}
+		}
+	}
+	return used
 }
 
 func (h *PlatformHandler) resolveSharePlanAndRole(ctx context.Context, userID string) (domain.Plan, error) {
@@ -911,7 +934,7 @@ func (h *PlatformHandler) GetBillingPlans(w http.ResponseWriter, _ *http.Request
 				"tagline": "For creators & growing teams", "badgeText": "Most Popular", "isPopular": true, "popular": true, "isActive": true, "sortOrder": 2,
 				"currency": "INR", "monthlyPricePaise": 99900, "annualPricePaise": 959000,
 				"priceMonthly": 19, "priceAnnual": 15, "priceInrMonthly": 999, "priceInrAnnual": 9590,
-				"maxEbooksLifetime": nil, "maxEbooksTotal": nil, "canShareLinks": true, "dailyShareLimit": 20,
+				"maxEbooksLifetime": nil, "maxEbooksTotal": nil, "canShareLinks": true, "dailyShareLimit": domain.StandardDailyShareLimit,
 				"storageLimitMb": 25600, "storageGb": 25, "allowedRoles": []string{"editor", "viewer"},
 			},
 			{
@@ -938,7 +961,7 @@ func (h *PlatformHandler) GetBillingOverview(w http.ResponseWriter, r *http.Requ
 		defer cancel()
 		_ = conn.QueryRow(qCtx, `
 			SELECT
-				COALESCE(p.plan, 'free'),
+				COALESCE(p.plan_tier, 'free'),
 				COALESCE(p.billing_status, 'free'),
 				COALESCE((SELECT COUNT(*)::int FROM public.flipbooks f WHERE f.user_id = $1 AND f.deleted_at IS NULL), 0),
 				COALESCE((SELECT SUM(f.size_bytes)::bigint FROM public.flipbooks f WHERE f.user_id = $1 AND f.deleted_at IS NULL), 0)
@@ -950,7 +973,7 @@ func (h *PlatformHandler) GetBillingOverview(w http.ResponseWriter, r *http.Requ
 	var storageLimitBytes int64 = 1 << 30
 	if plan == "standard" {
 		maxLifetime = nil
-		dailyLimit = 20
+		dailyLimit = domain.StandardDailyShareLimit
 		storageLimitBytes = 25 << 30
 	} else if plan == "enterprise" {
 		maxLifetime = nil
@@ -962,7 +985,7 @@ func (h *PlatformHandler) GetBillingOverview(w http.ResponseWriter, r *http.Requ
 		"quotas": map[string]any{
 			"ebooksGeneratedCount": ebooksCount,
 			"maxLifetimeEbooks":    maxLifetime,
-			"dailySharesUsed":      0,
+			"dailySharesUsed":      h.SharesUsedToday(id.ClerkUserID),
 			"dailyShareLimit":      dailyLimit,
 			"storageUsedBytes":     storageBytes,
 			"storageLimitBytes":    storageLimitBytes,
