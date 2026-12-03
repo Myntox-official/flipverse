@@ -5,6 +5,7 @@ import { api } from '../../services/api';
 import { useAccessControl } from '../../hooks/useAccessControl';
 import { getErrorMessage } from '../../utils/errors';
 import { SelectDropdown } from '../ui/Dropdown';
+import { useConfirm } from '../feedback/ConfirmDialogProvider';
 
 export interface TeamMembersPanelProps {
   org: Organization | null;
@@ -40,6 +41,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
   onNotify
 }) => {
   const { plan, canCreateOrg, refreshAccess } = useAccessControl();
+  const confirm = useConfirm();
   const [identifier, setIdentifier] = useState('');
   const [role, setRole] = useState<ManagedOrgRole>('editor');
   const [newOrgName, setNewOrgName] = useState('');
@@ -129,7 +131,14 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
 
   const handleTransferAdmin = async (targetUserId: string, label: string) => {
     if (!org) return;
-    if (!window.confirm(`Transfer Admin ownership to ${label}? You will become an Editor.`)) return;
+    const ok = await confirm({
+      title: `Transfer Admin ownership to ${label}?`,
+      description: 'You will become an Editor and lose organization admin privileges.',
+      note: 'This takes effect immediately. Only the new Admin can transfer ownership back.',
+      variant: 'danger',
+      confirmLabel: 'Transfer Admin'
+    });
+    if (!ok) return;
     try {
       await api.transferWorkspaceAdmin(org.id, targetUserId);
       onNotify?.('Admin ownership transferred.', 'success');

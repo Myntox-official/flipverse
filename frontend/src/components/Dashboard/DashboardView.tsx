@@ -29,6 +29,8 @@ import { AnimatedPlusIcon, AnimatedSparklesIcon } from '../icons/animated';
 import { ICON_SPRING } from '../icons/types';
 import { TactileFolderIcon } from '../collections/TactileFolderIcon';
 import { CustomizeFolderModal } from '../collections/CustomizeFolderModal';
+import { useConfirm } from '../feedback/ConfirmDialogProvider';
+import { notify as toastNotify } from '../feedback/notify';
 import type { Category, Collection, CollectionColor, Flipbook, Organization, PlanLimits, PlanTier, User } from '../../types';
 import { useAccessControl } from '../../hooks/useAccessControl';
 import { useDebounce } from '../../hooks/useDebounce';
@@ -222,6 +224,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [sharingCollection, setSharingCollection] = useState<Collection | null>(null);
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string; undo?: () => void } | null>(null);
+  const confirm = useConfirm();
   const collectionsReqRef = useRef(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -283,8 +286,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, [user.id, activeOrg?.orgId, loadCollections, loadCategories]);
 
   const notify = (text: string, kind: 'success' | 'error' = 'success') => {
-    setToast({ text, kind });
-    setTimeout(() => setToast(null), 3500);
+    if (kind === 'error') {
+      toastNotify.error(text);
+    } else {
+      toastNotify.success(text);
+    }
+    setToast(null);
   };
 
   const selectedOrganization: Organization | null = activeOrg
@@ -495,30 +502,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         collectionId === null
           ? 'Unfiled'
           : prevCollections.find((c) => c.id === collectionId)?.name || 'folder';
-      setToast({
-        kind: 'success',
-        text:
-          ebookIds.length === 1
-            ? `Moved ebook to "${targetName}".`
-            : `Moved ${ebookIds.length} ebooks to "${targetName}".`,
-        undo: () => {
-          void (async () => {
-            const byPrev = new Map<string | null, string[]>();
-            for (const snap of prevSnapshots) {
-              const key = snap.collectionId ?? null;
-              const arr = byPrev.get(key) || [];
-              arr.push(snap.id);
-              byPrev.set(key, arr);
-            }
-            for (const [prevColId, ids] of byPrev.entries()) {
-              await api.moveFlipbooksToCollection(ids, prevColId);
-            }
-            prevSnapshots.forEach((fb) => onFlipbookUpdated?.(fb));
-            await loadCollections();
-            notify('Reverted folder move.');
-          })();
+      toastNotify.undoable(
+        ebookIds.length === 1
+          ? `Moved ebook to "${targetName}".`
+          : `Moved ${ebookIds.length} ebooks to "${targetName}".`,
+        async () => {
+          const byPrev = new Map<string | null, string[]>();
+          for (const snap of prevSnapshots) {
+            const key = snap.collectionId ?? null;
+            const arr = byPrev.get(key) || [];
+            arr.push(snap.id);
+            byPrev.set(key, arr);
+          }
+          for (const [prevColId, ids] of byPrev.entries()) {
+            await api.moveFlipbooksToCollection(ids, prevColId);
+          }
+          prevSnapshots.forEach((fb) => onFlipbookUpdated?.(fb));
+          await loadCollections();
+          toastNotify.info('Reverted folder move.');
         }
-      });
+      );
       setSelectedIds(new Set());
       setSelectionMode(false);
     } catch (err: unknown) {
@@ -582,14 +585,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   const handleDeleteFolder = async (col: Collection) => {
-    if (
-      typeof window !== 'undefined' &&
-      !window.confirm(
-        `Delete folder "${col.name}"? Ebooks inside will NOT be deleted—they will be moved to Unfiled.`
-      )
-    ) {
-      return;
-    }
+    const ok = await confirm({
+      title: `Delete folder "${col.name}"?`,
+      description: 'This removes the folder from your workspace navigation.',
+      note: 'Ebooks inside will NOT be deleted—they will safely move to Unfiled.',
+      variant: 'warning',
+      confirmLabel: 'Delete folder'
+    });
+    if (!ok) return;
     try {
       await api.deleteCollection(col.id);
       flipbooks.forEach((fb) => {

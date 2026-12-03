@@ -29,6 +29,7 @@ import {
   SignUpPage
 } from '@/features/auth';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { FeedbackProvider } from '@/components/feedback/FeedbackProvider';
 import { EditorSkeleton, ViewerSkeleton } from '@/components/ui/Skeletons';
 import { BillingDunningBanner } from '@/components/Billing/BillingDunningBanner';
 import { APP_ROUTES } from '@/constants/routes';
@@ -767,7 +768,8 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#EDF1F5] text-[#0A1128] font-sans selection:bg-[#E0E8FF] selection:text-[#0145F2]">
+    <FeedbackProvider>
+      <div className="min-h-screen flex flex-col bg-[#EDF1F5] text-[#0A1128] font-sans selection:bg-[#E0E8FF] selection:text-[#0145F2]">
 
       <Navbar
         currentView={
@@ -1156,7 +1158,8 @@ export function App() {
           />
         </Suspense>
       )}
-    </div>
+      </div>
+    </FeedbackProvider>
   );
 }
 
