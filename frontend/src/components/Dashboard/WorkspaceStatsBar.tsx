@@ -19,18 +19,18 @@ const KpiCard: React.FC<{
   return (
     <div
       {...parentHandlers}
-      className="bg-[#FFFFFF] border border-slate-200/80 hover:border-[#0145F2]/30 rounded-lg p-3.5 sm:p-4 shadow-[0_6px_24px_rgb(15,23,42,0.04)] transition-colors flex items-start justify-between gap-3"
+      className="bg-[#FFFFFF] border border-slate-200/80 hover:border-[#0145F2]/30 rounded-lg py-3 px-4 shadow-[0_4px_16px_rgb(15,23,42,0.03)] transition-colors flex items-center justify-between gap-3"
     >
-      <div className="min-w-0 space-y-1">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] truncate">
+      <div className="min-w-0 space-y-0.5">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] truncate">
           {label}
         </div>
-        <div className="text-2xl sm:text-[26px] font-extrabold text-[#0F172A] font-display tabular-nums leading-tight">
+        <div className="text-xl font-extrabold text-[#0F172A] font-display tabular-nums leading-tight">
           {value}
         </div>
         <div className="text-[11px] text-[#475569] truncate">{hint}</div>
       </div>
-      <div className="w-10 h-10 rounded-lg bg-[#0145F2]/10 border border-[#D6E2FF] text-[#0145F2] flex items-center justify-center shrink-0">
+      <div className="w-9 h-9 rounded-lg bg-[#0145F2]/10 border border-[#D6E2FF] text-[#0145F2] flex items-center justify-center shrink-0">
         {renderIcon(iconRef)}
       </div>
     </div>

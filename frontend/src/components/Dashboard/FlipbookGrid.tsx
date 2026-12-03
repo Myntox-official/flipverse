@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { Collection, Flipbook } from '../../types';
 import { PagePeelCorner } from '../InteractiveBook/PagePeelCorner';
-import { getCollectionDotClass } from './FolderSidebar';
+import { TactileFolderIcon } from '../collections/TactileFolderIcon';
 
 export type GridDensity = 'compact' | 'large';
 
@@ -288,7 +288,7 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
                   onClick={() => onSelectFolder?.(folder.id)}
                   className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#EDF1F5] hover:bg-[#E0E8FF] text-[10px] font-bold text-[#475569] hover:text-[#0145F2] transition max-w-full"
                 >
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getCollectionDotClass(folder.color)}`} />
+                  <TactileFolderIcon color={folder.color} variant="mini" size={14} className="shrink-0" />
                   <span className="truncate">{folder.name}</span>
                 </button>
               )}

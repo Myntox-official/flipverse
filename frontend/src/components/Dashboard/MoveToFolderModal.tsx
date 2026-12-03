@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Folder, FolderPlus, Inbox, X } from 'lucide-react';
+import { FolderPlus, Inbox, X } from 'lucide-react';
 import type { Collection, CollectionColor } from '../../types';
+import { TactileFolderIcon } from '../collections/TactileFolderIcon';
 
 interface MoveToFolderModalProps {
   isOpen: boolean;
@@ -12,15 +13,6 @@ interface MoveToFolderModalProps {
   onMove: (ebookIds: string[], collectionId: string | null) => Promise<void>;
   onCreateFolder: (name: string, color: CollectionColor, parentId: string | null) => Promise<Collection>;
 }
-
-const COLOR_DOT: Record<CollectionColor, string> = {
-  blue: 'bg-[#0145F2]',
-  emerald: 'bg-emerald-500',
-  amber: 'bg-amber-500',
-  rose: 'bg-rose-500',
-  teal: 'bg-teal-500',
-  slate: 'bg-slate-400'
-};
 
 export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
   isOpen,
@@ -124,8 +116,7 @@ export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
               }`}
             >
               <span className="flex items-center gap-2 min-w-0">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${COLOR_DOT[col.color] || COLOR_DOT.blue}`} />
-                <Folder className="w-4 h-4 shrink-0 text-[#475569]" />
+                <TactileFolderIcon color={col.color} variant="mini" size={18} className="shrink-0" />
                 <span className="truncate">{col.name}</span>
               </span>
               <span className="text-[11px] text-[#94A3B8] tabular-nums ml-2">{col.bookCount}</span>

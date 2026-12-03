@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { BookOpen, Check, Edit3, ExternalLink, Eye, Lock, MoreHorizontal, Share2, Trash2 } from 'lucide-react';
 import type { Collection, Flipbook } from '../../types';
 import { getVisibilityMeta } from './FlipbookGrid';
-import { getCollectionDotClass } from './FolderSidebar';
+import { TactileFolderIcon } from '../collections/TactileFolderIcon';
 
 export interface FlipbookTableProps {
   flipbooks: Flipbook[];
@@ -116,7 +116,7 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                             onClick={() => onSelectFolder?.(fb.collectionId!)}
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EDF1F5] hover:bg-[#E0E8FF] text-[10px] font-bold text-[#475569] hover:text-[#0145F2] transition"
                           >
-                            <span className={`w-1.5 h-1.5 rounded-full ${getCollectionDotClass(folderById.get(fb.collectionId)!.color)}`} />
+                            <TactileFolderIcon color={folderById.get(fb.collectionId)!.color} variant="mini" size={14} className="shrink-0" />
                             <span className="truncate max-w-[110px]">{folderById.get(fb.collectionId)!.name}</span>
                           </button>
                         ) : null}

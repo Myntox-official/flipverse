@@ -14,10 +14,12 @@ import {
   List as ListIcon,
   Lock,
   Menu,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   Search,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   UploadCloud,
@@ -25,6 +27,8 @@ import {
 } from 'lucide-react';
 import { AnimatedPlusIcon, AnimatedSparklesIcon } from '../icons/animated';
 import { ICON_SPRING } from '../icons/types';
+import { TactileFolderIcon } from '../collections/TactileFolderIcon';
+import { CustomizeFolderModal } from '../collections/CustomizeFolderModal';
 import type { Collection, CollectionColor, Flipbook, Organization, PlanLimits, PlanTier, User } from '../../types';
 import { useAccessControl } from '../../hooks/useAccessControl';
 import { useDebounce } from '../../hooks/useDebounce';
@@ -132,13 +136,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   });
   const [viewMode, setViewMode] = useState<LibraryViewMode>(() => {
-    if (typeof window === 'undefined') return 'compact';
+    if (typeof window === 'undefined') return 'large';
     try {
       const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
       const parsed = raw ? (JSON.parse(raw) as { viewMode?: LibraryViewMode }) : null;
-      return parsed?.viewMode || 'compact';
+      return parsed?.viewMode || 'large';
     } catch {
-      return 'compact';
+      return 'large';
+    }
+  });
+  const [showKpiBar, setShowKpiBar] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
+      const parsed = raw ? (JSON.parse(raw) as { showKpiBar?: boolean }) : null;
+      return parsed?.showKpiBar ?? true;
+    } catch {
+      return true;
+    }
+  });
+  const [showFoldersInGrid, setShowFoldersInGrid] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
+      const parsed = raw ? (JSON.parse(raw) as { showFoldersInGrid?: boolean }) : null;
+      return parsed?.showFoldersInGrid ?? true;
+    } catch {
+      return true;
+    }
+  });
+  const [showFolderBadges, setShowFolderBadges] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
+      const parsed = raw ? (JSON.parse(raw) as { showFolderBadges?: boolean }) : null;
+      return parsed?.showFolderBadges ?? true;
+    } catch {
+      return true;
+    }
+  });
+  const [pinnedFolderIds, setPinnedFolderIds] = useState<Set<string>>(() => {
+    if (typeof window === 'undefined') return new Set();
+    try {
+      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
+      const parsed = raw ? (JSON.parse(raw) as { pinnedFolderIds?: string[] }) : null;
+      return new Set(parsed?.pinnedFolderIds || []);
+    } catch {
+      return new Set();
+    }
+  });
+  const [folderDescriptions, setFolderDescriptions] = useState<Record<string, string>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
+      const parsed = raw ? (JSON.parse(raw) as { folderDescriptions?: Record<string, string> }) : null;
+      return parsed?.folderDescriptions || {};
+    } catch {
+      return {};
     }
   });
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
@@ -154,20 +208,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [folderSidebarCollapsed, setFolderSidebarCollapsed] = useState(false);
   const [mobileFoldersOpen, setMobileFoldersOpen] = useState(false);
   const [quickPreviewBook, setQuickPreviewBook] = useState<Flipbook | null>(null);
+  const [customizeModalState, setCustomizeModalState] = useState<{
+    mode: 'create' | 'edit';
+    folder?: Collection | null;
+    parentId?: string | null;
+  } | null>(null);
+  const [customizeViewOpen, setCustomizeViewOpen] = useState(false);
+  const [hoveredTileId, setHoveredTileId] = useState<string | null>(null);
   const [moveModalBooks, setMoveModalBooks] = useState<Flipbook[] | null>(null);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [sharingCollection, setSharingCollection] = useState<Collection | null>(null);
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string; undo?: () => void } | null>(null);
   const collectionsReqRef = useRef(0);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem(`fv_prefs_${user.id}`, JSON.stringify({ sortBy, viewMode }));
+      window.localStorage.setItem(
+        `fv_prefs_${user.id}`,
+        JSON.stringify({
+          sortBy,
+          viewMode,
+          showKpiBar,
+          showFoldersInGrid,
+          showFolderBadges,
+          pinnedFolderIds: Array.from(pinnedFolderIds),
+          folderDescriptions
+        })
+      );
     } catch {
       // Ignore storage quota errors
     }
-  }, [user.id, sortBy, viewMode]);
+  }, [user.id, sortBy, viewMode, showKpiBar, showFoldersInGrid, showFolderBadges, pinnedFolderIds, folderDescriptions]);
 
   const loadCollections = useCallback(async () => {
     const reqId = ++collectionsReqRef.current;
@@ -439,29 +512,55 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
-  const handleUpdateFolder = async (id: string, name: string, color: CollectionColor) => {
+  const handleSaveFolderCustomization = async (payload: {
+    id?: string;
+    name: string;
+    color: CollectionColor;
+    parentId: string | null;
+    description: string;
+    pinned: boolean;
+  }) => {
     try {
-      const updated = await api.updateCollection(id, { name, color });
-      setCollections((prev) =>
-        prev.map((c) => (c.id === id ? { ...c, name: updated.name, color: updated.color } : c))
-      );
-      notify(`Updated folder "${updated.name}".`);
+      let targetId = payload.id;
+      if (payload.id) {
+        const updated = await api.updateCollection(payload.id, { name: payload.name, color: payload.color });
+        setCollections((prev) =>
+          prev.map((c) => (c.id === payload.id ? { ...c, name: updated.name, color: updated.color } : c))
+        );
+        notify(`Updated folder "${updated.name}".`);
+      } else {
+        const created = await api.createCollection({
+          name: payload.name,
+          color: payload.color,
+          parentId: payload.parentId
+        });
+        targetId = created.id;
+        await loadCollections();
+        setActiveCollectionId(created.id);
+        notify(`Created folder "${created.name}".`);
+      }
+      if (targetId) {
+        setFolderDescriptions((prev) => ({ ...prev, [targetId!]: payload.description }));
+        setPinnedFolderIds((prev) => {
+          const next = new Set(prev);
+          if (payload.pinned) next.add(targetId!);
+          else next.delete(targetId!);
+          return next;
+        });
+      }
     } catch (err: unknown) {
-      notify(getErrorMessage(err, 'Unable to update folder.'), 'error');
+      notify(getErrorMessage(err, 'Unable to save folder.'), 'error');
       throw err;
     }
   };
 
-  const handleCreateFolder = async (name: string, color: CollectionColor, parentId: string | null) => {
-    try {
-      const created = await api.createCollection({ name, color, parentId });
-      await loadCollections();
-      setActiveCollectionId(created.id);
-      notify(`Created folder "${created.name}".`);
-    } catch (err: unknown) {
-      notify(getErrorMessage(err, 'Unable to create folder.'), 'error');
-      throw err;
-    }
+  const handleTogglePinFolder = (colId: string) => {
+    setPinnedFolderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(colId)) next.delete(colId);
+      else next.add(colId);
+      return next;
+    });
   };
 
   const handleDeleteFolder = async (col: Collection) => {
@@ -528,14 +627,68 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
-  const folderById = useMemo(() => new Map(collections.map((c) => [c.id, c])), [collections]);
+  const collectionsWithLiveCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const fb of ownedFlipbooks) {
+      if (fb.collectionId) {
+        counts.set(fb.collectionId, (counts.get(fb.collectionId) || 0) + 1);
+      }
+    }
+    return collections.map((c) => ({
+      ...c,
+      bookCount: counts.has(c.id) ? counts.get(c.id)! : c.bookCount
+    }));
+  }, [collections, ownedFlipbooks]);
 
-  const subfoldersOfActive = useMemo(() => {
-    if (activeCollectionId === 'all' || activeCollectionId === 'unfiled') return [];
-    return collections
+  const folderById = useMemo(
+    () => new Map(collectionsWithLiveCounts.map((c) => [c.id, c])),
+    [collectionsWithLiveCounts]
+  );
+
+  const canvasFolderTiles = useMemo(() => {
+    if (!showFoldersInGrid || activeSection !== 'mine') return [];
+    if (activeCollectionId === 'unfiled') return [];
+    if (activeCollectionId === 'all') {
+      return collectionsWithLiveCounts
+        .filter((c) => !c.parentId)
+        .sort((a, b) => {
+          const ap = pinnedFolderIds.has(a.id) ? 0 : 1;
+          const bp = pinnedFolderIds.has(b.id) ? 0 : 1;
+          if (ap !== bp) return ap - bp;
+          return a.name.localeCompare(b.name);
+        });
+    }
+    return collectionsWithLiveCounts
       .filter((c) => c.parentId === activeCollectionId)
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [activeCollectionId, collections]);
+  }, [activeCollectionId, activeSection, collectionsWithLiveCounts, pinnedFolderIds, showFoldersInGrid]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const isTyping =
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean((e.target as HTMLElement | null)?.isContentEditable);
+      if (e.key === 'Escape') {
+        setCustomizeViewOpen(false);
+        setMenuState(null);
+        if (selectionMode) {
+          setSelectionMode(false);
+          setSelectedIds(new Set());
+        }
+        return;
+      }
+      if (isTyping) return;
+      if (e.key === '/') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if ((e.key === 'n' || e.key === 'N') && canUploadFlipbook && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        setUploadModalOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canUploadFlipbook, selectionMode]);
 
   const statusCounts = useMemo(() => {
     let published = 0;
@@ -615,8 +768,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       title="Standard Daily Share Quota (UTC)"
                       className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] text-[11px] font-bold text-[#475569] tabular-nums"
                     >
-                      Share Quota: {quotas.sharesUsedToday} / {quotas.dailyShareLimit} today
+                      {quotas.sharesUsedToday}/{quotas.dailyShareLimit} shares today
                     </span>
+                  )}
+                  {(activeOrg || plan === 'enterprise') && (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] text-[11px] font-bold text-[#0145F2]">
+                      Unlimited shares
+                    </span>
+                  )}
+                  {!activeOrg && plan === 'free' && quotas && (
+                    <button
+                      type="button"
+                      onClick={onOpenPricing}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] text-[11px] font-bold text-[#475569] hover:text-[#0145F2] tabular-nums transition"
+                    >
+                      <span>
+                        {quotas.maxLifetimeEbooks !== null
+                          ? `${quotas.ebooksUsed}/${quotas.maxLifetimeEbooks} ebooks`
+                          : `${quotas.ebooksUsed} ebooks`}
+                      </span>
+                      <span className="text-[#0145F2]">· Upgrade</span>
+                    </button>
                   )}
                 </div>
                 <p className="text-xs text-[#475569] mt-0.5">
@@ -678,42 +850,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          {!activeOrg && plan === 'free' && quotas && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#FFFFFF] border border-slate-200/80 px-4 py-3 shadow-[0_4px_16px_rgb(15,23,42,0.03)] text-xs">
-              <div className="flex flex-wrap items-center gap-2 text-[#0F172A]">
-                <span className="px-2 py-0.5 rounded-lg bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] text-[10px] font-extrabold uppercase">
-                  Free Tier
-                </span>
-                <span className="tabular-nums">
-                  Lifetime quota:{' '}
-                  <strong>
-                    {quotas.maxLifetimeEbooks !== null
-                      ? `${quotas.ebooksUsed} / ${quotas.maxLifetimeEbooks}`
-                      : quotas.ebooksUsed}
-                  </strong>{' '}
-                  ebooks generated · External link &amp; QR sharing unlocks on Standard.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenPricing}
-                className="font-bold text-[#0145F2] hover:underline shrink-0"
-              >
-                Upgrade Plan
-              </button>
-            </div>
-          )}
-
-          <WorkspaceStatsBar flipbooks={ownedFlipbooks} />
+          {showKpiBar && <WorkspaceStatsBar flipbooks={ownedFlipbooks} />}
 
           <div className={activeSection === 'mine' ? 'flex flex-col lg:flex-row gap-4 items-start' : 'space-y-4'}>
             {activeSection === 'mine' && (
               <FolderSidebar
-                collections={collections}
+                collections={collectionsWithLiveCounts}
                 collectionsLoading={collectionsLoading}
                 activeCollectionId={activeCollectionId}
                 totalBooksCount={ownedFlipbooks.length}
                 unfiledBooksCount={ownedFlipbooks.filter((b) => !b.collectionId).length}
+                pinnedIds={pinnedFolderIds}
                 canEdit={canEdit}
                 canShare={canShare}
                 collapsed={folderSidebarCollapsed}
@@ -726,8 +873,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onDropOnFolder={(ebookId, targetId) => {
                   void handleMoveBooks([ebookId], targetId).catch(() => undefined);
                 }}
-                onCreateFolder={handleCreateFolder}
-                onUpdateFolder={handleUpdateFolder}
+                onOpenCreateFolder={(parentId = null) =>
+                  setCustomizeModalState({ mode: 'create', parentId })
+                }
+                onOpenCustomizeFolder={(col) =>
+                  setCustomizeModalState({ mode: 'edit', folder: col })
+                }
+                onTogglePinFolder={handleTogglePinFolder}
                 onDeleteFolder={handleDeleteFolder}
                 onShareFolder={(col) => setSharingCollection(col)}
               />
@@ -771,7 +923,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               idx === activeBreadcrumbs.length - 1 ? 'font-extrabold text-[#0F172A]' : ''
                             }`}
                           >
-                            <span className={`w-2 h-2 rounded-full shrink-0 ${getCollectionDotClass(bc.color)}`} />
+                            <TactileFolderIcon color={bc.color} variant="mini" size={16} className="shrink-0" />
                             <span className="truncate">{bc.name}</span>
                           </button>
                         </React.Fragment>
@@ -780,11 +932,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    {activeCollectionId !== 'all' && activeCollectionId !== 'unfiled' && canEdit && (folderById.get(activeCollectionId)?.depth ?? 1) < 3 && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomizeModalState({ mode: 'create', parentId: activeCollectionId })}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#475569] bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] hover:text-[#0145F2] transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>New subfolder</span>
+                      </button>
+                    )}
                     {activeCollectionId !== 'all' && activeCollectionId !== 'unfiled' && canShare && (
                       <button
                         type="button"
                         onClick={() => {
-                          const col = collections.find((c) => c.id === activeCollectionId);
+                          const col = folderById.get(activeCollectionId);
                           if (col) setSharingCollection(col);
                         }}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] hover:text-[#0145F2] transition"
@@ -807,41 +969,99 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               )}
 
-              {activeSection === 'mine' && subfoldersOfActive.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
-                  {subfoldersOfActive.map((sub) => (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => setActiveCollectionId(sub.id)}
-                      onDragOver={(e) => {
-                        if (!canEdit) return;
-                        e.preventDefault();
-                        setDragOverFolderId(sub.id);
-                      }}
-                      onDragLeave={() => setDragOverFolderId(null)}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        setDragOverFolderId(null);
-                        const id = e.dataTransfer.getData('application/x-flipverse-ebook-id');
-                        if (id && canEdit) void handleMoveBooks([id], sub.id).catch(() => undefined);
-                      }}
-                      className={`p-3 rounded-lg bg-[#FFFFFF] border text-left transition flex items-center gap-2.5 shadow-[0_4px_12px_rgb(15,23,42,0.03)] ${
-                        dragOverFolderId === sub.id
-                          ? 'border-[#0145F2] ring-2 ring-[#0145F2]/25 bg-[#EEF3FF]'
-                          : 'border-[#E2E8F0] hover:border-[#0145F2]/40'
-                      }`}
-                    >
-                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${getCollectionDotClass(sub.color)}`} />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-[#0F172A] truncate">{sub.name}</div>
-                        <div className="text-[11px] text-[#64748B] tabular-nums">
-                          {sub.bookCount} {sub.bookCount === 1 ? 'ebook' : 'ebooks'}
+              {activeSection === 'mine' && canvasFolderTiles.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                      {activeCollectionId === 'all' ? 'Folders' : 'Subfolders'} ({canvasFolderTiles.length})
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+                    {canvasFolderTiles.map((tile) => {
+                      const isDrop = dragOverFolderId === tile.id;
+                      const isHovered = hoveredTileId === tile.id;
+                      return (
+                        <div
+                          key={tile.id}
+                          onMouseEnter={() => setHoveredTileId(tile.id)}
+                          onMouseLeave={() => setHoveredTileId(null)}
+                          onDragOver={(e) => {
+                            if (!canEdit) return;
+                            e.preventDefault();
+                            setDragOverFolderId(tile.id);
+                          }}
+                          onDragLeave={() => setDragOverFolderId(null)}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            setDragOverFolderId(null);
+                            const id = e.dataTransfer.getData('application/x-flipverse-ebook-id');
+                            if (id && canEdit) void handleMoveBooks([id], tile.id).catch(() => undefined);
+                          }}
+                          className={`group relative p-3.5 rounded-lg bg-[#FFFFFF] border transition flex items-center gap-3 shadow-[0_4px_14px_rgb(15,23,42,0.03)] ${
+                            isDrop
+                              ? 'border-[#0145F2] ring-2 ring-[#0145F2]/25 bg-[#EEF3FF]'
+                              : 'border-[#E2E8F0] hover:border-[#0145F2]/40 hover:shadow-[0_8px_20px_rgba(1,69,242,0.07)]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setActiveCollectionId(tile.id)}
+                            className="flex-1 min-w-0 flex items-center gap-3 text-left"
+                          >
+                            <TactileFolderIcon
+                              color={tile.color}
+                              variant="card"
+                              size={52}
+                              hovered={isHovered}
+                              dragOver={isDrop}
+                              className="shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-extrabold text-[#0F172A] group-hover:text-[#0145F2] truncate transition">
+                                {tile.name}
+                              </div>
+                              <div className="text-[11px] text-[#64748B] tabular-nums mt-0.5">
+                                {tile.bookCount} {tile.bookCount === 1 ? 'ebook' : 'ebooks'}
+                              </div>
+                            </div>
+                          </button>
+
+                          {(canShare || canEdit) && (
+                            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition shrink-0">
+                              {canShare && (
+                                <button
+                                  type="button"
+                                  title="Share folder"
+                                  aria-label={`Share ${tile.name}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSharingCollection(tile);
+                                  }}
+                                  className="p-1.5 rounded-lg text-[#475569] hover:text-[#0145F2] hover:bg-[#EEF3FF] transition"
+                                >
+                                  <Share2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  title="Customize folder"
+                                  aria-label={`Customize ${tile.name}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCustomizeModalState({ mode: 'edit', folder: tile });
+                                  }}
+                                  className="p-1.5 rounded-lg text-[#475569] hover:text-[#0145F2] hover:bg-[#EEF3FF] transition"
+                                >
+                                  <MoreHorizontal className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                      <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
-                    </button>
-                  ))}
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -852,9 +1072,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <div className="relative flex-1 min-w-[200px] max-w-md">
                         <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
+                          ref={searchInputRef}
                           type="text"
                           aria-label="Search workspace flipbooks"
-                          placeholder="Search flipbooks by title or description..."
+                          placeholder="Search flipbooks (press / to focus)..."
                           value={search}
                           onChange={(e) => setSearch(e.target.value)}
                           className="w-full min-h-[40px] pl-9 pr-9 py-1.5 rounded-lg bg-[#EDF1F5]/75 border border-slate-200/80 text-xs text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:bg-[#FFFFFF] focus:border-[#0145F2] focus:ring-2 focus:ring-[#0145F2]/20"
@@ -958,6 +1179,70 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         </button>
                       );
                     })}
+                  </div>
+
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setCustomizeViewOpen((v) => !v)}
+                      aria-expanded={customizeViewOpen}
+                      aria-label="Customize workspace view"
+                      title="Customize View"
+                      className={`min-h-[40px] px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 transition ${
+                        customizeViewOpen
+                          ? 'bg-[#EEF3FF] border-[#0145F2] text-[#0145F2]'
+                          : 'bg-[#FFFFFF] border-slate-200/80 text-[#475569] hover:text-[#0F172A]'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">View</span>
+                    </button>
+
+                    {customizeViewOpen && (
+                      <div className="absolute right-0 top-full mt-2 z-40 w-64 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-xl p-3 space-y-2.5 text-xs text-[#0F172A]">
+                        <div className="flex items-center justify-between pb-1.5 border-b border-[#E2E8F0]">
+                          <span className="font-extrabold">Customize Workspace</span>
+                          <button
+                            type="button"
+                            onClick={() => setCustomizeViewOpen(false)}
+                            className="text-[#64748B] hover:text-[#0F172A]"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
+                          <span className="font-medium">Show KPI Analytics bar</span>
+                          <input
+                            type="checkbox"
+                            checked={showKpiBar}
+                            onChange={(e) => setShowKpiBar(e.target.checked)}
+                            className="accent-[#0145F2] rounded"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
+                          <span className="font-medium">Show Folders in main grid</span>
+                          <input
+                            type="checkbox"
+                            checked={showFoldersInGrid}
+                            onChange={(e) => setShowFoldersInGrid(e.target.checked)}
+                            className="accent-[#0145F2] rounded"
+                          />
+                        </label>
+                        <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
+                          <span className="font-medium">Show Folder badges on cards</span>
+                          <input
+                            type="checkbox"
+                            checked={showFolderBadges}
+                            onChange={(e) => setShowFolderBadges(e.target.checked)}
+                            className="accent-[#0145F2] rounded"
+                          />
+                        </label>
+                        <div className="pt-1.5 border-t border-[#E2E8F0] flex items-center justify-between text-[11px] text-[#64748B]">
+                          <span>Shortcuts</span>
+                          <span>`/` Search · `N` New · `Esc` Clear</span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1113,45 +1398,68 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </div>
           ) : filteredBooks.length === 0 ? (
-            <div className="bg-[#FFFFFF] rounded-lg p-12 text-center border-2 border-dashed border-slate-200/90 shadow-[0_8px_30px_rgb(15,23,42,0.03)] space-y-4">
-              <div className="w-14 h-14 bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] rounded-lg flex items-center justify-center mx-auto">
-                <UploadCloud className="w-7 h-7" />
-              </div>
-              <div>
-                <h3 className="text-base sm:text-lg font-extrabold text-[#0F172A]">
-                  {search.trim() || statusFilter !== 'all'
-                    ? 'No matching flipbooks found'
-                    : 'No flipbooks yet — upload your first PDF'}
-                </h3>
-                <p className="text-xs text-[#475569] max-w-sm mx-auto mt-1">
-                  {search.trim() || statusFilter !== 'all'
-                    ? 'Try adjusting your search query or status filter.'
-                    : 'Upload a PDF to create an interactive 3D publication.'}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                {canUploadFlipbook && !search.trim() && statusFilter === 'all' && activeSection === 'mine' && (
-                  <button
-                    type="button"
-                    onClick={() => setUploadModalOpen(true)}
-                    className="min-h-11 inline-flex items-center gap-1.5 bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] font-bold text-xs px-5 py-2.5 rounded-lg shadow-[0_6px_18px_rgba(1,69,242,0.22)] transition"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Upload First PDF</span>
-                  </button>
-                )}
-                {onOpenPlayground && (
-                  <button
-                    type="button"
-                    onClick={onOpenPlayground}
-                    className="min-h-11 inline-flex items-center gap-1.5 bg-[#EDF1F5] hover:bg-[#EEF3FF] border border-slate-200/80 text-[#0F172A] font-bold text-xs px-5 py-2.5 rounded-lg transition"
-                  >
-                    <Sparkles className="w-4 h-4 text-[#0145F2]" />
-                    <span>Try 3D Physics Studio</span>
-                  </button>
-                )}
-              </div>
-            </div>
+            (() => {
+              const activeFolder =
+                activeCollectionId !== 'all' && activeCollectionId !== 'unfiled'
+                  ? folderById.get(activeCollectionId)
+                  : undefined;
+              const isEmptyCustomFolder = Boolean(activeFolder && !search.trim() && statusFilter === 'all' && activeSection === 'mine');
+              return (
+                <div className="bg-[#FFFFFF] rounded-lg p-12 text-center border-2 border-dashed border-slate-200/90 shadow-[0_8px_30px_rgb(15,23,42,0.03)] space-y-4">
+                  <div className="flex items-center justify-center mx-auto">
+                    {isEmptyCustomFolder && activeFolder ? (
+                      <TactileFolderIcon color={activeFolder.color} variant="card" size={72} hovered />
+                    ) : (
+                      <div className="w-14 h-14 bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] rounded-lg flex items-center justify-center">
+                        <UploadCloud className="w-7 h-7" />
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <h3 className="text-base sm:text-lg font-extrabold text-[#0F172A]">
+                      {search.trim() || statusFilter !== 'all'
+                        ? 'No matching flipbooks found'
+                        : isEmptyCustomFolder && activeFolder
+                          ? `${activeFolder.name} is empty`
+                          : 'No flipbooks yet — upload your first PDF'}
+                    </h3>
+                    <p className="text-xs text-[#475569] max-w-sm mx-auto mt-1">
+                      {search.trim() || statusFilter !== 'all'
+                        ? 'Try adjusting your search query or status filter.'
+                        : isEmptyCustomFolder && activeFolder
+                          ? `Drop ebooks here or upload directly into ${activeFolder.name}.`
+                          : 'Upload a PDF to create an interactive 3D publication.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    {canUploadFlipbook && !search.trim() && statusFilter === 'all' && activeSection === 'mine' && (
+                      <button
+                        type="button"
+                        onClick={() => setUploadModalOpen(true)}
+                        className="min-h-11 inline-flex items-center gap-1.5 bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] font-bold text-xs px-5 py-2.5 rounded-lg shadow-[0_6px_18px_rgba(1,69,242,0.22)] transition"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>
+                          {isEmptyCustomFolder && activeFolder
+                            ? `Upload to ${activeFolder.name}`
+                            : 'Upload First PDF'}
+                        </span>
+                      </button>
+                    )}
+                    {onOpenPlayground && (
+                      <button
+                        type="button"
+                        onClick={onOpenPlayground}
+                        className="min-h-11 inline-flex items-center gap-1.5 bg-[#EDF1F5] hover:bg-[#EEF3FF] border border-slate-200/80 text-[#0F172A] font-bold text-xs px-5 py-2.5 rounded-lg transition"
+                      >
+                        <Sparkles className="w-4 h-4 text-[#0145F2]" />
+                        <span>Try 3D Physics Studio</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })()
           ) : viewMode === 'list' ? (
             <FlipbookTable
               flipbooks={filteredBooks}
@@ -1162,7 +1470,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               selectedIds={selectedIds}
               activeMenuBookId={menuState?.flipbook.id ?? null}
               folderById={folderById}
-              showFolderBadge={activeSection === 'mine' && activeCollectionId === 'all'}
+              showFolderBadge={showFolderBadges && activeSection === 'mine' && activeCollectionId === 'all'}
               onToggleSelect={toggleSelectId}
               onOpenMenu={(fb, anchorEl) =>
                 setMenuState((prev) =>
@@ -1185,7 +1493,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               selectedIds={selectedIds}
               activeMenuBookId={menuState?.flipbook.id ?? null}
               folderById={folderById}
-              showFolderBadge={activeSection === 'mine' && activeCollectionId === 'all'}
+              showFolderBadge={showFolderBadges && activeSection === 'mine' && activeCollectionId === 'all'}
               canManage={canManageBook}
               onToggleSelect={toggleSelectId}
               onOpenMenu={(fb, anchorEl) =>
@@ -1329,6 +1637,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         title={sharingCollection?.name || ''}
         onClose={() => setSharingCollection(null)}
         onOpenPricing={onOpenPricing}
+      />
+
+      <CustomizeFolderModal
+        isOpen={Boolean(customizeModalState)}
+        mode={customizeModalState?.mode || 'create'}
+        folder={customizeModalState?.folder ?? null}
+        collections={collectionsWithLiveCounts}
+        initialParentId={customizeModalState?.parentId ?? null}
+        isPinned={Boolean(customizeModalState?.folder && pinnedFolderIds.has(customizeModalState.folder.id))}
+        initialDescription={
+          customizeModalState?.folder ? folderDescriptions[customizeModalState.folder.id] || '' : ''
+        }
+        onClose={() => setCustomizeModalState(null)}
+        onSave={handleSaveFolderCustomization}
       />
     </div>
   );
