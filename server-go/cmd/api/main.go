@@ -82,6 +82,9 @@ func main() {
 	}()
 
 	// HTTP Transport
+	categoryRepo := repository.NewCategoryRepo(txm)
+	flipbookHandler := handler.NewFlipbookHandler(cfg, r2Client, flipbookRepo, txm)
+	flipbookHandler.SetCategoryRepo(categoryRepo)
 	platformHandler := handler.NewPlatformHandler(cfg, txm, flipbookRepo)
 	authSvc.WithShareCountFn(func(userID string) int {
 		return platformHandler.SharesUsedToday(userID) + sharingRepo.SharesUsedToday(rootCtx, userID)
@@ -92,10 +95,11 @@ func main() {
 		Webhook:     handler.NewClerkWebhookHandler(cfg, webhookSvc),
 		WS:          handler.NewWorkspaceHandler(cfg, wsSvc),
 		Media:       handler.NewMediaHandler(cfg, storageSvc, wsSvc),
-		Flipbook:    handler.NewFlipbookHandler(cfg, r2Client, flipbookRepo, txm),
+		Flipbook:    flipbookHandler,
 		Platform:    platformHandler,
 		Privacy:     handler.NewPrivacyHandler(privacySvc),
 		Collections: handler.NewCollectionHandler(txm, collectionRepo),
+		Categories:  handler.NewCategoryHandler(txm, categoryRepo),
 		Sharing:     handler.NewSharingHandler(cfg, sharingRepo),
 	})
 	srv := transporthttp.NewServer(cfg, router)

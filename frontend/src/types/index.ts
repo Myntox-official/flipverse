@@ -286,11 +286,23 @@ export interface CollectionListResponse {
   unfiledCount: number;
 }
 
+export interface Category {
+  id: string;
+  userId?: string;
+  organizationId?: string | null;
+  name: string;
+  slug: string;
+  color: CollectionColor;
+  ebookCount?: number;
+  createdAt?: string;
+}
+
 export interface Flipbook {
   id: string;
   userId?: string;
   orgId?: string;
   collectionId?: string | null;
+  categories?: Category[];
   slug: string;
   title: string;
   subtitle?: string;

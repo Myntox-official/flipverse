@@ -27,6 +27,7 @@ type Handlers struct {
 	Platform    *handler.PlatformHandler
 	Privacy     *handler.PrivacyHandler
 	Collections *handler.CollectionHandler
+	Categories  *handler.CategoryHandler
 	Sharing     *handler.SharingHandler
 }
 
@@ -149,6 +150,9 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 	// Uploads & R2 Assets
 	r.With(requireAuth).Post("/api/upload", handle(h.Flipbook.PostUpload))
 	r.With(requireAuth).Post("/api/uploads/presign", handle(h.Flipbook.PostPresign))
+	r.With(requireAuth).Post("/api/ebooks/uploads/presign", handle(h.Flipbook.PostEbookPresign))
+	r.With(requireAuth).Post("/api/ebooks/uploads/complete", handle(h.Flipbook.PostEbookUploadComplete))
+	r.With(requireAuth).Patch("/api/ebooks/{id}/organize", handle(h.Flipbook.PatchEbookOrganize))
 	r.Get("/api/assets/r2/*", handle(h.Flipbook.GetR2Asset))
 	r.With(requireAuth).Post("/api/flipbooks/{id}/enqueue", handle(h.Platform.PostEnqueue))
 	r.With(requireAuth).Get("/api/jobs/{jobId}", handle(h.Platform.GetJobStatus))
@@ -193,6 +197,15 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 			cr.Patch("/{id}", handle(h.Collections.Update))
 			cr.Delete("/{id}", handle(h.Collections.Delete))
 			cr.Post("/move-ebooks", handle(h.Collections.MoveEbooks))
+		})
+	}
+	if h.Categories != nil {
+		r.Route("/api/categories", func(catr chi.Router) {
+			catr.Use(requireAuth)
+			catr.Get("/", handle(h.Categories.List))
+			catr.Post("/", handle(h.Categories.Create))
+			catr.Patch("/{id}", handle(h.Categories.Update))
+			catr.Delete("/{id}", handle(h.Categories.Delete))
 		})
 	}
 

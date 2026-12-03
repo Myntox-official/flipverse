@@ -29,7 +29,7 @@ import { AnimatedPlusIcon, AnimatedSparklesIcon } from '../icons/animated';
 import { ICON_SPRING } from '../icons/types';
 import { TactileFolderIcon } from '../collections/TactileFolderIcon';
 import { CustomizeFolderModal } from '../collections/CustomizeFolderModal';
-import type { Collection, CollectionColor, Flipbook, Organization, PlanLimits, PlanTier, User } from '../../types';
+import type { Category, Collection, CollectionColor, Flipbook, Organization, PlanLimits, PlanTier, User } from '../../types';
 import { useAccessControl } from '../../hooks/useAccessControl';
 import { useDebounce } from '../../hooks/useDebounce';
 import { api } from '../../services/api';
@@ -46,7 +46,7 @@ import { FlipbookTable } from './FlipbookTable';
 import { CardActionMenu } from './CardActionMenu';
 import { SelectDropdown } from '../ui/Dropdown';
 import { PublishSettingsModal } from './PublishSettingsModal';
-import { UploadFlipbookModal } from './UploadFlipbookModal';
+import { SimpleUploadModal } from './SimpleUploadModal';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { MoveToFolderModal } from './MoveToFolderModal';
 import { UnifiedShareModal } from '../Publishing/UnifiedShareModal';
@@ -204,6 +204,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [collectionsLoading, setCollectionsLoading] = useState(false);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [activeCategoryId, setActiveCategoryId] = useState<'all' | string>('all');
+  const [organizingBook, setOrganizingBook] = useState<Flipbook | null>(null);
   const [activeCollectionId, setActiveCollectionId] = useState<'all' | 'unfiled' | string>('all');
   const [folderSidebarCollapsed, setFolderSidebarCollapsed] = useState(false);
   const [mobileFoldersOpen, setMobileFoldersOpen] = useState(false);
@@ -261,11 +264,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   }, []);
 
+  const loadCategories = useCallback(async () => {
+    try {
+      const res = await api.getCategories();
+      setCategories(res.categories || []);
+    } catch {
+      setCategories([]);
+    }
+  }, []);
+
   useEffect(() => {
     setCollections([]);
+    setCategories([]);
     setActiveCollectionId('all');
+    setActiveCategoryId('all');
     void loadCollections();
-  }, [user.id, activeOrg?.orgId, loadCollections]);
+    void loadCategories();
+  }, [user.id, activeOrg?.orgId, loadCollections, loadCategories]);
 
   const notify = (text: string, kind: 'success' | 'error' = 'success') => {
     setToast({ text, kind });
@@ -311,6 +326,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           if (activeCollectionId !== 'all' && activeCollectionId !== 'unfiled' && fb.collectionId !== activeCollectionId) {
             return false;
           }
+        }
+        if (activeCategoryId !== 'all') {
+          if (!fb.categories?.some((c) => c.id === activeCategoryId)) return false;
         }
         const pubStatus = getCanonicalPublishStatus(fb);
         if (statusFilter !== 'all' && pubStatus !== statusFilter) return false;
@@ -1125,6 +1143,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           { value: 'title', label: 'Title A–Z' }
                         ]}
                       />
+
+                      {categories.length > 0 && (
+                        <SelectDropdown<string>
+                          ariaLabel="Filter by category"
+                          value={activeCategoryId}
+                          onChange={setActiveCategoryId}
+                          align="right"
+                          minMenuWidth={172}
+                          options={[
+                            { value: 'all', label: 'All categories' },
+                            ...categories.map((c) => ({
+                              value: c.id,
+                              label: `${c.name}${typeof c.ebookCount === 'number' ? ` (${c.ebookCount})` : ''}`
+                            }))
+                          ]}
+                        />
+                      )}
                     </div>
 
                 <div className="flex items-center gap-2 self-start xl:self-auto">
@@ -1576,6 +1611,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         onShare={handleShareRequest}
         onCopyLink={(fb) => void handleCopyShareLink(fb)}
         onMoveToFolder={(fb) => setMoveModalBooks([fb])}
+        onOrganize={(fb) => setOrganizingBook(fb)}
         onDelete={(fb) => setDeletingBook(fb)}
         onToggleSelect={(fb) => toggleSelectId(fb.id)}
       />
@@ -1590,19 +1626,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         onOpenShare={(fb) => handleShareRequest(fb)}
       />
 
-      <UploadFlipbookModal
-        isOpen={uploadModalOpen}
-        onClose={() => setUploadModalOpen(false)}
+      <SimpleUploadModal
+        isOpen={uploadModalOpen || Boolean(organizingBook)}
+        initialBook={organizingBook}
         activeOrgId={activeOrg?.orgId}
-        onCreateFlipbook={async (book) => {
-          const targetCollectionId =
-            activeSection === 'mine' && activeCollectionId !== 'all' && activeCollectionId !== 'unfiled'
-              ? activeCollectionId
-              : undefined;
-          await onCreateFlipbook({ ...book, collectionId: targetCollectionId });
-          await Promise.all([refreshAccess(), loadCollections()]);
+        defaultCollectionId={
+          activeSection === 'mine' && activeCollectionId !== 'all' && activeCollectionId !== 'unfiled'
+            ? activeCollectionId
+            : null
+        }
+        collections={collectionsWithLiveCounts}
+        categories={categories}
+        isFreeTier={!activeOrg && plan === 'free'}
+        ebooksUsed={quotas?.ebooksUsed ?? ownedFlipbooks.length}
+        maxLifetimeEbooks={quotas?.maxLifetimeEbooks ?? 3}
+        onClose={() => {
+          setUploadModalOpen(false);
+          setOrganizingBook(null);
         }}
-        onCreatedSuccess={(title) => notify(`Created "${title}" in your workspace.`)}
+        onOpenPricing={onOpenPricing}
+        onBookCreated={(created) => {
+          onFlipbookUpdated?.(created);
+          void Promise.all([refreshAccess(), loadCollections()]);
+        }}
+        onBookUpdated={(updated) => {
+          onFlipbookUpdated?.(updated);
+          void Promise.all([loadCollections(), loadCategories()]);
+        }}
+        onCategoryCreated={(cat) => {
+          setCategories((prev) => (prev.some((c) => c.id === cat.id) ? prev : [...prev, cat]));
+        }}
+        onCollectionCreated={(col) => {
+          setCollections((prev) => (prev.some((c) => c.id === col.id) ? prev : [...prev, col]));
+        }}
+        onOpenEditor={onEditFlipbook}
+        onNotify={notify}
       />
 
       <MoveToFolderModal

@@ -7,6 +7,7 @@ type Flipbook struct {
 	WorkspaceID         string         `json:"workspaceId,omitempty"`
 	OrgID               *string        `json:"orgId,omitempty"`
 	CollectionID        *string        `json:"collectionId,omitempty"`
+	Categories          []Category     `json:"categories,omitempty"`
 	CreatedBy           string         `json:"createdBy,omitempty"`
 	Slug                string         `json:"slug"`
 	Title               string         `json:"title"`
@@ -61,4 +62,16 @@ type CollectionListResponse struct {
 	Collections  []Collection `json:"collections"`
 	TotalCount   int          `json:"totalCount"`
 	UnfiledCount int          `json:"unfiledCount"`
+}
+
+// Category represents a workspace-scoped customizable ebook category.
+type Category struct {
+	ID             string  `json:"id"`
+	UserID         string  `json:"userId,omitempty"`
+	OrganizationID *string `json:"organizationId,omitempty"`
+	Name           string  `json:"name"`
+	Slug           string  `json:"slug"`
+	Color          string  `json:"color"`
+	EbookCount     int     `json:"ebookCount,omitempty"`
+	CreatedAt      string  `json:"createdAt,omitempty"`
 }

@@ -30,16 +30,22 @@ import (
 
 // FlipbookHandler serves /api/flipbooks, /api/ebooks, editor, uploads, and signed R2 assets.
 type FlipbookHandler struct {
-	cfg  config.Config
-	r2   *r2.Client
-	repo *repository.FlipbookRepo
-	txm  *postgres.TxManager
+	cfg        config.Config
+	r2         *r2.Client
+	repo       *repository.FlipbookRepo
+	txm        *postgres.TxManager
+	categories *repository.CategoryRepo
 
 	mu           sync.RWMutex
 	leads        map[string][]map[string]any
 	readerInputs map[string][]map[string]any
 	interactions map[string][]map[string]any
 	readerStates map[string]map[string]any
+}
+
+// SetCategoryRepo attaches the optional CategoryRepo for category hydration and organize endpoints.
+func (h *FlipbookHandler) SetCategoryRepo(c *repository.CategoryRepo) {
+	h.categories = c
 }
 
 // NewFlipbookHandler constructs a FlipbookHandler.
@@ -72,18 +78,27 @@ func (h *FlipbookHandler) List(w http.ResponseWriter, r *http.Request) error {
 		status = q.Get("filter")
 	}
 
+	search := q.Get("search")
+	if search == "" {
+		search = q.Get("q")
+	}
 	items, total, err := h.repo.List(r.Context(), repository.FlipbookListOptions{
-		UserID: id.ClerkUserID,
-		Mine:   mine,
-		Search: q.Get("search"),
-		Status: status,
-		Page:   page,
-		Limit:  limit,
+		UserID:       id.ClerkUserID,
+		Mine:         mine,
+		Search:       search,
+		Status:       status,
+		CollectionID: q.Get("collectionId"),
+		CategoryID:   q.Get("categoryId"),
+		Page:         page,
+		Limit:        limit,
 	})
 	if err != nil {
 		return err
 	}
 
+	if h.categories != nil {
+		h.categories.AttachCategoriesToFlipbooks(r.Context(), items)
+	}
 	for i := range items {
 		h.resolveFlipbookAssetURLs(r.Context(), &items[i])
 	}
@@ -1269,9 +1284,360 @@ func (h *FlipbookHandler) canAccessAssetKey(ctx context.Context, userID, key str
 	if strings.HasPrefix(key, userID+"/") || strings.HasPrefix(key, "tenants/"+userID+"/") {
 		return true
 	}
-	firstSeg, _, _ := strings.Cut(key, "/")
-	if firstSeg != "" && firstSeg != "flipbooks" {
+	firstSeg, rest, _ := strings.Cut(key, "/")
+	if firstSeg == "flipbooks" {
+		bookID, _, _ := strings.Cut(rest, "/")
+		if bookID != "" {
+			if fb, err := h.repo.GetByIDOrSlug(ctx, bookID); err == nil {
+				if fb.UserID == userID {
+					return true
+				}
+				if fb.OrgID != nil && *fb.OrgID != "" {
+					return h.isWorkspaceMember(ctx, *fb.OrgID, userID)
+				}
+			}
+		}
+		return false
+	}
+	if firstSeg != "" {
 		return h.isWorkspaceMember(ctx, firstSeg, userID)
 	}
 	return false
+}
+
+const maxPDFUploadBytes int64 = 100 * 1024 * 1024
+
+func (h *FlipbookHandler) checkFreeUploadQuota(ctx context.Context, userID, orgID string) error {
+	if h.txm == nil || orgID != "" {
+		return nil
+	}
+	conn := h.txm.Conn(ctx)
+	if conn == nil {
+		return nil
+	}
+	plan := "free"
+	var activeCount int
+	_ = conn.QueryRow(ctx, `SELECT COALESCE(plan_tier, 'free') FROM public.profiles WHERE id = $1`, userID).Scan(&plan)
+	_ = conn.QueryRow(ctx, `SELECT COUNT(*)::int FROM public.flipbooks WHERE user_id = $1 AND deleted_at IS NULL`, userID).Scan(&activeCount)
+	if plan == "free" && activeCount >= 3 {
+		return apperr.New(http.StatusForbidden, "PLAN_UPGRADE_REQUIRED", "Free plan limit of 3 ebooks reached. Upgrade to Standard or Enterprise.")
+	}
+	return nil
+}
+
+func formatTitleFromFilename(filename string) string {
+	base := strings.TrimSuffix(filepath.Base(strings.TrimSpace(filename)), filepath.Ext(filename))
+	base = strings.NewReplacer("-", " ", "_", " ").Replace(base)
+	base = strings.Join(strings.Fields(base), " ")
+	if base == "" {
+		return "Untitled Flipbook"
+	}
+	return base
+}
+
+// PostEbookPresign handles POST /api/ebooks/uploads/presign with strict RBAC, Free 3-book cap, and 100MB PDF validation.
+func (h *FlipbookHandler) PostEbookPresign(w http.ResponseWriter, r *http.Request) error {
+	id, err := clerk.RequireIdentity(r)
+	if err != nil {
+		return err
+	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+		return err
+	}
+	body, err := httpx.DecodeJSON[struct {
+		Filename    string `json:"filename"`
+		ContentType string `json:"contentType"`
+		SizeBytes   int64  `json:"sizeBytes"`
+		OrgID       string `json:"orgId"`
+	}](w, r, 32<<10, true)
+	if err != nil {
+		return err
+	}
+	orgID := strings.TrimSpace(body.OrgID)
+	if orgID != "" && orgID != id.ClerkUserID {
+		if !h.isWorkspaceMember(r.Context(), orgID, id.ClerkUserID) {
+			return apperr.Forbidden(apperr.CodeForbidden, "You are not a member of the requested organization.")
+		}
+	} else {
+		orgID = ""
+	}
+	if err := h.checkFreeUploadQuota(r.Context(), id.ClerkUserID, orgID); err != nil {
+		return err
+	}
+	if strings.TrimSpace(body.Filename) == "" || strings.ToLower(filepath.Ext(body.Filename)) != ".pdf" {
+		return apperr.Validation("Only .pdf files are supported.", apperr.FieldError{
+			Field: "filename", Code: "INVALID_FILENAME", Message: "must end with .pdf",
+		})
+	}
+	if strings.TrimSpace(body.ContentType) != "application/pdf" {
+		return apperr.Validation("Content-Type must be application/pdf.", apperr.FieldError{
+			Field: "contentType", Code: "INVALID_CONTENT_TYPE", Message: "must be application/pdf",
+		})
+	}
+	if body.SizeBytes <= 0 || body.SizeBytes > maxPDFUploadBytes {
+		return apperr.Validation("PDF size must be between 1 byte and 100 MB.", apperr.FieldError{
+			Field: "sizeBytes", Code: "INVALID_SIZE", Message: "1 byte to 100 MB allowed",
+		})
+	}
+
+	ebookID := util.NewUUIDv4()
+	objectKey := fmt.Sprintf("flipbooks/%s/source/%s.pdf", ebookID, util.NewUUIDv4())
+	var uploadURL string
+	if h.r2 != nil && h.r2.IsConfigured() {
+		u, err := h.r2.PresignPutObject(r.Context(), objectKey, "application/pdf", body.SizeBytes, 15*time.Minute)
+		if err != nil {
+			return apperr.ServiceUnavailable("Failed to mint R2 upload URL.", err)
+		}
+		uploadURL = u
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"uploadUrl":              uploadURL,
+		"objectKey":              objectKey,
+		"ebookId":                ebookID,
+		"fallbackUploadEndpoint": "/api/upload",
+	})
+	return nil
+}
+
+// PostEbookUploadComplete handles POST /api/ebooks/uploads/complete, verifies R2 object + %PDF- magic bytes, creates draft flipbook, and returns 202 Accepted.
+func (h *FlipbookHandler) PostEbookUploadComplete(w http.ResponseWriter, r *http.Request) error {
+	id, err := clerk.RequireIdentity(r)
+	if err != nil {
+		return err
+	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+		return err
+	}
+	body, err := httpx.DecodeJSON[struct {
+		EbookID      string  `json:"ebookId"`
+		ObjectKey    string  `json:"objectKey"`
+		Filename     string  `json:"filename"`
+		SizeBytes    int64   `json:"sizeBytes"`
+		OrgID        string  `json:"orgId"`
+		CollectionID *string `json:"collectionId"`
+	}](w, r, 32<<10, true)
+	if err != nil {
+		return err
+	}
+
+	orgID := strings.TrimSpace(body.OrgID)
+	if orgID != "" && orgID != id.ClerkUserID {
+		if !h.isWorkspaceMember(r.Context(), orgID, id.ClerkUserID) {
+			return apperr.Forbidden(apperr.CodeForbidden, "You are not a member of the requested organization.")
+		}
+	} else {
+		orgID = ""
+	}
+	if err := h.checkFreeUploadQuota(r.Context(), id.ClerkUserID, orgID); err != nil {
+		return err
+	}
+
+	objectKey, err := r2.SanitizeKey(body.ObjectKey)
+	if err != nil {
+		return apperr.BadRequest("Invalid objectKey.")
+	}
+	sizeBytes := body.SizeBytes
+	if h.r2 != nil && h.r2.IsConfigured() {
+		headSize, _, err := h.r2.HeadObject(r.Context(), objectKey)
+		if err != nil {
+			return apperr.BadRequest("Uploaded PDF was not found in Cloudflare R2.")
+		}
+		if headSize <= 0 || headSize > maxPDFUploadBytes {
+			return apperr.Validation("Uploaded PDF exceeds the 100 MB limit.", apperr.FieldError{
+				Field: "sizeBytes", Code: "INVALID_SIZE", Message: "must be <= 100 MB",
+			})
+		}
+		sizeBytes = headSize
+		rc, _, _, _, rangeErr := h.r2.GetObjectRange(r.Context(), objectKey, "bytes=0-15")
+		if rangeErr == nil && rc != nil {
+			var magic [16]byte
+			n, _ := io.ReadFull(rc, magic[:])
+			_ = rc.Close()
+			if n < 5 || !bytes.Equal(magic[:5], []byte("%PDF-")) {
+				return apperr.BadRequest("Rejected: Uploaded file does not start with valid PDF magic bytes (%PDF-).")
+			}
+		}
+	}
+
+	ebookID := strings.TrimSpace(body.EbookID)
+	if !util.IsUUID(ebookID) {
+		ebookID = util.NewUUIDv4()
+	}
+	var orgPtr *string
+	if orgID != "" {
+		orgPtr = &orgID
+	}
+	title := formatTitleFromFilename(body.Filename)
+	sp := objectKey
+	fb := domain.Flipbook{
+		ID:               ebookID,
+		UserID:           id.ClerkUserID,
+		CreatedBy:        id.ClerkUserID,
+		WorkspaceID:      orgID,
+		OrgID:            orgPtr,
+		CollectionID:     body.CollectionID,
+		Title:            title,
+		Description:      "",
+		StoragePath:      &sp,
+		ProcessingStatus: "processing",
+		Visibility:       "private",
+		PublishStatus:    "draft",
+		Status:           "draft",
+		SizeBytes:        sizeBytes,
+		Pages:            []any{},
+	}
+	created, err := h.repo.Create(r.Context(), fb)
+	if err != nil {
+		return err
+	}
+	h.resolveFlipbookAssetURLs(r.Context(), &created)
+	jobID := util.NewUUIDv4()
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{
+		"ebook": created,
+		"jobId": jobID,
+	})
+	return nil
+}
+
+// PatchEbookOrganize handles PATCH /api/ebooks/{id}/organize for post-upload title, folder, categories, cover, and draft/published status.
+func (h *FlipbookHandler) PatchEbookOrganize(w http.ResponseWriter, r *http.Request) error {
+	id, err := clerk.RequireIdentity(r)
+	if err != nil {
+		return err
+	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+		return err
+	}
+	bookID := chi.URLParam(r, "id")
+	existing, err := h.repo.GetByIDOrSlug(r.Context(), bookID)
+	if err != nil {
+		return err
+	}
+	orgID := ""
+	if existing.OrgID != nil {
+		orgID = *existing.OrgID
+	}
+	if orgID != "" {
+		if !h.isWorkspaceMember(r.Context(), orgID, id.ClerkUserID) {
+			return apperr.Forbidden(apperr.CodeForbidden, "You do not have access to this organization ebook.")
+		}
+	} else if existing.UserID != id.ClerkUserID {
+		return apperr.Forbidden(apperr.CodeForbidden, "You do not own this ebook.")
+	}
+
+	body, err := httpx.DecodeJSON[struct {
+		Title        *string   `json:"title"`
+		Description  *string   `json:"description"`
+		CollectionID *string   `json:"collectionId"`
+		ClearFolder  bool      `json:"clearCollection"`
+		CategoryIDs  *[]string `json:"categoryIds"`
+		CoverKey     *string   `json:"coverKey"`
+		Status       *string   `json:"status"`
+	}](w, r, 64<<10, true)
+	if err != nil {
+		return err
+	}
+
+	var hasFieldUpdates bool
+	if body.Title != nil {
+		t := strings.TrimSpace(*body.Title)
+		if t == "" {
+			return apperr.Validation("Title cannot be empty.", apperr.FieldError{Field: "title", Code: "REQUIRED", Message: "required"})
+		}
+		hasFieldUpdates = true
+	}
+	var resolvedCollectionID *string
+	if body.ClearFolder {
+		hasFieldUpdates = true
+	} else if body.CollectionID != nil {
+		cid := strings.TrimSpace(*body.CollectionID)
+		if cid == "" {
+			hasFieldUpdates = true
+		} else {
+			if !util.IsUUID(cid) {
+				return apperr.BadRequest("Invalid collectionId.")
+			}
+			if conn := h.txm.Conn(r.Context()); conn != nil {
+				var one int
+				if err := conn.QueryRow(r.Context(), `
+					SELECT 1 FROM public.collections
+					WHERE id = $1::uuid AND (
+						($3 <> '' AND organization_id = $3::uuid)
+						OR ($3 = '' AND user_id = $2 AND organization_id IS NULL)
+					) LIMIT 1`, cid, id.ClerkUserID, orgID).Scan(&one); err != nil {
+					return apperr.Forbidden(apperr.CodeForbidden, "Target folder does not belong to this workspace.")
+				}
+			}
+			resolvedCollectionID = &cid
+			hasFieldUpdates = true
+		}
+	}
+	var sanitizedCoverKey string
+	if body.CoverKey != nil && strings.TrimSpace(*body.CoverKey) != "" {
+		ck, keyErr := r2.SanitizeKey(*body.CoverKey)
+		if keyErr != nil {
+			return apperr.BadRequest("Invalid coverKey.")
+		}
+		sanitizedCoverKey = ck
+		hasFieldUpdates = true
+	}
+	var nextStatus string
+	if body.Status != nil {
+		s := strings.ToLower(strings.TrimSpace(*body.Status))
+		if s != "published" && s != "draft" {
+			return apperr.Validation("Status must be draft or published.", apperr.FieldError{Field: "status", Code: "INVALID_STATUS", Message: "must be draft or published"})
+		}
+		nextStatus = s
+		hasFieldUpdates = true
+	}
+	if body.Description != nil {
+		hasFieldUpdates = true
+	}
+
+	updated := existing
+	if hasFieldUpdates {
+		updated, err = h.repo.Update(r.Context(), bookID, id.ClerkUserID, func(fb *domain.Flipbook) {
+			if body.Title != nil {
+				fb.Title = strings.TrimSpace(*body.Title)
+			}
+			if body.Description != nil {
+				fb.Description = strings.TrimSpace(*body.Description)
+			}
+			if body.ClearFolder || (body.CollectionID != nil && resolvedCollectionID == nil) {
+				fb.CollectionID = nil
+			} else if resolvedCollectionID != nil {
+				fb.CollectionID = resolvedCollectionID
+			}
+			if sanitizedCoverKey != "" {
+				fb.ThumbnailURL = &sanitizedCoverKey
+			}
+			if nextStatus == "published" {
+				fb.Status = "published"
+				fb.PublishStatus = "published"
+				fb.Visibility = "public"
+			} else if nextStatus == "draft" {
+				fb.Status = "draft"
+				fb.PublishStatus = "draft"
+				fb.Visibility = "private"
+			}
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if body.CategoryIDs != nil && h.categories != nil {
+		cats, catErr := h.categories.SetEbookCategories(r.Context(), id.ClerkUserID, orgID, bookID, *body.CategoryIDs)
+		if catErr != nil {
+			return catErr
+		}
+		updated.Categories = cats
+	} else if h.categories != nil {
+		slice := []domain.Flipbook{updated}
+		h.categories.AttachCategoriesToFlipbooks(r.Context(), slice)
+		updated = slice[0]
+	}
+	h.resolveFlipbookAssetURLs(r.Context(), &updated)
+	httpx.WriteJSON(w, http.StatusOK, updated)
+	return nil
 }

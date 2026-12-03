@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { BookOpen, Check, Edit3, ExternalLink, Eye, Lock, MoreHorizontal, Share2, Trash2 } from 'lucide-react';
 import type { Collection, Flipbook } from '../../types';
 import { getVisibilityMeta } from './FlipbookGrid';
-import { TactileFolderIcon } from '../collections/TactileFolderIcon';
+import { TactileFolderIcon, getTactileColorSpec } from '../collections/TactileFolderIcon';
 
 export interface FlipbookTableProps {
   flipbooks: Flipbook[];
@@ -109,7 +109,7 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                       >
                         {fb.title}
                       </button>
-                      <div className="flex items-center gap-2 mt-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                         {showFolderBadge && fb.collectionId && folderById?.get(fb.collectionId) ? (
                           <button
                             type="button"
@@ -120,6 +120,21 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                             <span className="truncate max-w-[110px]">{folderById.get(fb.collectionId)!.name}</span>
                           </button>
                         ) : null}
+                        {fb.categories?.slice(0, 2).map((cat) => (
+                          <span
+                            key={cat.id}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[10px] font-semibold text-[#475569]"
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: getTactileColorSpec(cat.color).swatch }}
+                            />
+                            <span className="truncate max-w-[76px]">{cat.name}</span>
+                          </span>
+                        ))}
+                        {fb.categories && fb.categories.length > 2 && (
+                          <span className="text-[10px] font-bold text-[#64748B]">+{fb.categories.length - 2}</span>
+                        )}
                         <span className="text-[11px] text-[#5A657D] truncate max-w-[180px] sm:max-w-[220px]">
                           {fb.description || 'Interactive 3D flipbook publication.'}
                         </span>

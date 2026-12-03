@@ -938,7 +938,11 @@ export function App() {
                     setCurrentView('editor');
                   }}
                   onFlipbookUpdated={(updated) => {
-                    setFlipbooks(prev => prev.map(f => (f.id === updated.id ? updated : f)));
+                    setFlipbooks((prev) =>
+                      prev.some((f) => f.id === updated.id)
+                        ? prev.map((f) => (f.id === updated.id ? updated : f))
+                        : [updated, ...prev]
+                    );
                     if (activeFlipbook?.id === updated.id) setActiveFlipbook(updated);
                   }}
                   onViewAnalytics={(fb) => {

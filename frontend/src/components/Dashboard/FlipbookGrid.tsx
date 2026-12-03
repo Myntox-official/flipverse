@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { Collection, Flipbook } from '../../types';
 import { PagePeelCorner } from '../InteractiveBook/PagePeelCorner';
-import { TactileFolderIcon } from '../collections/TactileFolderIcon';
+import { TactileFolderIcon, getTactileColorSpec } from '../collections/TactileFolderIcon';
 
 export type GridDensity = 'compact' | 'large';
 
@@ -282,16 +282,35 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
                 </div>
               </div>
 
-              {showFolderBadge && folder && (
-                <button
-                  type="button"
-                  onClick={() => onSelectFolder?.(folder.id)}
-                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#EDF1F5] hover:bg-[#E0E8FF] text-[10px] font-bold text-[#475569] hover:text-[#0145F2] transition max-w-full"
-                >
-                  <TactileFolderIcon color={folder.color} variant="mini" size={14} className="shrink-0" />
-                  <span className="truncate">{folder.name}</span>
-                </button>
-              )}
+              {(showFolderBadge && folder) || (fb.categories && fb.categories.length > 0) ? (
+                <div className="flex flex-wrap items-center gap-1">
+                  {showFolderBadge && folder && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectFolder?.(folder.id)}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#EDF1F5] hover:bg-[#E0E8FF] text-[10px] font-bold text-[#475569] hover:text-[#0145F2] transition max-w-full"
+                    >
+                      <TactileFolderIcon color={folder.color} variant="mini" size={14} className="shrink-0" />
+                      <span className="truncate">{folder.name}</span>
+                    </button>
+                  )}
+                  {fb.categories?.slice(0, 2).map((cat) => (
+                    <span
+                      key={cat.id}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#F8FAFC] border border-[#E2E8F0] text-[10px] font-semibold text-[#475569]"
+                    >
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: getTactileColorSpec(cat.color).swatch }}
+                      />
+                      <span className="truncate max-w-[76px]">{cat.name}</span>
+                    </span>
+                  ))}
+                  {fb.categories && fb.categories.length > 2 && (
+                    <span className="text-[10px] font-bold text-[#64748B]">+{fb.categories.length - 2}</span>
+                  )}
+                </div>
+              ) : null}
 
               <div className="flex items-center gap-2 pt-0.5">
                 <button

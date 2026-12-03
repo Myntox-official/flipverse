@@ -35,6 +35,7 @@ export interface CardActionMenuProps {
   onShare: (fb: Flipbook) => void;
   onCopyLink: (fb: Flipbook) => void;
   onMoveToFolder?: (fb: Flipbook) => void;
+  onOrganize?: (fb: Flipbook) => void;
   onDelete: (fb: Flipbook) => void;
   onToggleSelect: (fb: Flipbook) => void;
 }
@@ -136,6 +137,7 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
   onShare,
   onCopyLink,
   onMoveToFolder,
+  onOrganize,
   onDelete,
   onToggleSelect
 }) => {
@@ -187,6 +189,14 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
           label: 'Move to folder',
           renderIcon: (ref) => <AnimatedFolderInputIcon ref={ref} size={16} strokeWidth={1.75} />,
           onSelect: () => onMoveToFolder(flipbook)
+        });
+      }
+      if (onOrganize) {
+        list.push({
+          id: 'organize',
+          label: 'Categories & details',
+          renderIcon: (ref) => <AnimatedSlidersIcon ref={ref} size={16} strokeWidth={1.75} />,
+          onSelect: () => onOrganize(flipbook)
         });
       }
     }

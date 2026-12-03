@@ -2,6 +2,7 @@ import type {
   AccountStatus,
   AnalyticsEvent,
   AppRole,
+  Category,
   Collection,
   CollectionColor,
   CollectionListResponse,
@@ -785,5 +786,110 @@ export const api = {
       `${API_BASE}/collections/move-ebooks`,
       jsonBody('POST', { ebookIds, collectionId })
     );
+  },
+
+  async presignEbookUpload(
+    filename: string,
+    sizeBytes: number,
+    orgId?: string
+  ): Promise<{ uploadUrl: string; objectKey: string; ebookId: string; fallbackUploadEndpoint?: string }> {
+    return requestJson(
+      `${API_BASE}/ebooks/uploads/presign`,
+      jsonBody('POST', { filename, contentType: 'application/pdf', sizeBytes, orgId: orgId || '' })
+    );
+  },
+
+  putFileToR2WithProgress(
+    uploadUrl: string,
+    file: File,
+    onProgress: (pct: number) => void,
+    signal?: AbortSignal
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const onAbort = () => {
+        xhr.abort();
+        reject(new DOMException('Upload cancelled.', 'AbortError'));
+      };
+      if (signal) {
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+      xhr.upload.addEventListener('progress', (e) => {
+        if (e.lengthComputable && e.total > 0) {
+          onProgress(Math.min(99, Math.round((e.loaded / e.total) * 100)));
+        }
+      });
+      xhr.addEventListener('load', () => {
+        signal?.removeEventListener('abort', onAbort);
+        if (xhr.status >= 200 && xhr.status < 300) {
+          onProgress(100);
+          resolve();
+        } else {
+          reject(new Error(`Cloudflare R2 upload failed (${xhr.status})`));
+        }
+      });
+      xhr.addEventListener('error', () => {
+        signal?.removeEventListener('abort', onAbort);
+        reject(new Error('Network/CORS error during direct R2 upload'));
+      });
+      xhr.open('PUT', uploadUrl);
+      xhr.setRequestHeader('Content-Type', file.type || 'application/pdf');
+      xhr.send(file);
+    });
+  },
+
+  async completeEbookUpload(payload: {
+    ebookId: string;
+    objectKey: string;
+    filename: string;
+    sizeBytes: number;
+    orgId?: string;
+    collectionId?: string | null;
+  }): Promise<{ ebook: Flipbook; jobId: string }> {
+    return requestJson(`${API_BASE}/ebooks/uploads/complete`, jsonBody('POST', payload));
+  },
+
+  async organizeEbook(
+    id: string,
+    payload: {
+      title?: string;
+      description?: string;
+      collectionId?: string | null;
+      clearCollection?: boolean;
+      categoryIds?: string[];
+      coverKey?: string;
+      status?: 'draft' | 'published';
+    }
+  ): Promise<Flipbook> {
+    return requestJson<Flipbook>(
+      `${API_BASE}/ebooks/${encodeURIComponent(id)}/organize`,
+      jsonBody('PATCH', payload)
+    );
+  },
+
+  async getCategories(): Promise<{ categories: Category[] }> {
+    return requestJson<{ categories: Category[] }>(`${API_BASE}/categories`);
+  },
+
+  async createCategory(name: string, color: CollectionColor = 'blue'): Promise<Category> {
+    return requestJson<Category>(`${API_BASE}/categories`, jsonBody('POST', { name, color }));
+  },
+
+  async updateCategory(
+    id: string,
+    payload: { name?: string; color?: CollectionColor }
+  ): Promise<Category> {
+    return requestJson<Category>(
+      `${API_BASE}/categories/${encodeURIComponent(id)}`,
+      jsonBody('PATCH', payload)
+    );
+  },
+
+  async deleteCategory(id: string): Promise<void> {
+    await requestVoid(`${API_BASE}/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 };

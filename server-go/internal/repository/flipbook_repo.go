@@ -17,12 +17,14 @@ import (
 
 // FlipbookListOptions filters and paginates flipbook queries.
 type FlipbookListOptions struct {
-	UserID string
-	Mine   bool
-	Search string
-	Status string
-	Page   int
-	Limit  int
+	UserID       string
+	Mine         bool
+	Search       string
+	Status       string
+	CollectionID string
+	CategoryID   string
+	Page         int
+	Limit        int
 }
 
 // FlipbookRepo provides flipbook persistence backed by Neon Postgres (TxManager) or an in-memory map for unit tests.
@@ -403,6 +405,14 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 	conn := r.txm.Conn(qCtx)
 	statusFilter := strings.ToLower(strings.TrimSpace(opts.Status))
 	search := strings.ToLower(strings.TrimSpace(opts.Search))
+	colFilter := strings.TrimSpace(opts.CollectionID)
+	if strings.EqualFold(colFilter, "all") {
+		colFilter = ""
+	}
+	catFilter := strings.TrimSpace(opts.CategoryID)
+	if !util.IsUUID(catFilter) {
+		catFilter = ""
+	}
 	maxRows := 200
 	offsetRows := 0
 	if opts.Limit > 0 {
@@ -439,8 +449,10 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 		)
 		AND ($3 = '' OR lower(visibility) = $3 OR lower(publish_status) = $3)
 		AND ($4 = '' OR title ILIKE '%' || $4 || '%' OR COALESCE(description,'') ILIKE '%' || $4 || '%')
+		AND ($7 = '' OR ($7 = 'unfiled' AND collection_id IS NULL) OR ($7 <> 'unfiled' AND collection_id::text = $7))
+		AND ($8 = '' OR EXISTS (SELECT 1 FROM public.ebook_categories ec WHERE ec.ebook_id = flipbooks.id AND ec.category_id::text = $8))
 		ORDER BY created_at DESC
-		LIMIT $5 OFFSET $6`, opts.Mine, opts.UserID, statusFilter, search, maxRows, offsetRows)
+		LIMIT $5 OFFSET $6`, opts.Mine, opts.UserID, statusFilter, search, maxRows, offsetRows, colFilter, catFilter)
 	if err != nil {
 		return nil, 0, postgres.MapError(err, "")
 	}
