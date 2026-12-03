@@ -27,6 +27,7 @@ type Handlers struct {
 	Platform    *handler.PlatformHandler
 	Privacy     *handler.PrivacyHandler
 	Collections *handler.CollectionHandler
+	Sharing     *handler.SharingHandler
 }
 
 // NewRouter constructs the hardened chi router with middleware, probes, webhooks, v1 endpoints, and frontend API compatibility routes.
@@ -192,6 +193,19 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 			cr.Patch("/{id}", handle(h.Collections.Update))
 			cr.Delete("/{id}", handle(h.Collections.Delete))
 			cr.Post("/move-ebooks", handle(h.Collections.MoveEbooks))
+		})
+	}
+
+	if h.Sharing != nil {
+		r.Route("/api/shares", func(sr chi.Router) {
+			sr.Get("/resolve/{token}", handle(h.Sharing.Resolve))
+			sr.With(rateLimitSensitive).Post("/resolve/{token}/unlock", handle(h.Sharing.Unlock))
+			sr.Group(func(pr chi.Router) {
+				pr.Use(requireAuth)
+				pr.Get("/", handle(h.Sharing.List))
+				pr.Post("/", handle(h.Sharing.Create))
+				pr.Post("/{linkId}/revoke", handle(h.Sharing.Revoke))
+			})
 		})
 	}
 

@@ -39,6 +39,7 @@ import { PublishSettingsModal } from './PublishSettingsModal';
 import { UploadFlipbookModal } from './UploadFlipbookModal';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { MoveToFolderModal } from './MoveToFolderModal';
+import { UnifiedShareModal } from '../Publishing/UnifiedShareModal';
 
 const TeamMembersPanel = React.lazy(() =>
   import('../Org/TeamMembersPanel').then((m) => ({ default: m.TeamMembersPanel }))
@@ -131,6 +132,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderColor, setNewFolderColor] = useState<CollectionColor>('blue');
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
+  const [sharingCollection, setSharingCollection] = useState<Collection | null>(null);
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   const loadCollections = useCallback(async () => {
@@ -648,14 +650,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
 
                 {canEdit && (
-                  <button
-                    type="button"
-                    onClick={() => setCreatingFolderOpen((v) => !v)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0145F2] bg-[#EEF3FF] hover:bg-[#E0E8FF] transition"
-                  >
-                    <FolderPlus className="w-3.5 h-3.5" />
-                    <span>New folder</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {activeCollectionId !== 'all' && activeCollectionId !== 'unfiled' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const col = collections.find((c) => c.id === activeCollectionId);
+                          if (col) setSharingCollection(col);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] hover:text-[#0145F2] transition"
+                      >
+                        <FolderInput className="w-3.5 h-3.5" />
+                        <span>Share folder</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setCreatingFolderOpen((v) => !v)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0145F2] bg-[#EEF3FF] hover:bg-[#E0E8FF] transition"
+                    >
+                      <FolderPlus className="w-3.5 h-3.5" />
+                      <span>New folder</span>
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1216,6 +1233,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         flipbook={deletingBook}
         onCancel={() => setDeletingBook(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <UnifiedShareModal
+        isOpen={Boolean(sharingCollection)}
+        type="collection"
+        id={sharingCollection?.id || ''}
+        title={sharingCollection?.name || ''}
+        onClose={() => setSharingCollection(null)}
+        onOpenPricing={onOpenPricing}
       />
     </div>
   );

@@ -16,9 +16,9 @@ import { Button } from '../components/ui/Button';
 import { FlipbookViewer } from '../components/FlipbookViewer/FlipbookViewer';
 import { TurnstileWidget } from '../components/Common/TurnstileWidget';
 import { useRbacContext } from '../features/auth';
-import { rbacApi, type ResolveShareResponse } from '../services/rbacApi';
+import { rbacApi, authFetch, type ResolveShareResponse } from '../services/rbacApi';
 import { api } from '../services/api';
-import type { LeadFormConfig } from '../types';
+import type { Collection, Flipbook, LeadFormConfig } from '../types';
 
 export interface ShareReaderPageProps {
   token: string;
@@ -47,11 +47,41 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
   const [leadSubmitting, setLeadSubmitting] = useState(false);
   const [leadError, setLeadError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [collectionShare, setCollectionShare] = useState<{ collection: Collection; books: Flipbook[]; selectedBook: Flipbook | null } | null>(null);
   const leadGateTriggered = useRef(false);
 
   const loadShare = useCallback(async () => {
     setLoading(true);
+    setCollectionShare(null);
     try {
+      const unifiedRes = await authFetch(`/api/shares/resolve/${encodeURIComponent(token)}`);
+      if (unifiedRes.ok) {
+        const payload = (await unifiedRes.json()) as {
+          resourceType?: 'ebook' | 'chapter' | 'collection';
+          requiresPasscode?: boolean;
+          flipbook?: Flipbook;
+          collection?: Collection;
+          books?: Flipbook[];
+          shareLink?: ResolveShareResponse['shareLink'];
+        };
+        if (payload.requiresPasscode) {
+          setState({ ok: false, code: 'PASSCODE_REQUIRED', shareLink: payload.shareLink });
+          return;
+        }
+        if (payload.resourceType === 'collection' && payload.collection) {
+          setCollectionShare({
+            collection: payload.collection,
+            books: payload.books || [],
+            selectedBook: null
+          });
+          setState({ ok: true, shareLink: payload.shareLink });
+          return;
+        }
+        if (payload.flipbook) {
+          setState({ ok: true, flipbook: payload.flipbook, shareLink: payload.shareLink });
+          return;
+        }
+      }
       const res = await rbacApi.resolveShareToken(token);
       setState(res);
     } catch (err: unknown) {
@@ -159,6 +189,80 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
       <div className="min-h-screen bg-[#EDF1F5] flex flex-col items-center justify-center p-6">
         <div className="w-11 h-11 border-4 border-[#0145F2] border-t-transparent rounded-full animate-spin mb-4" />
         <p className="text-sm font-medium text-[#5A657D]">Opening publication...</p>
+      </div>
+    );
+  }
+
+  if (collectionShare) {
+    if (collectionShare.selectedBook) {
+      return (
+        <div className="w-screen h-screen flex flex-col bg-[#EDF1F5] overflow-hidden">
+          <header className="h-14 shrink-0 bg-[#FFFFFF] border-b border-[#E2E8F0] px-4 sm:px-6 flex items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={() => setCollectionShare((prev) => (prev ? { ...prev, selectedBook: null } : null))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#EDF1F5] hover:bg-[#EEF3FF] text-[#0F172A] transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to {collectionShare.collection.name}</span>
+            </button>
+            <h1 className="text-sm font-bold text-[#0F172A] truncate">{collectionShare.selectedBook.title}</h1>
+          </header>
+          <div className="flex-1 min-h-0">
+            <FlipbookViewer flipbook={collectionShare.selectedBook} readerMode="shared" shareToken={token} />
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="min-h-screen bg-[#EDF1F5] p-6 sm:p-10">
+        <div className="max-w-5xl mx-auto space-y-6">
+          <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg p-6 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#0145F2] bg-[#EEF3FF] px-2.5 py-1 rounded">
+                Shared Collection
+              </span>
+              <h1 className="text-2xl font-extrabold text-[#0F172A] mt-2">{collectionShare.collection.name}</h1>
+              <p className="text-xs text-[#475569] mt-1">{collectionShare.books.length} shared publication(s)</p>
+            </div>
+            <button
+              type="button"
+              onClick={onGoHome}
+              className="px-4 py-2 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] text-xs font-bold text-[#0F172A] hover:border-[#0145F2]"
+            >
+              Flipverse Home
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {collectionShare.books.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => {
+                  void api.getFlipbookById(b.id).then((full) => {
+                    setCollectionShare((prev) => (prev ? { ...prev, selectedBook: full } : null));
+                  }).catch(() => {
+                    setCollectionShare((prev) => (prev ? { ...prev, selectedBook: b } : null));
+                  });
+                }}
+                className="text-left bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] rounded-lg p-4 space-y-3 transition shadow-sm"
+              >
+                <div className="aspect-[16/10] rounded-lg bg-[#EDF1F5] flex items-center justify-center overflow-hidden">
+                  {b.thumbnailUrl ? (
+                    <img src={b.thumbnailUrl} alt={b.title} className="h-full object-contain" />
+                  ) : (
+                    <BookOpen className="w-8 h-8 text-[#0145F2]" />
+                  )}
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-[#0F172A] truncate">{b.title}</h2>
+                  <p className="text-xs text-[#475569] mt-0.5">{b.views ?? 0} views</p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
     );
   }

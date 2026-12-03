@@ -56,6 +56,7 @@ func main() {
 	mediaRepo := repository.NewMediaRepo(txm)
 	flipbookRepo := repository.NewFlipbookRepo(txm)
 	collectionRepo := repository.NewCollectionRepo(txm, flipbookRepo)
+	sharingRepo := repository.NewSharingRepo(txm, flipbookRepo, collectionRepo)
 	exportRepo := repository.NewPrivacyExportRepo(txm)
 
 	// Services
@@ -82,7 +83,9 @@ func main() {
 
 	// HTTP Transport
 	platformHandler := handler.NewPlatformHandler(cfg, txm, flipbookRepo)
-	authSvc.WithShareCountFn(platformHandler.SharesUsedToday)
+	authSvc.WithShareCountFn(func(userID string) int {
+		return platformHandler.SharesUsedToday(userID) + sharingRepo.SharesUsedToday(rootCtx, userID)
+	})
 	router := transporthttp.NewRouter(cfg, log, clerkClient, transporthttp.Handlers{
 		Health:      handler.NewHealthHandler(cfg, pool, r2Client),
 		Auth:        handler.NewAuthHandler(authSvc),
@@ -93,6 +96,7 @@ func main() {
 		Platform:    platformHandler,
 		Privacy:     handler.NewPrivacyHandler(privacySvc),
 		Collections: handler.NewCollectionHandler(txm, collectionRepo),
+		Sharing:     handler.NewSharingHandler(cfg, sharingRepo),
 	})
 	srv := transporthttp.NewServer(cfg, router)
 
