@@ -144,7 +144,13 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
         const payload = await api.getEditorPayload(targetId);
         useEditorStore.getState().initFromEditorPayload(payload);
       } catch {
-        initFromFlipbook(initialFlipbookRef.current);
+        try {
+          const fullBook = await api.getFlipbookById(targetId);
+          initFromFlipbook(fullBook);
+        } catch {
+          initFromFlipbook(initialFlipbookRef.current);
+          setFetchError('Unable to load full page previews. Please retry.');
+        }
       } finally {
         setIsFetchingPayload(false);
       }
@@ -302,9 +308,8 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
     };
   }, [storeFlipbook, initialFlipbook, styleConfig, pageManifest, leadFormConfig, readerInputConfig, passwordProtected, interactions]);
 
-  const externalPreviewUrl = storeFlipbook?.defaultShareToken
-    ? `/s/${encodeURIComponent(storeFlipbook.defaultShareToken)}`
-    : `/view/${encodeURIComponent(initialFlipbook.id)}`;
+  // Authenticated owners always preview via /view/:id so Draft flipbooks open cleanly without requiring a public share link
+  const externalPreviewUrl = `/view/${encodeURIComponent(initialFlipbook.id)}`;
 
   const handleAddCustomDomain = async () => {
     if (!customDomainInput.trim()) return;

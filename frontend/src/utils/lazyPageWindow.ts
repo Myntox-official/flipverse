@@ -1,3 +1,4 @@
+import { resolveApiUrl } from '../services/httpClient';
 import type { FlipbookPage } from '../types';
 
 export function computeVisiblePageWindow(
@@ -35,10 +36,10 @@ export interface FlipbookManifestPayload {
 }
 
 export function resolvePageImageUrl(page: FlipbookPage, preferHighRes: boolean): string {
-  if (preferHighRes) {
-    return page.highResUrl || page.imageUrl || page.lowResUrl || '';
-  }
-  return page.lowResUrl || page.imageUrl || page.highResUrl || '';
+  const raw = preferHighRes
+    ? page.highResUrl || page.imageUrl || page.lowResUrl || ''
+    : page.lowResUrl || page.imageUrl || page.highResUrl || '';
+  return raw ? String(resolveApiUrl(raw)) : '';
 }
 
 export function hydratePagesFromManifest(

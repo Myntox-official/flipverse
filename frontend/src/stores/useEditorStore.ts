@@ -165,15 +165,27 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
 
   initFromEditorPayload: (payload) => {
     clearTimers();
+    const rawAny = payload as unknown as { ebook?: Flipbook; flipbook?: Flipbook };
+    const book = payload.flipbook ?? rawAny.ebook;
+    if (!book) return;
+    const styleConfig = payload.styleConfig && Object.keys(payload.styleConfig).length > 0
+      ? payload.styleConfig
+      : mergeStyleConfig(book);
+    const pageManifest =
+      payload.pageManifest && payload.pageManifest.length > 0
+        ? payload.pageManifest
+        : book.pageManifest && book.pageManifest.length > 0
+          ? book.pageManifest
+          : buildDefaultPageManifest(book.pages);
     set({
-      ebookId: payload.flipbook.id,
-      flipbook: payload.flipbook,
-      styleConfig: payload.styleConfig,
-      pageManifest: payload.pageManifest,
-      leadFormConfig: payload.leadFormConfig,
-      readerInputConfig: payload.readerInputConfig,
-      passwordProtected: payload.passwordProtected,
-      interactions: payload.interactions,
+      ebookId: book.id,
+      flipbook: book,
+      styleConfig,
+      pageManifest,
+      leadFormConfig: payload.leadFormConfig ?? book.leadFormConfig ?? createDefaultLeadFormConfig(),
+      readerInputConfig: payload.readerInputConfig ?? book.readerInputConfig ?? createDefaultReaderInputConfig(),
+      passwordProtected: Boolean(payload.passwordProtected ?? book.passwordProtected),
+      interactions: payload.interactions || [],
       undoStack: [],
       redoStack: [],
       selectedInteractionId: null,
@@ -183,7 +195,7 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
       isDirty: false,
       isSaving: false,
       saveError: null,
-      lastSavedAt: payload.flipbook.updatedAt || null
+      lastSavedAt: book.updatedAt || null
     });
   },
 

@@ -485,6 +485,34 @@ func (h *PlatformHandler) ResolveShare(w http.ResponseWriter, r *http.Request) e
 	link, ok := h.shareLinks[tok]
 	h.mu.RUnlock()
 	if !ok {
+		if conn := h.txm.Conn(r.Context()); conn != nil {
+			var resType, resID, label, accessMode, passHash string
+			var allowDL, allowPr bool
+			var revAt *time.Time
+			if dbErr := conn.QueryRow(r.Context(), `
+				SELECT resource_type, COALESCE(resource_id, flipbook_id::text, ''), label,
+				       access_mode, COALESCE(passcode_hash, ''), allow_download, allow_print, revoked_at
+				FROM public.share_links WHERE token = $1 LIMIT 1`, tok,
+			).Scan(&resType, &resID, &label, &accessMode, &passHash, &allowDL, &allowPr, &revAt); dbErr == nil && resID != "" {
+				if revAt != nil {
+					return apperr.New(http.StatusGone, apperr.CodeNotFound, "Share link has been revoked.")
+				}
+				link = map[string]any{
+					"flipbookId":       resID,
+					"resourceType":     resType,
+					"token":            tok,
+					"label":            label,
+					"accessMode":       accessMode,
+					"hasPasscode":      passHash != "",
+					"allowDownload":    allowDL,
+					"allowPrint":       allowPr,
+					"allowAiAssistant": true,
+				}
+				ok = true
+			}
+		}
+	}
+	if !ok {
 		return apperr.NotFound("Share link not found.")
 	}
 	if link["revokedAt"] != nil {

@@ -547,15 +547,28 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
                   ? 'Share Link Expired'
                   : state?.code === 'ACCESS_DENIED'
                     ? 'Reader Access Restricted'
-                    : 'Publication Unavailable'}
+                    : state?.code === 'SERVER_ERROR'
+                      ? 'Temporarily Unable to Load'
+                      : 'Publication Unavailable'}
             </h2>
             <p className="text-xs sm:text-sm text-[#5A657D] leading-relaxed">
-              {state?.message || state?.error || 'This link is no longer active or you do not have permission to view it.'}
+              {state?.message ||
+                state?.error ||
+                (state?.code === 'SERVER_ERROR'
+                  ? 'The server encountered a temporary error. Please retry.'
+                  : 'This link is no longer active or you do not have permission to view it.')}
             </p>
           </div>
-          <Button variant="outline" size="md" onClick={onGoHome}>
-            Return to Flipverse
-          </Button>
+          <div className="flex items-center justify-center gap-3">
+            {state?.code === 'SERVER_ERROR' && (
+              <Button variant="primary" size="md" onClick={() => void loadShare()}>
+                Retry
+              </Button>
+            )}
+            <Button variant="outline" size="md" onClick={onGoHome}>
+              Return to Flipverse
+            </Button>
+          </div>
         </div>
       </div>
     </div>

@@ -49,7 +49,7 @@ export interface ReaderPermissions {
 export interface ResolveShareResponse {
   ok: boolean;
   locked?: boolean;
-  code?: 'NOT_FOUND' | 'RESOURCE_NOT_FOUND' | 'REVOKED' | 'EXPIRED' | 'VIEW_LIMIT_REACHED' | 'LOGIN_REQUIRED' | 'PASSCODE_REQUIRED' | 'ACCESS_DENIED' | 'FORBIDDEN' | 'RATE_LIMITED' | 'RATE_LIMIT_EXCEEDED' | 'INVALID_PASSCODE';
+  code?: 'NOT_FOUND' | 'RESOURCE_NOT_FOUND' | 'REVOKED' | 'EXPIRED' | 'VIEW_LIMIT_REACHED' | 'LOGIN_REQUIRED' | 'PASSCODE_REQUIRED' | 'ACCESS_DENIED' | 'FORBIDDEN' | 'RATE_LIMITED' | 'RATE_LIMIT_EXCEEDED' | 'INVALID_PASSCODE' | 'SERVER_ERROR';
   requireLogin?: boolean;
   requirePasscode?: boolean;
   title?: string;
@@ -168,7 +168,15 @@ export const rbacApi = {
     const res = await authFetch(`/api/shared/${encodeURIComponent(token)}`);
     const data = (await res.json().catch(() => ({}))) as ResolveShareResponse & { requiresPasscode?: boolean };
     if (!res.ok) {
-      return { ok: false, code: data.code, message: data.message || data.error, error: data.message || data.error };
+      const code =
+        res.status >= 500
+          ? 'SERVER_ERROR'
+          : res.status === 410
+            ? 'REVOKED'
+            : res.status === 403
+              ? 'ACCESS_DENIED'
+              : data.code || 'NOT_FOUND';
+      return { ok: false, code, message: data.message || data.error, error: data.message || data.error };
     }
     return { ...data, ok: true, requirePasscode: Boolean(data.requirePasscode ?? data.requiresPasscode) };
   },
@@ -181,7 +189,15 @@ export const rbacApi = {
     });
     const data = (await res.json().catch(() => ({}))) as ResolveShareResponse & { unlocked?: boolean };
     if (!res.ok) {
-      return { ok: false, code: data.code, message: data.message || data.error, error: data.message || data.error };
+      const code =
+        res.status >= 500
+          ? 'SERVER_ERROR'
+          : res.status === 410
+            ? 'REVOKED'
+            : res.status === 403
+              ? 'ACCESS_DENIED'
+              : data.code || 'NOT_FOUND';
+      return { ok: false, code, message: data.message || data.error, error: data.message || data.error };
     }
     return { ...data, ok: Boolean(data.ok ?? data.unlocked ?? true) };
   },

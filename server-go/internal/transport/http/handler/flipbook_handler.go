@@ -113,12 +113,73 @@ func (h *FlipbookHandler) Detail(w http.ResponseWriter, r *http.Request) error {
 	if fb.Visibility != "public" && fb.UserID != id.ClerkUserID {
 		return apperr.NotFound("Flipbook not found.")
 	}
+	h.resolveFlipbookAssetURLs(r.Context(), &fb)
 	if fb.UserID != id.ClerkUserID {
 		fb = sanitizePublicFlipbook(fb)
 	}
 	w.Header().Set("ETag", fmt.Sprintf(`"v%d"`, max(1, fb.Version)))
 	httpx.WriteJSON(w, http.StatusOK, fb)
 	return nil
+}
+
+func (h *FlipbookHandler) resolveAssetURL(ctx context.Context, raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.HasPrefix(trimmed, "data:") || strings.HasPrefix(trimmed, "http://") || strings.HasPrefix(trimmed, "https://") {
+		return trimmed
+	}
+	key := trimmed
+	if strings.HasPrefix(key, "/api/assets/r2/") {
+		key = strings.TrimPrefix(key, "/api/assets/r2/")
+	}
+	key = strings.TrimLeft(key, "/")
+	if h.cfg.R2BucketName != "" && strings.HasPrefix(key, h.cfg.R2BucketName+"/") {
+		key = strings.TrimPrefix(key, h.cfg.R2BucketName+"/")
+	}
+	if h.r2 != nil && key != "" && !strings.HasPrefix(trimmed, "/uploads/") {
+		if signed, err := h.r2.PresignGetObject(ctx, key, 15*time.Minute); err == nil && signed != "" {
+			return signed
+		}
+		if pub := h.r2.PublicURL(key); pub != "" {
+			return pub
+		}
+	}
+	return raw
+}
+
+func (h *FlipbookHandler) resolveFlipbookAssetURLs(ctx context.Context, fb *domain.Flipbook) {
+	if fb == nil {
+		return
+	}
+	if fb.ThumbnailURL != nil && *fb.ThumbnailURL != "" {
+		v := h.resolveAssetURL(ctx, *fb.ThumbnailURL)
+		fb.ThumbnailURL = &v
+	}
+	if fb.StoragePath != nil && *fb.StoragePath != "" {
+		v := h.resolveAssetURL(ctx, *fb.StoragePath)
+		fb.StoragePath = &v
+	}
+	if fb.ManifestURL != nil && *fb.ManifestURL != "" {
+		v := h.resolveAssetURL(ctx, *fb.ManifestURL)
+		fb.ManifestURL = &v
+	}
+	for i := range fb.Pages {
+		if m, ok := fb.Pages[i].(map[string]any); ok {
+			for _, field := range []string{"imageUrl", "lowResUrl", "highResUrl"} {
+				if s, ok := m[field].(string); ok && s != "" {
+					m[field] = h.resolveAssetURL(ctx, s)
+				}
+			}
+		}
+	}
+	for i := range fb.PageManifest {
+		if m, ok := fb.PageManifest[i].(map[string]any); ok {
+			for _, field := range []string{"imageUrl", "lowResUrl", "highResUrl"} {
+				if s, ok := m[field].(string); ok && s != "" {
+					m[field] = h.resolveAssetURL(ctx, s)
+				}
+			}
+		}
+	}
 }
 
 // sanitizePublicFlipbook strips owner and internal tenant identifiers before returning a flipbook to non-owners.
@@ -473,7 +534,17 @@ func (h *FlipbookHandler) GetEditor(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ebook": fb, "interactions": []any{}})
+	h.resolveFlipbookAssetURLs(r.Context(), &fb)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"flipbook":          fb,
+		"ebook":             fb,
+		"styleConfig":       fb.StyleConfig,
+		"pageManifest":      fb.PageManifest,
+		"leadFormConfig":    fb.LeadFormConfig,
+		"readerInputConfig": fb.ReaderInputConfig,
+		"passwordProtected": fb.PasswordProtected,
+		"interactions":      []any{},
+	})
 	return nil
 }
 

@@ -4,6 +4,7 @@ import { BookOpen, MousePointerClick } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '../../stores/useEditorStore';
 import { api } from '../../services/api';
+import { resolveApiUrl } from '../../services/httpClient';
 import { sound } from '../../services/soundEffects';
 import type { FlipbookInteraction, InteractionType, PageManifestItem } from '../../types';
 import { getErrorMessage } from '../../utils/errors';
@@ -405,7 +406,8 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
     const page = pageManifest[pageIdx];
     if (!page) return null;
 
-    const imgUrl = page.imageUrl ?? page.highResUrl ?? null;
+    const rawImgUrl = page.imageUrl ?? page.highResUrl ?? page.lowResUrl ?? null;
+    const imgUrl = rawImgUrl ? String(resolveApiUrl(rawImgUrl)) : null;
     const rotation = page.rotation ?? 0;
     const pageInteractions = interactions.filter((i) => i.pageId === page.pageId);
     const isActivePage = pageIdx === currentPageIndex && !isTurningSheet;
