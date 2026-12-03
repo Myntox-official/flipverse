@@ -290,6 +290,23 @@ func (h *FlipbookHandler) Update(w http.ResponseWriter, r *http.Request) error {
 		if v, ok := patch["description"].(string); ok {
 			fb.Description = v
 		}
+		if rawCol, hasCol := patch["collectionId"]; hasCol {
+			if rawCol == nil {
+				fb.CollectionID = nil
+			} else if colStr, ok := rawCol.(string); ok {
+				if colStr == "" {
+					fb.CollectionID = nil
+				} else if util.IsUUID(colStr) {
+					fb.CollectionID = &colStr
+				}
+			}
+		}
+		if v, ok := patch["thumbnailUrl"].(string); ok && strings.TrimSpace(v) != "" {
+			if validateThumbnailURL(strings.TrimSpace(v)) == nil {
+				cleanThumb := strings.TrimSpace(v)
+				fb.ThumbnailURL = &cleanThumb
+			}
+		}
 		if v, ok := patch["visibility"].(string); ok && v != "" {
 			fb.Visibility = v
 		}

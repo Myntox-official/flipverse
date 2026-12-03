@@ -33,7 +33,7 @@ func NewCollectionRepo(txm *postgres.TxManager, flipbooks *FlipbookRepo) *Collec
 
 func isValidCollectionColor(c string) bool {
 	switch c {
-	case "slate", "blue", "emerald", "amber":
+	case "slate", "blue", "emerald", "amber", "rose", "teal":
 		return true
 	default:
 		return false

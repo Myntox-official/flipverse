@@ -17,6 +17,8 @@ const COLOR_DOT: Record<CollectionColor, string> = {
   blue: 'bg-[#0145F2]',
   emerald: 'bg-emerald-500',
   amber: 'bg-amber-500',
+  rose: 'bg-rose-500',
+  teal: 'bg-teal-500',
   slate: 'bg-slate-400'
 };
 

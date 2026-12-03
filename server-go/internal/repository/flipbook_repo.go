@@ -616,7 +616,7 @@ func (r *FlipbookRepo) updatePgVersioned(ctx context.Context, fb domain.Flipbook
 			lead_form_config = $15::jsonb, reader_input_config = $16::jsonb,
 			visibility = $17, publish_status = $18, access_mode = $19, allowed_embed_origins = $20,
 			password_protected = $21, disable_download = $22, disable_print = $23, size_bytes = $24,
-			views = $25, views_count = $26, version = $27, updated_at = $28::timestamptz
+			views = $25, views_count = $26, version = $27, updated_at = $28::timestamptz, collection_id = $30::uuid
 		WHERE id = $1::uuid AND deleted_at IS NULL AND version = $29`,
 		fb.ID, fb.Slug, fb.Title, fb.Subtitle, fb.Description,
 		fb.StoragePath, fb.ThumbnailURL, fb.ManifestURL, fb.R2Prefix, fb.ProcessingStatus,
@@ -624,7 +624,7 @@ func (r *FlipbookRepo) updatePgVersioned(ctx context.Context, fb domain.Flipbook
 		string(leadJSON), string(readerJSON),
 		fb.Visibility, fb.PublishStatus, fb.AccessMode, fb.AllowedEmbedOrigins,
 		fb.PasswordProtected, !fb.AllowDownload, !fb.AllowPrint, fb.SizeBytes,
-		fb.Views, fb.ViewsCount, fb.Version, fb.UpdatedAt, expectedVersion,
+		fb.Views, fb.ViewsCount, fb.Version, fb.UpdatedAt, expectedVersion, fb.CollectionID,
 	)
 	if err != nil {
 		return postgres.MapError(err, "")

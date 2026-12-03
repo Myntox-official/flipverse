@@ -268,7 +268,7 @@ export interface Collection {
   updatedAt: string;
 }
 
-export type CollectionColor = 'slate' | 'blue' | 'emerald' | 'amber';
+export type CollectionColor = 'slate' | 'blue' | 'emerald' | 'amber' | 'rose' | 'teal';
 
 export interface CollectionListResponse {
   collections: Collection[];

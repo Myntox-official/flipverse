@@ -1,10 +1,11 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   BarChart3,
   CheckCircle2,
   CheckSquare,
   ChevronRight,
+  Edit2,
   Folder,
   FolderInput,
   FolderPlus,
@@ -115,8 +116,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 180);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [sortBy, setSortBy] = useState<SortOption>('newest');
-  const [viewMode, setViewMode] = useState<LibraryViewMode>('compact');
+  const [sortBy, setSortBy] = useState<SortOption>(() => {
+    if (typeof window === 'undefined') return 'newest';
+    try {
+      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
+      const parsed = raw ? (JSON.parse(raw) as { sortBy?: SortOption }) : null;
+      return parsed?.sortBy || 'newest';
+    } catch {
+      return 'newest';
+    }
+  });
+  const [viewMode, setViewMode] = useState<LibraryViewMode>(() => {
+    if (typeof window === 'undefined') return 'compact';
+    try {
+      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
+      const parsed = raw ? (JSON.parse(raw) as { viewMode?: LibraryViewMode }) : null;
+      return parsed?.viewMode || 'compact';
+    } catch {
+      return 'compact';
+    }
+  });
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [menuState, setMenuState] = useState<{ flipbook: Flipbook; anchorEl: HTMLElement | null } | null>(null);
   const [publishSettingsBook, setPublishSettingsBook] = useState<Flipbook | null>(null);
@@ -133,17 +152,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [newFolderColor, setNewFolderColor] = useState<CollectionColor>('blue');
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [sharingCollection, setSharingCollection] = useState<Collection | null>(null);
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
+  const [renameFolderValue, setRenameFolderValue] = useState('');
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const collectionsReqRef = useRef(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(`fv_prefs_${user.id}`, JSON.stringify({ sortBy, viewMode }));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [user.id, sortBy, viewMode]);
 
   const loadCollections = useCallback(async () => {
+    const reqId = ++collectionsReqRef.current;
     setCollectionsLoading(true);
     try {
       const res = await api.getCollections();
-      setCollections(res.collections || []);
+      if (reqId === collectionsReqRef.current) {
+        setCollections(res.collections || []);
+      }
     } catch {
-      setCollections([]);
+      if (reqId === collectionsReqRef.current) {
+        setCollections([]);
+      }
     } finally {
-      setCollectionsLoading(false);
+      if (reqId === collectionsReqRef.current) {
+        setCollectionsLoading(false);
+      }
     }
   }, []);
 
@@ -324,7 +362,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         next.delete(fb.id);
         return next;
       });
-      await refreshAccess();
+      await Promise.all([refreshAccess(), loadCollections()]);
       notify(`Deleted "${fb.title}".`);
     } catch (err: unknown) {
       notify(getErrorMessage(err, 'Failed to delete ebook.'), 'error');
@@ -342,25 +380,61 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   const handleMoveBooks = async (ebookIds: string[], collectionId: string | null) => {
-    await api.moveFlipbooksToCollection(ebookIds, collectionId);
     const idSet = new Set(ebookIds);
-    flipbooks.forEach((fb) => {
-      if (idSet.has(fb.id)) {
-        onFlipbookUpdated?.({ ...fb, collectionId });
-      }
+    const prevSnapshots = flipbooks.filter((fb) => idSet.has(fb.id)).map((fb) => ({ ...fb }));
+    const prevCollections = collections;
+
+    // Optimistic update
+    prevSnapshots.forEach((fb) => {
+      onFlipbookUpdated?.({ ...fb, collectionId });
     });
-    await loadCollections();
-    const targetName =
-      collectionId === null
-        ? 'Unfiled'
-        : collections.find((c) => c.id === collectionId)?.name || 'folder';
-    notify(
-      ebookIds.length === 1
-        ? `Moved ebook to "${targetName}".`
-        : `Moved ${ebookIds.length} ebooks to "${targetName}".`
+    setCollections((prev) =>
+      prev.map((col) => {
+        const delta =
+          (col.id === collectionId ? prevSnapshots.filter((b) => b.collectionId !== collectionId).length : 0) -
+          prevSnapshots.filter((b) => b.collectionId === col.id && col.id !== collectionId).length;
+        return delta !== 0 ? { ...col, bookCount: Math.max(0, col.bookCount + delta) } : col;
+      })
     );
-    setSelectedIds(new Set());
-    setSelectionMode(false);
+
+    try {
+      await api.moveFlipbooksToCollection(ebookIds, collectionId);
+      await loadCollections();
+      const targetName =
+        collectionId === null
+          ? 'Unfiled'
+          : prevCollections.find((c) => c.id === collectionId)?.name || 'folder';
+      notify(
+        ebookIds.length === 1
+          ? `Moved ebook to "${targetName}".`
+          : `Moved ${ebookIds.length} ebooks to "${targetName}".`
+      );
+      setSelectedIds(new Set());
+      setSelectionMode(false);
+    } catch (err: unknown) {
+      // Rollback optimistic changes on error
+      prevSnapshots.forEach((fb) => onFlipbookUpdated?.(fb));
+      setCollections(prevCollections);
+      notify(getErrorMessage(err, 'Failed to move ebook(s).'), 'error');
+      throw err;
+    }
+  };
+
+  const handleRenameFolderSubmit = async (e: React.FormEvent, col: Collection) => {
+    e.preventDefault();
+    const trimmed = renameFolderValue.trim();
+    if (!trimmed || trimmed === col.name) {
+      setRenamingFolderId(null);
+      return;
+    }
+    try {
+      const updated = await api.updateCollection(col.id, { name: trimmed });
+      setCollections((prev) => prev.map((c) => (c.id === col.id ? { ...c, name: updated.name } : c)));
+      setRenamingFolderId(null);
+      notify(`Renamed folder to "${updated.name}".`);
+    } catch (err: unknown) {
+      notify(getErrorMessage(err, 'Unable to rename folder.'), 'error');
+    }
   };
 
   const handleCreateFolderSubmit = async (e: React.FormEvent) => {
@@ -688,7 +762,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     className="flex-1 min-w-[200px] px-3 py-1.5 text-xs rounded-lg border border-[#E2E8F0] focus:outline-none focus:border-[#0145F2]"
                   />
                   <div className="flex items-center gap-1">
-                    {(['blue', 'emerald', 'amber', 'slate'] as CollectionColor[]).map((c) => (
+                    {(['blue', 'emerald', 'amber', 'rose', 'teal', 'slate'] as CollectionColor[]).map((c) => (
                       <button
                         key={c}
                         type="button"
@@ -701,7 +775,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               ? 'bg-emerald-500'
                               : c === 'amber'
                                 ? 'bg-amber-500'
-                                : 'bg-slate-400'
+                                : c === 'rose'
+                                  ? 'bg-rose-500'
+                                  : c === 'teal'
+                                    ? 'bg-teal-500'
+                                    : 'bg-slate-400'
                         } ${newFolderColor === c ? 'border-[#0F172A] scale-110' : 'border-transparent'}`}
                       />
                     ))}
@@ -773,9 +851,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         ? 'bg-emerald-500'
                         : col.color === 'amber'
                           ? 'bg-amber-500'
-                          : col.color === 'slate'
-                            ? 'bg-slate-400'
-                            : 'bg-[#0145F2]';
+                          : col.color === 'rose'
+                            ? 'bg-rose-500'
+                            : col.color === 'teal'
+                              ? 'bg-teal-500'
+                              : col.color === 'slate'
+                                ? 'bg-slate-400'
+                                : 'bg-[#0145F2]';
                     return (
                       <div
                         key={col.id}
@@ -789,7 +871,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           e.preventDefault();
                           setDragOverFolderId(null);
                           const id = e.dataTransfer.getData('application/x-flipverse-ebook-id');
-                          if (id && canEdit) void handleMoveBooks([id], col.id);
+                          if (id && canEdit) void handleMoveBooks([id], col.id).catch(() => undefined);
                         }}
                         className={`shrink-0 inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-lg text-xs font-bold border transition ${
                           isDropTarget
@@ -799,27 +881,55 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               : 'bg-[#FFFFFF] border-[#E2E8F0] text-[#0F172A] hover:bg-slate-50'
                         }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => setActiveCollectionId(col.id)}
-                          className="inline-flex items-center gap-2"
-                        >
-                          <span className={`w-2 h-2 rounded-full ${isActive ? 'bg-[#FFFFFF]' : dotClass}`} />
-                          <span>{col.depth > 1 ? `${'↳ '.repeat(col.depth - 1)}${col.name}` : col.name}</span>
-                          <span className={`tabular-nums text-[11px] ${isActive ? 'text-[#FFFFFF]/80' : 'text-[#64748B]'}`}>
-                            {col.bookCount}
-                          </span>
-                        </button>
-                        {canEdit && (
+                        {renamingFolderId === col.id ? (
+                          <form onSubmit={(e) => void handleRenameFolderSubmit(e, col)} className="inline-flex items-center gap-1">
+                            <input
+                              type="text"
+                              value={renameFolderValue}
+                              onChange={(e) => setRenameFolderValue(e.target.value)}
+                              onBlur={() => setRenamingFolderId(null)}
+                              maxLength={80}
+                              autoFocus
+                              className="w-28 px-1.5 py-0.5 rounded bg-[#FFFFFF] text-[#0F172A] text-xs focus:outline-none"
+                            />
+                          </form>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => void handleDeleteFolder(col)}
-                            aria-label={`Delete folder ${col.name}`}
-                            title="Delete folder (keeps ebooks)"
-                            className={`p-0.5 rounded hover:bg-black/10 transition ${isActive ? 'text-[#FFFFFF]/80' : 'text-[#94A3B8] hover:text-red-600'}`}
+                            onClick={() => setActiveCollectionId(col.id)}
+                            className="inline-flex items-center gap-2"
                           >
-                            <X className="w-3 h-3" />
+                            <span className={`w-2 h-2 rounded-full ${isActive ? 'bg-[#FFFFFF]' : dotClass}`} />
+                            <span>{col.depth > 1 ? `${'↳ '.repeat(col.depth - 1)}${col.name}` : col.name}</span>
+                            <span className={`tabular-nums text-[11px] ${isActive ? 'text-[#FFFFFF]/80' : 'text-[#64748B]'}`}>
+                              {col.bookCount}
+                            </span>
                           </button>
+                        )}
+                        {canEdit && renamingFolderId !== col.id && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingFolderId(col.id);
+                                setRenameFolderValue(col.name);
+                              }}
+                              aria-label={`Rename folder ${col.name}`}
+                              title="Rename folder"
+                              className={`p-0.5 rounded hover:bg-black/10 transition ${isActive ? 'text-[#FFFFFF]/80' : 'text-[#94A3B8] hover:text-[#0145F2]'}`}
+                            >
+                              <Edit2 className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteFolder(col)}
+                              aria-label={`Delete folder ${col.name}`}
+                              title="Delete folder (keeps ebooks)"
+                              className={`p-0.5 rounded hover:bg-black/10 transition ${isActive ? 'text-[#FFFFFF]/80' : 'text-[#94A3B8] hover:text-red-600'}`}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </>
                         )}
                       </div>
                     );
