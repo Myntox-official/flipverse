@@ -1,11 +1,18 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
-  ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Maximize, Minimize,
-  Volume2, VolumeX, Grid, List, Search, Share2, Download, Printer,
+  ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Maximize2, Minimize2,
+  Volume2, VolumeX, Grid, List, Search, Printer,
   Play, Pause, Lock, ExternalLink, X, BookOpen, Bookmark,
   BookmarkCheck, Eye, Sparkles, Image as ImageIcon, Type, Globe,
   MessageSquare, Music, Send
 } from 'lucide-react';
+import {
+  AnimatedChevronLeftIcon,
+  AnimatedChevronRightIcon,
+  AnimatedDownloadIcon,
+  AnimatedShareIcon,
+  AnimatedVolumeIcon
+} from '../icons/animated';
 import {
   Flipbook,
   FlipbookInteraction,
@@ -1967,10 +1974,11 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
               <button
                 onClick={prevPage}
                 disabled={!canGoPrev || !!flipAnim}
+                aria-label="Previous Spread"
                 title="Previous Spread"
                 className="p-1.5 rounded-lg hover:bg-[#E0E8FF] text-[#0A1128] disabled:opacity-30 disabled:hover:bg-transparent transition"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <AnimatedChevronLeftIcon size={16} />
               </button>
             </>
           )}
@@ -1999,10 +2007,11 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
             <button
               onClick={nextPage}
               disabled={!canGoNext || !!flipAnim}
+              aria-label="Next Spread"
               title="Next Spread"
               className="p-1.5 rounded-lg hover:bg-[#E0E8FF] text-[#0A1128] disabled:opacity-30 disabled:hover:bg-transparent transition"
             >
-              <ChevronRight className="w-4 h-4" />
+              <AnimatedChevronRightIcon size={16} />
             </button>
           )}
 
@@ -2042,10 +2051,11 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           {effectiveStyle.controls.showSound && (
             <button
               onClick={() => setSoundEnabled(!soundEnabled)}
+              aria-label={soundEnabled ? 'Mute Page Flip' : 'Enable Page Sound'}
               title={soundEnabled ? 'Mute Page Flip' : 'Enable Page Sound'}
               className="p-2 rounded-lg hover:bg-[#E0E8FF] transition text-[#5A657D]"
             >
-              {soundEnabled ? <Volume2 className="w-4 h-4 text-[#0145F2]" /> : <VolumeX className="w-4 h-4" />}
+              {soundEnabled ? <AnimatedVolumeIcon size={16} className="text-[#0145F2]" active /> : <VolumeX className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
             </button>
           )}
 
@@ -2071,40 +2081,44 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           {effectiveAllowDownload && effectiveStyle.controls.showDownload && (
             <button
               onClick={handleDownload}
+              aria-label="Download Publication"
               title="Download Publication"
               className="p-2 rounded-lg hover:bg-[#E0E8FF] transition text-[#5A657D] hover:text-[#0145F2] hidden sm:flex"
             >
-              <Download className="w-4 h-4" />
+              <AnimatedDownloadIcon size={16} />
             </button>
           )}
 
           {effectiveAllowPrint && effectiveStyle.controls.showPrint && (
             <button
               onClick={handlePrint}
+              aria-label="Print Document"
               title="Print Document"
               className="p-2 rounded-lg hover:bg-[#E0E8FF] transition text-[#5A657D] hover:text-[#0145F2] hidden sm:flex"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             </button>
           )}
 
           {onShare && effectiveStyle.controls.showShare && (
             <button
               onClick={onShare}
+              aria-label="Share Publication"
               title="Share Publication"
               className="p-2 rounded-lg hover:bg-[#E0E8FF] transition text-[#5A657D] hover:text-[#0145F2] hidden sm:flex"
             >
-              <Share2 className="w-4 h-4" />
+              <AnimatedShareIcon size={16} />
             </button>
           )}
 
           {effectiveStyle.controls.showFullscreen && (
             <button
               onClick={toggleFullscreen}
+              aria-label="Toggle Fullscreen"
               title="Toggle Fullscreen"
               className="p-2 rounded-lg hover:bg-[#E0E8FF] transition text-[#5A657D] hover:text-[#0145F2]"
             >
-              {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+              {isFullscreen ? <Minimize2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" /> : <Maximize2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
             </button>
           )}
         </div>

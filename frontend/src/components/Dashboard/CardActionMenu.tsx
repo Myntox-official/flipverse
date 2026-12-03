@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'motion/react';
+import { Lock } from 'lucide-react';
 import {
-  CheckSquare,
-  Edit3,
-  Eye,
-  FolderInput,
-  Link2,
-  Lock,
-  Settings,
-  Share2,
-  Trash2
-} from 'lucide-react';
+  AnimatedCheckIcon,
+  AnimatedEyeIcon,
+  AnimatedFolderInputIcon,
+  AnimatedLinkIcon,
+  AnimatedPenLineIcon,
+  AnimatedShareIcon,
+  AnimatedSlidersIcon,
+  AnimatedSquareCheckIcon,
+  AnimatedTrashIcon
+} from '../icons/animated';
+import { useAnimatedIconRef, type AnimatedIconHandle } from '../icons/types';
 import type { Flipbook, PlanTier } from '../../types';
 import { cn } from '../../utils/cn';
 import { computeDropdownPosition, type DropdownPositionResult } from '../ui/dropdownUtils';
@@ -40,7 +42,7 @@ export interface CardActionMenuProps {
 interface ActionMenuItem {
   id: string;
   label: string;
-  icon: React.ReactNode;
+  renderIcon: (ref: React.RefObject<AnimatedIconHandle>) => React.ReactNode;
   badge?: React.ReactNode;
   lockCue?: boolean;
   tooltip?: string;
@@ -49,8 +51,65 @@ interface ActionMenuItem {
   danger?: boolean;
   active?: boolean;
   dividedBefore?: boolean;
+  keepOpenMs?: number;
   onSelect: () => void;
 }
+
+const MenuActionRow: React.FC<{
+  item: ActionMenuItem;
+  buttonRef: (el: HTMLButtonElement | null) => void;
+  onActivate: (item: ActionMenuItem) => void;
+}> = ({ item, buttonRef, onActivate }) => {
+  const { iconRef, parentHandlers } = useAnimatedIconRef();
+
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      role="menuitem"
+      aria-disabled={item.ariaDisabled ? 'true' : undefined}
+      title={item.tooltip}
+      onMouseEnter={parentHandlers.onMouseEnter}
+      onMouseLeave={parentHandlers.onMouseLeave}
+      onFocus={parentHandlers.onFocus}
+      onBlur={parentHandlers.onBlur}
+      onClick={() => onActivate(item)}
+      className={cn(
+        'group/item w-full h-9 px-2.5 rounded-md flex items-center justify-between gap-2 text-left text-sm font-medium transition-colors',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] focus-visible:ring-inset',
+        item.danger
+          ? 'text-[#E11D48] hover:bg-rose-50 focus-visible:bg-rose-50'
+          : item.active
+            ? 'bg-[#0145F2]/[0.07] text-[#0145F2]'
+            : item.disabledVisual
+              ? 'text-[#94A3B8] hover:bg-slate-50'
+              : 'text-[#475569] hover:bg-[#0145F2]/[0.07] hover:text-[#0F172A] focus-visible:bg-[#0145F2]/[0.07]'
+      )}
+    >
+      <span className="flex items-center gap-2.5 min-w-0">
+        <span
+          className={cn(
+            'shrink-0 transition-colors',
+            item.danger
+              ? 'text-[#E11D48]'
+              : item.active
+                ? 'text-[#0145F2]'
+                : item.disabledVisual
+                  ? 'text-[#94A3B8]'
+                  : 'text-[#475569] group-hover/item:text-[#0145F2] group-focus-visible/item:text-[#0145F2]'
+          )}
+        >
+          {item.renderIcon(iconRef)}
+        </span>
+        <span className="truncate">{item.label}</span>
+      </span>
+      <span className="flex items-center gap-1.5 shrink-0">
+        {item.badge}
+        {item.lockCue && <Lock className="w-3.5 h-3.5 text-[#94A3B8]" strokeWidth={1.75} aria-hidden="true" />}
+      </span>
+    </button>
+  );
+};
 
 function getStatusBadge(fb: Flipbook): { label: string; dotClass: string } {
   const vis = fb.visibility || (fb.status === 'draft' ? 'private' : 'public');
@@ -85,6 +144,11 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [coords, setCoords] = useState<DropdownPositionResult | null>(null);
   const [focusedIndex, setFocusedIndex] = useState<number>(-1);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    setCopiedLink(false);
+  }, [flipbook?.id, open]);
 
   const items = useMemo<ActionMenuItem[]>(() => {
     if (!flipbook) return [];
@@ -98,7 +162,7 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
       list.push({
         id: 'editor',
         label: 'Editor',
-        icon: <Edit3 className="w-4 h-4" strokeWidth={1.75} />,
+        renderIcon: (ref) => <AnimatedPenLineIcon ref={ref} size={16} strokeWidth={1.75} />,
         onSelect: () => onOpenEditor(flipbook)
       });
     }
@@ -106,7 +170,7 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
     list.push({
       id: 'preview',
       label: 'Preview',
-      icon: <Eye className="w-4 h-4" strokeWidth={1.75} />,
+      renderIcon: (ref) => <AnimatedEyeIcon ref={ref} size={16} strokeWidth={1.75} />,
       onSelect: () => onPreview(flipbook)
     });
 
@@ -114,14 +178,14 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
       list.push({
         id: 'publish-settings',
         label: 'Publish settings',
-        icon: <Settings className="w-4 h-4" strokeWidth={1.75} />,
+        renderIcon: (ref) => <AnimatedSlidersIcon ref={ref} size={16} strokeWidth={1.75} />,
         onSelect: () => onPublishSettings(flipbook)
       });
       if (onMoveToFolder) {
         list.push({
           id: 'move-to-folder',
           label: 'Move to folder',
-          icon: <FolderInput className="w-4 h-4" strokeWidth={1.75} />,
+          renderIcon: (ref) => <AnimatedFolderInputIcon ref={ref} size={16} strokeWidth={1.75} />,
           onSelect: () => onMoveToFolder(flipbook)
         });
       }
@@ -153,19 +217,29 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
           ariaDisabled: isLocked && !isFreePlan,
           lockCue: isLocked,
           tooltip: isLocked ? lockTooltip : undefined,
-          icon: <Share2 className="w-4 h-4" strokeWidth={1.75} />,
+          renderIcon: (ref) => <AnimatedShareIcon ref={ref} size={16} strokeWidth={1.75} />,
           badge: shareBadge,
           onSelect: () => onShare(flipbook)
         },
         {
           id: 'copy-link',
-          label: 'Copy link',
+          label: copiedLink ? 'Copied link' : 'Copy link',
           disabledVisual: isLocked,
           ariaDisabled: isLocked && !isFreePlan,
           lockCue: isLocked,
+          active: copiedLink,
+          keepOpenMs: isLocked ? 0 : 650,
           tooltip: isLocked ? lockTooltip : undefined,
-          icon: <Link2 className="w-4 h-4" strokeWidth={1.75} />,
-          onSelect: () => onCopyLink(flipbook)
+          renderIcon: (ref) =>
+            copiedLink ? (
+              <AnimatedCheckIcon ref={ref} size={16} strokeWidth={1.75} active />
+            ) : (
+              <AnimatedLinkIcon ref={ref} size={16} strokeWidth={1.75} />
+            ),
+          onSelect: () => {
+            if (!isLocked) setCopiedLink(true);
+            onCopyLink(flipbook);
+          }
         }
       );
     }
@@ -176,7 +250,7 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
       label: isSelected ? 'Deselect' : 'Select',
       dividedBefore: true,
       active: isSelected,
-      icon: <CheckSquare className="w-4 h-4" strokeWidth={1.75} />,
+      renderIcon: (ref) => <AnimatedSquareCheckIcon ref={ref} size={16} strokeWidth={1.75} active={isSelected} />,
       onSelect: () => onToggleSelect(flipbook)
     });
 
@@ -185,7 +259,7 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
         id: 'delete',
         label: 'Delete',
         danger: true,
-        icon: <Trash2 className="w-4 h-4" strokeWidth={1.75} />,
+        renderIcon: (ref) => <AnimatedTrashIcon ref={ref} size={16} strokeWidth={1.75} />,
         onSelect: () => onDelete(flipbook)
       });
     }
@@ -195,12 +269,14 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
     canDelete,
     canEdit,
     canShare,
+    copiedLink,
     dailyShareUsageText,
     flipbook,
     isEnterpriseViewer,
     isSelected,
     onCopyLink,
     onDelete,
+    onMoveToFolder,
     onOpenEditor,
     onPreview,
     onPublishSettings,
@@ -350,52 +426,20 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
             {items.map((item, idx) => (
               <React.Fragment key={item.id}>
                 {item.dividedBefore && <div className="my-1 border-t border-slate-100" role="separator" />}
-                <button
-                  ref={(el) => {
+                <MenuActionRow
+                  item={item}
+                  buttonRef={(el) => {
                     itemRefs.current[idx] = el;
                   }}
-                  type="button"
-                  role="menuitem"
-                  aria-disabled={item.ariaDisabled ? 'true' : undefined}
-                  title={item.tooltip}
-                  onClick={() => {
-                    onClose();
-                    item.onSelect();
+                  onActivate={(activated) => {
+                    activated.onSelect();
+                    if (activated.keepOpenMs) {
+                      window.setTimeout(() => onClose(), activated.keepOpenMs);
+                    } else {
+                      onClose();
+                    }
                   }}
-                  className={cn(
-                    'group/item w-full h-9 px-2.5 rounded-md flex items-center justify-between gap-2 text-left text-sm font-medium transition-colors',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] focus-visible:ring-inset',
-                    item.danger
-                      ? 'text-red-600 hover:bg-red-50 focus-visible:bg-red-50'
-                      : item.active
-                        ? 'bg-[#0145F2]/[0.07] text-[#0145F2]'
-                        : item.disabledVisual
-                          ? 'text-slate-400 hover:bg-slate-50'
-                          : 'text-slate-700 hover:bg-[#0145F2]/[0.07] hover:text-slate-900 focus-visible:bg-[#0145F2]/[0.07]'
-                  )}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className={cn(
-                        'shrink-0 transition-colors',
-                        item.danger
-                          ? 'text-red-500'
-                          : item.active
-                            ? 'text-[#0145F2]'
-                            : item.disabledVisual
-                              ? 'text-slate-400'
-                              : 'text-slate-600 group-hover/item:text-[#0145F2] group-focus-visible/item:text-[#0145F2]'
-                      )}
-                    >
-                      {item.icon}
-                    </span>
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  <span className="flex items-center gap-1.5 shrink-0">
-                    {item.badge}
-                    {item.lockCue && <Lock className="w-3 h-3 text-slate-400" strokeWidth={1.75} />}
-                  </span>
-                </button>
+                />
               </React.Fragment>
             ))}
           </div>

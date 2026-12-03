@@ -170,14 +170,18 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                     <button
                       type="button"
                       onClick={() => onShare(fb)}
+                      aria-label={shareable ? `Share ${fb.title}` : `Share locked for ${fb.title}`}
                       title={shareable ? 'Share & QR' : 'Sharing locked on current plan'}
-                      className={`p-1.5 rounded-lg transition ${
+                      className={`relative p-1.5 rounded-lg transition ${
                         shareable
-                          ? 'text-[#5A657D] hover:text-[#0145F2] hover:bg-[#E0E8FF]'
-                          : 'text-[#5A657D]/60 cursor-not-allowed'
+                          ? 'text-[#475569] hover:text-[#0145F2] hover:bg-[#E0E8FF]'
+                          : 'text-[#94A3B8] cursor-not-allowed'
                       }`}
                     >
-                      {shareable ? <Share2 className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                      <Share2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                      {!shareable && (
+                        <Lock className="w-2.5 h-2.5 text-[#94A3B8] absolute -bottom-0.5 -right-0.5 bg-[#FFFFFF] rounded-full" strokeWidth={2} aria-hidden="true" />
+                      )}
                     </button>
                     {deletable && (
                       <button

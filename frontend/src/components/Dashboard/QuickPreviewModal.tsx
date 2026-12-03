@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  Columns2,
-  Edit3,
   ExternalLink,
+  File,
   PanelBottom,
   RefreshCw,
-  Share2,
-  Square,
   X
 } from 'lucide-react';
+import {
+  AnimatedBookOpenIcon,
+  AnimatedChevronLeftIcon,
+  AnimatedChevronRightIcon,
+  AnimatedPenLineIcon,
+  AnimatedShareIcon
+} from '../icons/animated';
 import type { Flipbook, FlipbookPage } from '../../types';
 import { api } from '../../services/api';
 import { resolvePageImageUrl } from '../../utils/lazyPageWindow';
@@ -222,7 +224,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
               }}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] text-xs font-bold text-[#0F172A] hover:text-[#0145F2] transition"
             >
-              <Edit3 className="w-3.5 h-3.5" />
+              <AnimatedPenLineIcon size={14} />
               <span>Edit in Studio</span>
             </button>
           )}
@@ -233,7 +235,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
               onClick={() => onShare(activeBook)}
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] text-xs font-bold text-[#0F172A] hover:text-[#0145F2] transition"
             >
-              <Share2 className="w-3.5 h-3.5" />
+              <AnimatedShareIcon size={14} />
               <span>Share</span>
             </button>
           )}
@@ -257,7 +259,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
           aria-label="Previous page"
           className="fixed left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-md flex items-center justify-center text-[#0F172A] hover:text-[#0145F2] disabled:opacity-35 transition"
         >
-          <ChevronLeft className="w-5 h-5" />
+          <AnimatedChevronLeftIcon size={20} />
         </button>
 
         <div className="flex items-center justify-center gap-3 sm:gap-5">
@@ -280,7 +282,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
           aria-label="Next page"
           className="fixed right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-md flex items-center justify-center text-[#0F172A] hover:text-[#0145F2] disabled:opacity-35 transition"
         >
-          <ChevronRight className="w-5 h-5" />
+          <AnimatedChevronRightIcon size={20} />
         </button>
       </div>
 
@@ -327,7 +329,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
                 spreadMode === '1p' ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm' : 'text-[#475569]'
               }`}
             >
-              <Square className="w-3.5 h-3.5" />
+              <File className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>1P</span>
             </button>
             <button
@@ -337,7 +339,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
                 spreadMode === '2p' ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm' : 'text-[#475569]'
               }`}
             >
-              <Columns2 className="w-3.5 h-3.5" />
+              <AnimatedBookOpenIcon size={14} />
               <span>2P</span>
             </button>
           </div>

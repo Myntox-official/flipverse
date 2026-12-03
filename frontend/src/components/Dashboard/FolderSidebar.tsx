@@ -2,18 +2,20 @@ import React, { useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
-  Edit2,
   Folder,
-  FolderOpen,
-  FolderPlus,
-  Inbox,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
-  Share2,
-  Trash2,
   X
 } from 'lucide-react';
+import {
+  AnimatedFolderPlusIcon,
+  AnimatedInboxIcon,
+  AnimatedLayersIcon,
+  AnimatedPenLineIcon,
+  AnimatedShareIcon,
+  AnimatedTrashIcon
+} from '../icons/animated';
 import type { Collection, CollectionColor } from '../../types';
 
 export const COLLECTION_COLORS: CollectionColor[] = ['blue', 'emerald', 'amber', 'rose', 'teal', 'slate'];
@@ -332,7 +334,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
                       }}
                       className="w-full px-3 py-1.5 text-left hover:bg-[#EDF1F5] flex items-center gap-2 font-medium"
                     >
-                      <FolderPlus className="w-3.5 h-3.5 text-[#0145F2]" />
+                      <AnimatedFolderPlusIcon size={14} className="text-[#0145F2]" />
                       <span>New subfolder</span>
                     </button>
                   )}
@@ -347,7 +349,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
                       }}
                       className="w-full px-3 py-1.5 text-left hover:bg-[#EDF1F5] flex items-center gap-2 font-medium"
                     >
-                      <Edit2 className="w-3.5 h-3.5 text-[#475569]" />
+                      <AnimatedPenLineIcon size={14} className="text-[#475569]" />
                       <span>Rename &amp; color</span>
                     </button>
                   )}
@@ -360,7 +362,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
                       }}
                       className="w-full px-3 py-1.5 text-left hover:bg-[#EDF1F5] flex items-center gap-2 font-medium"
                     >
-                      <Share2 className="w-3.5 h-3.5 text-[#0145F2]" />
+                      <AnimatedShareIcon size={14} className="text-[#0145F2]" />
                       <span>Share folder</span>
                     </button>
                   )}
@@ -371,9 +373,9 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
                         setMenuOpenId(null);
                         void onDeleteFolder(node);
                       }}
-                      className="w-full px-3 py-1.5 text-left hover:bg-red-50 text-red-600 flex items-center gap-2 font-medium"
+                      className="w-full px-3 py-1.5 text-left hover:bg-rose-50 text-[#E11D48] flex items-center gap-2 font-medium"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <AnimatedTrashIcon size={14} />
                       <span>Delete folder</span>
                     </button>
                   )}
@@ -408,7 +410,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
               title="New folder"
               className="p-1.5 rounded-lg text-[#0145F2] hover:bg-[#EEF3FF] transition"
             >
-              <FolderPlus className="w-4 h-4" />
+              <AnimatedFolderPlusIcon size={16} />
             </button>
           )}
           <button
@@ -491,7 +493,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
               : 'text-[#0F172A] hover:bg-[#EDF1F5]'
           }`}
         >
-          <FolderOpen className="w-4 h-4 shrink-0" />
+          <AnimatedLayersIcon size={16} className="shrink-0" />
           {!collapsed && (
             <>
               <span className="truncate">All Ebooks</span>
@@ -529,7 +531,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
                 : 'border-transparent text-[#0F172A] hover:bg-[#EDF1F5]'
           }`}
         >
-          <Inbox className="w-4 h-4 shrink-0" />
+          <AnimatedInboxIcon size={16} className="shrink-0" />
           {!collapsed && (
             <>
               <span className="truncate">Unfiled</span>

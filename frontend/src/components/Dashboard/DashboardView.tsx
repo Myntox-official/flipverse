@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertCircle,
   BarChart3,
@@ -7,7 +8,7 @@ import {
   ChevronRight,
   Folder,
   FolderInput,
-  Grid,
+  Grid3X3,
   Inbox,
   LayoutGrid,
   List as ListIcon,
@@ -22,6 +23,8 @@ import {
   UploadCloud,
   X
 } from 'lucide-react';
+import { AnimatedPlusIcon, AnimatedSparklesIcon } from '../icons/animated';
+import { ICON_SPRING } from '../icons/types';
 import type { Collection, CollectionColor, Flipbook, Organization, PlanLimits, PlanTier, User } from '../../types';
 import { useAccessControl } from '../../hooks/useAccessControl';
 import { useDebounce } from '../../hooks/useDebounce';
@@ -633,7 +636,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   onClick={onOpenPlayground}
                   className="min-h-11 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FFFFFF] hover:bg-[#EEF3FF] border border-slate-200/80 hover:border-[#D6E2FF] text-xs font-bold text-[#0F172A] hover:text-[#0145F2] shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-[#0145F2]" />
+                  <AnimatedSparklesIcon size={16} className="text-[#0145F2]" />
                   <span>3D Physics Studio</span>
                 </button>
               )}
@@ -655,7 +658,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   }}
                   className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-[#0145F2] hover:bg-[#0037C8] active:scale-[0.98] text-[#FFFFFF] text-xs font-bold px-5 py-2.5 rounded-lg shadow-[0_8px_22px_rgba(1,69,242,0.24)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
                 >
-                  {freeLimitReached ? <Lock className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                  {freeLimitReached ? <Lock className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" /> : <AnimatedPlusIcon size={16} />}
                   <span>
                     {freeLimitReached && quotas?.maxLifetimeEbooks
                       ? `Quota Full (${quotas.ebooksUsed}/${quotas.maxLifetimeEbooks}) — Upgrade`
@@ -925,39 +928,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </button>
 
                   <div className="inline-flex items-center p-1 rounded-lg bg-[#EDF1F5] border border-slate-200/80">
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('compact')}
-                      aria-label="Compact grid view"
-                      title="Compact Grid"
-                      className={`p-2 rounded-lg transition ${
-                        viewMode === 'compact' ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm' : 'text-[#64748B] hover:text-[#0F172A]'
-                      }`}
-                    >
-                      <Grid className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('large')}
-                      aria-label="Large grid view"
-                      title="Large Grid"
-                      className={`p-2 rounded-lg transition ${
-                        viewMode === 'large' ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm' : 'text-[#64748B] hover:text-[#0F172A]'
-                      }`}
-                    >
-                      <LayoutGrid className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode('list')}
-                      aria-label="List view"
-                      title="List View"
-                      className={`p-2 rounded-lg transition ${
-                        viewMode === 'list' ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm' : 'text-[#64748B] hover:text-[#0F172A]'
-                      }`}
-                    >
-                      <ListIcon className="w-4 h-4" />
-                    </button>
+                    {(
+                      [
+                        { mode: 'large' as const, label: 'Grid view', title: 'Standard Grid', Icon: LayoutGrid },
+                        { mode: 'compact' as const, label: 'Compact grid view', title: 'Compact Grid', Icon: Grid3X3 },
+                        { mode: 'list' as const, label: 'List view', title: 'List View', Icon: ListIcon }
+                      ] as const
+                    ).map(({ mode, label, title, Icon }) => {
+                      const active = viewMode === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setViewMode(mode)}
+                          aria-label={label}
+                          title={title}
+                          className={`relative p-2 rounded-lg transition ${
+                            active ? 'text-[#0145F2]' : 'text-[#475569] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="dashboard-view-mode-pill"
+                              transition={ICON_SPRING}
+                              className="absolute inset-0 rounded-lg bg-[#FFFFFF] shadow-sm"
+                            />
+                          )}
+                          <Icon className="w-4 h-4 relative z-10" strokeWidth={1.75} aria-hidden="true" />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>

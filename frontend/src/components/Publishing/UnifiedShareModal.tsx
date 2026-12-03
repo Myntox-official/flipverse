@@ -2,16 +2,22 @@ import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   AlertTriangle,
-  Check,
+  Building2,
   Copy,
-  Download,
   Folder,
-  Link2,
+  Globe,
+  KeyRound,
   Lock,
+  Mail,
   QrCode,
-  Trash2,
   X
 } from 'lucide-react';
+import {
+  AnimatedCheckIcon,
+  AnimatedDownloadIcon,
+  AnimatedLinkIcon,
+  AnimatedTrashIcon
+} from '../icons/animated';
 import { useAccessControl } from '../../hooks/useAccessControl';
 import {
   useResourceSharing,
@@ -182,7 +188,7 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
               {primaryLink && (
                 <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] space-y-3">
                   <div className="flex items-center gap-2">
-                    <Link2 className="w-4 h-4 text-[#0145F2] shrink-0" />
+                    <AnimatedLinkIcon size={16} className="text-[#0145F2] shrink-0" />
                     <input
                       type="text"
                       readOnly
@@ -194,7 +200,7 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
                       onClick={() => void handleCopy(primaryLink.id, primaryUrl)}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0145F2] text-[#FFFFFF] text-xs font-bold hover:bg-[#0037C8] transition"
                     >
-                      {copiedId === primaryLink.id ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedId === primaryLink.id ? <AnimatedCheckIcon size={14} active /> : <Copy className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />}
                       <span>{copiedId === primaryLink.id ? 'Copied' : 'Copy'}</span>
                     </button>
                     <button
@@ -203,15 +209,15 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
                       aria-label="Toggle QR code"
                       className="p-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#0145F2]"
                     >
-                      <QrCode className="w-4 h-4" />
+                      <QrCode className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                     </button>
                     <button
                       type="button"
                       onClick={() => void revokeLink(primaryLink.id)}
                       aria-label="Revoke link"
-                      className="p-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-red-600"
+                      className="p-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] text-[#475569] hover:text-[#E11D48] hover:bg-rose-50 transition"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <AnimatedTrashIcon size={16} />
                     </button>
                   </div>
                   {qrOpen && qrDataUrl && (
@@ -222,7 +228,7 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
                         download={`flipverse-${type}-qr.png`}
                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] text-xs font-bold text-[#0F172A] hover:border-[#0145F2]"
                       >
-                        <Download className="w-3.5 h-3.5" />
+                        <AnimatedDownloadIcon size={14} />
                         <span>Download QR</span>
                       </a>
                     </div>
@@ -233,7 +239,18 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
               <form onSubmit={(e) => void handleCreate(e)} className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold text-[#475569] mb-1">Access Mode</label>
+                    <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#475569] mb-1">
+                      {accessMode === 'passcode' ? (
+                        <KeyRound className="w-3.5 h-3.5 text-[#0145F2]" strokeWidth={1.75} aria-hidden="true" />
+                      ) : accessMode === 'org_only' ? (
+                        <Building2 className="w-3.5 h-3.5 text-[#0145F2]" strokeWidth={1.75} aria-hidden="true" />
+                      ) : accessMode === 'invite_only' ? (
+                        <Mail className="w-3.5 h-3.5 text-[#0145F2]" strokeWidth={1.75} aria-hidden="true" />
+                      ) : (
+                        <Globe className="w-3.5 h-3.5 text-[#0145F2]" strokeWidth={1.75} aria-hidden="true" />
+                      )}
+                      <span>Access Mode</span>
+                    </label>
                     <select
                       value={accessMode}
                       onChange={(e) => setAccessMode(e.target.value as ShareAccessMode)}

@@ -1,10 +1,18 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'motion/react';
 import {
-  ArrowLeft, Palette, Sliders, Layers, Share2, ExternalLink,
-  CheckCircle2, AlertCircle, ChevronLeft, ChevronRight, ZoomIn, ZoomOut,
-  RotateCcw, RotateCw, Cloud, Globe, RefreshCw, Save, PanelLeft, X, Eye, Pencil, Trash2
+  ArrowLeft, Palette, SlidersHorizontal, Layers, ExternalLink,
+  AlertCircle, ChevronLeft, ChevronRight, ZoomIn, ZoomOut,
+  Cloud, Globe, RefreshCw, Save, PanelLeft, X, Trash2
 } from 'lucide-react';
+import {
+  AnimatedCheckIcon,
+  AnimatedEyeIcon,
+  AnimatedPenLineIcon,
+  AnimatedRedoIcon,
+  AnimatedShareIcon,
+  AnimatedUndoIcon
+} from '../icons/animated';
 import { useShallow } from 'zustand/react/shallow';
 import type { Flipbook, PlanLimits } from '../../types';
 import { useEditorStore, useEditorSaveStatus } from '../../stores/useEditorStore';
@@ -45,9 +53,9 @@ interface CustomDomainRecord {
 }
 
 const TABS: { key: SidebarTab; label: string; icon: React.ReactNode }[] = [
-  { key: 'style', label: 'Style', icon: <Palette size={15} /> },
-  { key: 'settings', label: 'Settings', icon: <Sliders size={15} /> },
-  { key: 'interactions', label: 'Hotspots', icon: <Layers size={15} /> }
+  { key: 'style', label: 'Style', icon: <Palette size={15} strokeWidth={1.75} aria-hidden="true" /> },
+  { key: 'settings', label: 'Settings', icon: <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden="true" /> },
+  { key: 'interactions', label: 'Hotspots', icon: <Layers size={15} strokeWidth={1.75} aria-hidden="true" /> }
 ];
 
 export const EditorStudio: React.FC<EditorStudioProps> = ({
@@ -603,7 +611,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
               title="Undo (Cmd/Ctrl+Z)"
               className="p-1.5 rounded-lg text-[#475569] hover:text-[#0F172A] hover:bg-white disabled:opacity-30 transition-all active:scale-95"
             >
-              <RotateCcw size={14} />
+              <AnimatedUndoIcon size={15} />
             </button>
             <button
               type="button"
@@ -613,7 +621,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
               title="Redo (Cmd/Ctrl+Shift+Z)"
               className="p-1.5 rounded-lg text-[#475569] hover:text-[#0F172A] hover:bg-white disabled:opacity-30 transition-all active:scale-95"
             >
-              <RotateCw size={14} />
+              <AnimatedRedoIcon size={15} />
             </button>
           </div>
 
@@ -650,7 +658,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 exit={{ opacity: 0, y: -2 }}
                 className="text-xs font-semibold text-emerald-600 flex items-center gap-1.5 px-2"
               >
-                <CheckCircle2 size={13} />
+                <AnimatedCheckIcon size={14} active />
                 <span className="hidden sm:inline">Saved</span>
               </motion.span>
             ) : null}
@@ -665,7 +673,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 studioMode === 'edit' ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#475569] hover:text-[#0F172A]'
               }`}
             >
-              <Pencil size={12} />
+              <AnimatedPenLineIcon size={13} />
               <span className="hidden sm:inline">Edit</span>
             </button>
             <button
@@ -676,7 +684,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 studioMode === 'preview' ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#475569] hover:text-[#0F172A]'
               }`}
             >
-              <Eye size={12} />
+              <AnimatedEyeIcon size={13} />
               <span className="hidden sm:inline">Live Preview</span>
             </button>
           </div>
@@ -688,7 +696,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
             title="Open full reader in new tab"
             className="hidden md:inline-flex items-center gap-1.5 text-xs font-bold text-[#475569] hover:text-[#0145F2] bg-[#EDF1F5] hover:bg-[#EEF3FF] px-3 py-1.5 rounded-lg border border-slate-200/80 transition-all active:scale-95"
           >
-            <ExternalLink size={13} />
+            <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
             <span>Open Reader</span>
           </a>
 
@@ -697,7 +705,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
             onClick={onPublish}
             className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0145F2] bg-[#EEF3FF] hover:bg-[#0145F2] hover:text-white border border-[#D6E2FF] px-3.5 py-1.5 rounded-lg transition-all active:scale-95"
           >
-            <Share2 size={13} />
+            <AnimatedShareIcon size={14} />
             <span className="hidden sm:inline">Share</span>
           </button>
 

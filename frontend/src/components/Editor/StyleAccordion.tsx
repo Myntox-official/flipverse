@@ -1,17 +1,18 @@
 import React, { useState } from 'react';
 import {
+  BadgeCheck,
+  BookOpenCheck,
   Image as ImageIcon,
   Layers,
   ListTree,
-  Music,
   Palette,
   Plus,
-  Sliders,
-  Sparkles,
+  SlidersHorizontal,
   Trash2,
   Type,
   Upload
 } from 'lucide-react';
+import { AnimatedVolumeIcon } from '../icons/animated';
 import type { CornerPosition, PageEffectMode, TocEntry } from '../../types';
 import { api } from '../../services/api';
 import { useEditorStore, useEditorStyle } from '../../stores/useEditorStore';
@@ -215,7 +216,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
         isOpen={openPanel === 'effect'}
         onToggle={() => toggle('effect')}
         title="Page Effect"
-        icon={<Sparkles className="w-3.5 h-3.5" />}
+        icon={<BookOpenCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
       >
         <div className="grid grid-cols-2 gap-1.5">
           {PAGE_EFFECTS.map((ef) => (
@@ -524,7 +525,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
         isOpen={openPanel === 'logo'}
         onToggle={() => toggle('logo')}
         title="Logo"
-        icon={<ImageIcon className="w-3.5 h-3.5" />}
+        icon={<BadgeCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
       >
         <div className="flex items-center justify-between text-xs font-semibold text-[#0F172A]">
           <span>Show brand logo</span>
@@ -658,7 +659,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
         isOpen={openPanel === 'controls'}
         onToggle={() => toggle('controls')}
         title="Controls"
-        icon={<Sliders className="w-3.5 h-3.5" />}
+        icon={<SlidersHorizontal className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
       >
         {([
           { key: 'showThumbnails', label: 'Thumbnails drawer' },
@@ -778,7 +779,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
         isOpen={openPanel === 'audio'}
         onToggle={() => toggle('audio')}
         title="Background Audio"
-        icon={<Music className="w-3.5 h-3.5" />}
+        icon={<AnimatedVolumeIcon size={15} strokeWidth={1.75} />}
       >
         <div className="flex items-center justify-between text-xs font-semibold text-[#0F172A]">
           <span>Enable ambient track</span>
