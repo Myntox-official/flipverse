@@ -84,6 +84,10 @@ func (h *FlipbookHandler) List(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
+	for i := range items {
+		h.resolveFlipbookAssetURLs(r.Context(), &items[i])
+	}
+
 	w.Header().Set("X-Total-Count", strconv.Itoa(total))
 	if q.Get("paginated") == "true" {
 		if page < 1 {

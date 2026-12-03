@@ -5,10 +5,8 @@ import {
   CheckCircle2,
   CheckSquare,
   ChevronRight,
-  Edit2,
   Folder,
   FolderInput,
-  FolderPlus,
   Grid,
   Inbox,
   LayoutGrid,
@@ -18,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Share2,
   Sparkles,
   Trash2,
   UploadCloud,
@@ -29,8 +28,11 @@ import { useDebounce } from '../../hooks/useDebounce';
 import { api } from '../../services/api';
 import { rbacApi } from '../../services/rbacApi';
 import { getErrorMessage } from '../../utils/errors';
+import { getCanonicalPublishStatus } from '../../utils/flipbookStatus';
 import { WorkspaceSidebar, type WorkspaceSection } from './WorkspaceSidebar';
 import { WorkspaceStatsBar } from './WorkspaceStatsBar';
+import { FolderSidebar, getCollectionDotClass } from './FolderSidebar';
+import { QuickPreviewModal } from './QuickPreviewModal';
 import { FlipbookGrid, type GridDensity } from './FlipbookGrid';
 import { DashboardGridSkeleton } from '../ui/Skeletons';
 import { FlipbookTable } from './FlipbookTable';
@@ -71,7 +73,7 @@ export interface DashboardViewProps {
   onGoHome?: () => void;
 }
 
-type StatusFilter = 'all' | 'published' | 'draft';
+type StatusFilter = 'all' | 'published' | 'unlisted' | 'draft';
 type SortOption = 'newest' | 'oldest' | 'views' | 'title';
 type LibraryViewMode = 'compact' | 'large' | 'list';
 
@@ -146,15 +148,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [collections, setCollections] = useState<Collection[]>([]);
   const [collectionsLoading, setCollectionsLoading] = useState(false);
   const [activeCollectionId, setActiveCollectionId] = useState<'all' | 'unfiled' | string>('all');
+  const [folderSidebarCollapsed, setFolderSidebarCollapsed] = useState(false);
+  const [mobileFoldersOpen, setMobileFoldersOpen] = useState(false);
+  const [quickPreviewBook, setQuickPreviewBook] = useState<Flipbook | null>(null);
   const [moveModalBooks, setMoveModalBooks] = useState<Flipbook[] | null>(null);
-  const [creatingFolderOpen, setCreatingFolderOpen] = useState(false);
-  const [newFolderName, setNewFolderName] = useState('');
-  const [newFolderColor, setNewFolderColor] = useState<CollectionColor>('blue');
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [sharingCollection, setSharingCollection] = useState<Collection | null>(null);
-  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
-  const [renameFolderValue, setRenameFolderValue] = useState('');
-  const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string; undo?: () => void } | null>(null);
   const collectionsReqRef = useRef(0);
 
   useEffect(() => {
@@ -236,11 +236,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             return false;
           }
         }
-        const pubStatus =
-          fb.publishStatus ||
-          (fb.visibility === 'private' || fb.status === 'draft' ? 'draft' : 'published');
-        if (statusFilter === 'draft' && pubStatus !== 'draft') return false;
-        if (statusFilter === 'published' && pubStatus === 'draft') return false;
+        const pubStatus = getCanonicalPublishStatus(fb);
+        if (statusFilter !== 'all' && pubStatus !== statusFilter) return false;
         if (!q) return true;
         return (
           fb.title.toLowerCase().includes(q) ||
@@ -404,11 +401,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         collectionId === null
           ? 'Unfiled'
           : prevCollections.find((c) => c.id === collectionId)?.name || 'folder';
-      notify(
-        ebookIds.length === 1
-          ? `Moved ebook to "${targetName}".`
-          : `Moved ${ebookIds.length} ebooks to "${targetName}".`
-      );
+      setToast({
+        kind: 'success',
+        text:
+          ebookIds.length === 1
+            ? `Moved ebook to "${targetName}".`
+            : `Moved ${ebookIds.length} ebooks to "${targetName}".`,
+        undo: () => {
+          void (async () => {
+            const byPrev = new Map<string | null, string[]>();
+            for (const snap of prevSnapshots) {
+              const key = snap.collectionId ?? null;
+              const arr = byPrev.get(key) || [];
+              arr.push(snap.id);
+              byPrev.set(key, arr);
+            }
+            for (const [prevColId, ids] of byPrev.entries()) {
+              await api.moveFlipbooksToCollection(ids, prevColId);
+            }
+            prevSnapshots.forEach((fb) => onFlipbookUpdated?.(fb));
+            await loadCollections();
+            notify('Reverted folder move.');
+          })();
+        }
+      });
       setSelectedIds(new Set());
       setSelectionMode(false);
     } catch (err: unknown) {
@@ -420,42 +436,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
-  const handleRenameFolderSubmit = async (e: React.FormEvent, col: Collection) => {
-    e.preventDefault();
-    const trimmed = renameFolderValue.trim();
-    if (!trimmed || trimmed === col.name) {
-      setRenamingFolderId(null);
-      return;
-    }
+  const handleUpdateFolder = async (id: string, name: string, color: CollectionColor) => {
     try {
-      const updated = await api.updateCollection(col.id, { name: trimmed });
-      setCollections((prev) => prev.map((c) => (c.id === col.id ? { ...c, name: updated.name } : c)));
-      setRenamingFolderId(null);
-      notify(`Renamed folder to "${updated.name}".`);
+      const updated = await api.updateCollection(id, { name, color });
+      setCollections((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, name: updated.name, color: updated.color } : c))
+      );
+      notify(`Updated folder "${updated.name}".`);
     } catch (err: unknown) {
-      notify(getErrorMessage(err, 'Unable to rename folder.'), 'error');
+      notify(getErrorMessage(err, 'Unable to update folder.'), 'error');
+      throw err;
     }
   };
 
-  const handleCreateFolderSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newFolderName.trim();
-    if (!trimmed) return;
+  const handleCreateFolder = async (name: string, color: CollectionColor, parentId: string | null) => {
     try {
-      const parentId =
-        activeCollectionId !== 'all' && activeCollectionId !== 'unfiled' ? activeCollectionId : null;
-      const created = await api.createCollection({
-        name: trimmed,
-        color: newFolderColor,
-        parentId
-      });
-      setNewFolderName('');
-      setCreatingFolderOpen(false);
+      const created = await api.createCollection({ name, color, parentId });
       await loadCollections();
       setActiveCollectionId(created.id);
       notify(`Created folder "${created.name}".`);
     } catch (err: unknown) {
       notify(getErrorMessage(err, 'Unable to create folder.'), 'error');
+      throw err;
     }
   };
 
@@ -523,17 +525,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
+  const folderById = useMemo(() => new Map(collections.map((c) => [c.id, c])), [collections]);
+
+  const subfoldersOfActive = useMemo(() => {
+    if (activeCollectionId === 'all' || activeCollectionId === 'unfiled') return [];
+    return collections
+      .filter((c) => c.parentId === activeCollectionId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [activeCollectionId, collections]);
+
   const statusCounts = useMemo(() => {
     let published = 0;
+    let unlisted = 0;
     let draft = 0;
     for (const fb of sectionBooks) {
-      const pubStatus =
-        fb.publishStatus ||
-        (fb.visibility === 'private' || fb.status === 'draft' ? 'draft' : 'published');
-      if (pubStatus === 'draft') draft++;
-      else published++;
+      const s = getCanonicalPublishStatus(fb);
+      if (s === 'published') published++;
+      else if (s === 'unlisted') unlisted++;
+      else draft++;
     }
-    return { all: sectionBooks.length, published, draft };
+    return { all: sectionBooks.length, published, unlisted, draft };
   }, [sectionBooks]);
 
   const dailyShareText =
@@ -567,8 +578,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       />
 
       <div className="flex-1 min-w-0 pt-0.5">
-        <div className="max-w-[1600px] mx-auto w-full space-y-6">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="max-w-[1600px] mx-auto w-full space-y-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -579,8 +590,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <Menu className="w-4 h-4" />
               </button>
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0F172A] tracking-tight truncate">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[#0F172A] tracking-tight truncate">
                     {activeSection === 'mine'
                       ? activeOrg
                         ? `${activeOrg.orgName} Ebooks`
@@ -593,11 +604,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             ? 'API & Webhooks'
                             : 'Engagement Analytics'}
                   </h1>
-                  <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#EEF3FF] border border-[#D6E2FF] text-[10px] font-extrabold uppercase tracking-wider text-[#0145F2]">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#EEF3FF] border border-[#D6E2FF] text-[10px] font-extrabold uppercase tracking-wider text-[#0145F2]">
                     {plan} · {activeOrg?.role || role || 'viewer'}
                   </span>
+                  {!activeOrg && plan === 'standard' && quotas && quotas.dailyShareLimit !== null && (
+                    <span
+                      title="Standard Daily Share Quota (UTC)"
+                      className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] text-[11px] font-bold text-[#475569] tabular-nums"
+                    >
+                      Share Quota: {quotas.sharesUsedToday} / {quotas.dailyShareLimit} today
+                    </span>
+                  )}
                 </div>
-                <p className="text-xs sm:text-sm text-[#475569] mt-1">
+                <p className="text-xs text-[#475569] mt-0.5">
                   {activeOrg
                     ? `Organization Workspace (${activeOrg.orgSlug})`
                     : organizations.length > 0
@@ -682,50 +701,83 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
 
-          {!activeOrg && plan === 'standard' && quotas && quotas.dailyShareLimit !== null && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#EEF3FF] border border-[#D6E2FF] px-4 py-3 text-xs">
-              <span className="text-[#0F172A] tabular-nums">
-                Standard Daily Share Quota (UTC): <strong>{quotas.sharesUsedToday} / {quotas.dailyShareLimit}</strong> used today ({quotas.sharesRemainingToday ?? 0} remaining).
-              </span>
-            </div>
-          )}
-
           <WorkspaceStatsBar flipbooks={ownedFlipbooks} />
 
-          {activeSection === 'mine' && (
-            <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg p-3 sm:p-4 shadow-[0_4px_16px_rgb(15,23,42,0.03)] space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#0F172A]">
-                  <Folder className="w-4 h-4 text-[#0145F2]" />
-                  <span>Folders</span>
-                  {activeBreadcrumbs.length > 0 && (
-                    <nav aria-label="Folder breadcrumbs" className="flex items-center gap-1 text-[#475569] font-medium ml-1">
+          <div className={activeSection === 'mine' ? 'flex flex-col lg:flex-row gap-4 items-start' : 'space-y-4'}>
+            {activeSection === 'mine' && (
+              <FolderSidebar
+                collections={collections}
+                collectionsLoading={collectionsLoading}
+                activeCollectionId={activeCollectionId}
+                totalBooksCount={ownedFlipbooks.length}
+                unfiledBooksCount={ownedFlipbooks.filter((b) => !b.collectionId).length}
+                canEdit={canEdit}
+                canShare={canShare}
+                collapsed={folderSidebarCollapsed}
+                mobileOpen={mobileFoldersOpen}
+                dragOverFolderId={dragOverFolderId}
+                onToggleCollapse={() => setFolderSidebarCollapsed((c) => !c)}
+                onCloseMobile={() => setMobileFoldersOpen(false)}
+                onSelectCollection={setActiveCollectionId}
+                onDragOverFolder={setDragOverFolderId}
+                onDropOnFolder={(ebookId, targetId) => {
+                  void handleMoveBooks([ebookId], targetId).catch(() => undefined);
+                }}
+                onCreateFolder={handleCreateFolder}
+                onUpdateFolder={handleUpdateFolder}
+                onDeleteFolder={handleDeleteFolder}
+                onShareFolder={(col) => setSharingCollection(col)}
+              />
+            )}
+
+            <div className="flex-1 min-w-0 w-full space-y-4">
+              {activeSection === 'mine' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg px-3.5 py-2.5 shadow-[0_4px_14px_rgb(15,23,42,0.03)]">
+                  <div className="flex items-center gap-2 min-w-0 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setMobileFoldersOpen(true)}
+                      className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EEF3FF] text-[#0145F2] font-bold"
+                    >
+                      <Folder className="w-3.5 h-3.5" />
+                      <span>Folders</span>
+                    </button>
+                    <nav aria-label="Folder breadcrumbs" className="flex items-center gap-1 text-[#475569] font-medium min-w-0 overflow-x-auto">
                       <button
                         type="button"
                         onClick={() => setActiveCollectionId('all')}
-                        className="hover:text-[#0145F2] transition"
+                        className={`px-1.5 py-0.5 rounded hover:text-[#0145F2] transition shrink-0 ${
+                          activeCollectionId === 'all' ? 'font-extrabold text-[#0F172A]' : ''
+                        }`}
                       >
                         All Ebooks
                       </button>
-                      {activeBreadcrumbs.map((bc) => (
+                      {activeCollectionId === 'unfiled' && (
+                        <>
+                          <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
+                          <span className="font-extrabold text-[#0F172A] shrink-0">Unfiled</span>
+                        </>
+                      )}
+                      {activeBreadcrumbs.map((bc, idx) => (
                         <React.Fragment key={bc.id}>
-                          <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8]" />
+                          <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
                           <button
                             type="button"
                             onClick={() => setActiveCollectionId(bc.id)}
-                            className="hover:text-[#0145F2] transition truncate max-w-[140px]"
+                            className={`inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:text-[#0145F2] transition truncate max-w-[160px] ${
+                              idx === activeBreadcrumbs.length - 1 ? 'font-extrabold text-[#0F172A]' : ''
+                            }`}
                           >
-                            {bc.name}
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${getCollectionDotClass(bc.color)}`} />
+                            <span className="truncate">{bc.name}</span>
                           </button>
                         </React.Fragment>
                       ))}
                     </nav>
-                  )}
-                </div>
+                  </div>
 
-                {canEdit && (
-                  <div className="flex items-center gap-2">
-                    {activeCollectionId !== 'all' && activeCollectionId !== 'unfiled' && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    {activeCollectionId !== 'all' && activeCollectionId !== 'unfiled' && canShare && (
                       <button
                         type="button"
                         onClick={() => {
@@ -734,271 +786,122 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         }}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0F172A] bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] hover:text-[#0145F2] transition"
                       >
-                        <FolderInput className="w-3.5 h-3.5" />
+                        <Share2 className="w-3.5 h-3.5 text-[#0145F2]" />
                         <span>Share folder</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setCreatingFolderOpen((v) => !v)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0145F2] bg-[#EEF3FF] hover:bg-[#E0E8FF] transition"
-                    >
-                      <FolderPlus className="w-3.5 h-3.5" />
-                      <span>New folder</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {creatingFolderOpen && canEdit && (
-                <form onSubmit={(e) => void handleCreateFolderSubmit(e)} className="flex flex-wrap items-center gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={newFolderName}
-                    onChange={(e) => setNewFolderName(e.target.value)}
-                    placeholder="Folder name (e.g., Grade 6 Science)..."
-                    maxLength={80}
-                    autoFocus
-                    className="flex-1 min-w-[200px] px-3 py-1.5 text-xs rounded-lg border border-[#E2E8F0] focus:outline-none focus:border-[#0145F2]"
-                  />
-                  <div className="flex items-center gap-1">
-                    {(['blue', 'emerald', 'amber', 'rose', 'teal', 'slate'] as CollectionColor[]).map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        aria-label={`Color ${c}`}
-                        onClick={() => setNewFolderColor(c)}
-                        className={`w-5 h-5 rounded-full border-2 transition ${
-                          c === 'blue'
-                            ? 'bg-[#0145F2]'
-                            : c === 'emerald'
-                              ? 'bg-emerald-500'
-                              : c === 'amber'
-                                ? 'bg-amber-500'
-                                : c === 'rose'
-                                  ? 'bg-rose-500'
-                                  : c === 'teal'
-                                    ? 'bg-teal-500'
-                                    : 'bg-slate-400'
-                        } ${newFolderColor === c ? 'border-[#0F172A] scale-110' : 'border-transparent'}`}
-                      />
-                    ))}
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={!newFolderName.trim()}
-                    className="px-3 py-1.5 rounded-lg bg-[#0145F2] text-[#FFFFFF] text-xs font-bold disabled:opacity-50"
-                  >
-                    Create
-                  </button>
-                </form>
-              )}
-
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveCollectionId('all')}
-                  className={`shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                    activeCollectionId === 'all'
-                      ? 'bg-[#0145F2] border-[#0145F2] text-[#FFFFFF]'
-                      : 'bg-[#FFFFFF] border-[#E2E8F0] text-[#0F172A] hover:bg-slate-50'
-                  }`}
-                >
-                  <span>All Ebooks</span>
-                  <span className={`tabular-nums text-[11px] ${activeCollectionId === 'all' ? 'text-[#FFFFFF]/80' : 'text-[#64748B]'}`}>
-                    {ownedFlipbooks.length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveCollectionId('unfiled')}
-                  onDragOver={(e) => {
-                    if (!canEdit) return;
-                    e.preventDefault();
-                    setDragOverFolderId('unfiled');
-                  }}
-                  onDragLeave={() => setDragOverFolderId(null)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragOverFolderId(null);
-                    const id = e.dataTransfer.getData('application/x-flipverse-ebook-id');
-                    if (id && canEdit) void handleMoveBooks([id], null);
-                  }}
-                  className={`shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                    dragOverFolderId === 'unfiled'
-                      ? 'border-[#0145F2] ring-2 ring-[#0145F2]/30 bg-[#EEF3FF] text-[#0145F2]'
-                      : activeCollectionId === 'unfiled'
-                        ? 'bg-[#0145F2] border-[#0145F2] text-[#FFFFFF]'
-                        : 'bg-[#FFFFFF] border-[#E2E8F0] text-[#0F172A] hover:bg-slate-50'
-                  }`}
-                >
-                  <Inbox className="w-3.5 h-3.5" />
-                  <span>Unfiled</span>
-                  <span className={`tabular-nums text-[11px] ${activeCollectionId === 'unfiled' ? 'text-[#FFFFFF]/80' : 'text-[#64748B]'}`}>
-                    {ownedFlipbooks.filter((b) => !b.collectionId).length}
-                  </span>
-                </button>
-
-                {collectionsLoading && collections.length === 0 ? (
-                  <div className="h-8 w-28 rounded-lg bg-slate-200/80 animate-pulse shrink-0" />
-                ) : (
-                  collections.map((col) => {
-                    const isActive = activeCollectionId === col.id;
-                    const isDropTarget = dragOverFolderId === col.id;
-                    const dotClass =
-                      col.color === 'emerald'
-                        ? 'bg-emerald-500'
-                        : col.color === 'amber'
-                          ? 'bg-amber-500'
-                          : col.color === 'rose'
-                            ? 'bg-rose-500'
-                            : col.color === 'teal'
-                              ? 'bg-teal-500'
-                              : col.color === 'slate'
-                                ? 'bg-slate-400'
-                                : 'bg-[#0145F2]';
-                    return (
-                      <div
-                        key={col.id}
-                        onDragOver={(e) => {
-                          if (!canEdit) return;
-                          e.preventDefault();
-                          setDragOverFolderId(col.id);
-                        }}
-                        onDragLeave={() => setDragOverFolderId(null)}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          setDragOverFolderId(null);
-                          const id = e.dataTransfer.getData('application/x-flipverse-ebook-id');
-                          if (id && canEdit) void handleMoveBooks([id], col.id).catch(() => undefined);
-                        }}
-                        className={`shrink-0 inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-lg text-xs font-bold border transition ${
-                          isDropTarget
-                            ? 'border-[#0145F2] ring-2 ring-[#0145F2]/30 bg-[#EEF3FF] text-[#0145F2]'
-                            : isActive
-                              ? 'bg-[#0145F2] border-[#0145F2] text-[#FFFFFF]'
-                              : 'bg-[#FFFFFF] border-[#E2E8F0] text-[#0F172A] hover:bg-slate-50'
-                        }`}
-                      >
-                        {renamingFolderId === col.id ? (
-                          <form onSubmit={(e) => void handleRenameFolderSubmit(e, col)} className="inline-flex items-center gap-1">
-                            <input
-                              type="text"
-                              value={renameFolderValue}
-                              onChange={(e) => setRenameFolderValue(e.target.value)}
-                              onBlur={() => setRenamingFolderId(null)}
-                              maxLength={80}
-                              autoFocus
-                              className="w-28 px-1.5 py-0.5 rounded bg-[#FFFFFF] text-[#0F172A] text-xs focus:outline-none"
-                            />
-                          </form>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setActiveCollectionId(col.id)}
-                            className="inline-flex items-center gap-2"
-                          >
-                            <span className={`w-2 h-2 rounded-full ${isActive ? 'bg-[#FFFFFF]' : dotClass}`} />
-                            <span>{col.depth > 1 ? `${'↳ '.repeat(col.depth - 1)}${col.name}` : col.name}</span>
-                            <span className={`tabular-nums text-[11px] ${isActive ? 'text-[#FFFFFF]/80' : 'text-[#64748B]'}`}>
-                              {col.bookCount}
-                            </span>
-                          </button>
-                        )}
-                        {canEdit && renamingFolderId !== col.id && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRenamingFolderId(col.id);
-                                setRenameFolderValue(col.name);
-                              }}
-                              aria-label={`Rename folder ${col.name}`}
-                              title="Rename folder"
-                              className={`p-0.5 rounded hover:bg-black/10 transition ${isActive ? 'text-[#FFFFFF]/80' : 'text-[#94A3B8] hover:text-[#0145F2]'}`}
-                            >
-                              <Edit2 className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteFolder(col)}
-                              aria-label={`Delete folder ${col.name}`}
-                              title="Delete folder (keeps ebooks)"
-                              className={`p-0.5 rounded hover:bg-black/10 transition ${isActive ? 'text-[#FFFFFF]/80' : 'text-[#94A3B8] hover:text-red-600'}`}
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          )}
-
-          {(activeSection === 'mine' || activeSection === 'shared') && (
-            <div className="bg-[#FFFFFF] border border-slate-200/80 rounded-lg p-3 sm:p-4 shadow-[0_6px_24px_rgb(15,23,42,0.04)] space-y-3">
-              <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5 flex-1">
-                  <div className="relative flex-1 min-w-[220px] max-w-lg">
-                    <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      aria-label="Search workspace flipbooks"
-                      placeholder="Search flipbooks by title or description..."
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      className="w-full min-h-[42px] pl-9 pr-9 py-2 rounded-lg bg-[#EDF1F5]/75 border border-slate-200/80 text-xs text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:bg-[#FFFFFF] focus:border-[#0145F2] focus:ring-2 focus:ring-[#0145F2]/20"
-                    />
-                    {search.trim() && (
+                    {activeCollectionId !== 'all' && activeCollectionId !== 'unfiled' && canUploadFlipbook && (
                       <button
                         type="button"
-                        onClick={() => setSearch('')}
-                        aria-label="Clear search query"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5]"
+                        onClick={() => setUploadModalOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#0145F2] bg-[#EEF3FF] hover:bg-[#E0E8FF] transition"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Upload here</span>
                       </button>
                     )}
                   </div>
-
-                  <div className="inline-flex items-center p-1 rounded-lg bg-[#EDF1F5] border border-slate-200/80">
-                    {(['all', 'published', 'draft'] as const).map((status) => (
-                      <button
-                        key={status}
-                        type="button"
-                        onClick={() => setStatusFilter(status)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold capitalize transition inline-flex items-center gap-1.5 ${
-                          statusFilter === status
-                            ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm'
-                            : 'text-[#475569] hover:text-[#0F172A]'
-                        }`}
-                      >
-                        <span>{status}</span>
-                        <span className="text-[10px] text-[#64748B] tabular-nums">
-                          {statusCounts[status]}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-
-                  <SelectDropdown<SortOption>
-                    ariaLabel="Sort flipbooks"
-                    value={sortBy}
-                    onChange={setSortBy}
-                    align="right"
-                    minMenuWidth={168}
-                    options={[
-                      { value: 'newest', label: 'Newest first' },
-                      { value: 'oldest', label: 'Oldest first' },
-                      { value: 'views', label: 'Most viewed' },
-                      { value: 'title', label: 'Title A–Z' }
-                    ]}
-                  />
                 </div>
+              )}
+
+              {activeSection === 'mine' && subfoldersOfActive.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+                  {subfoldersOfActive.map((sub) => (
+                    <button
+                      key={sub.id}
+                      type="button"
+                      onClick={() => setActiveCollectionId(sub.id)}
+                      onDragOver={(e) => {
+                        if (!canEdit) return;
+                        e.preventDefault();
+                        setDragOverFolderId(sub.id);
+                      }}
+                      onDragLeave={() => setDragOverFolderId(null)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragOverFolderId(null);
+                        const id = e.dataTransfer.getData('application/x-flipverse-ebook-id');
+                        if (id && canEdit) void handleMoveBooks([id], sub.id).catch(() => undefined);
+                      }}
+                      className={`p-3 rounded-lg bg-[#FFFFFF] border text-left transition flex items-center gap-2.5 shadow-[0_4px_12px_rgb(15,23,42,0.03)] ${
+                        dragOverFolderId === sub.id
+                          ? 'border-[#0145F2] ring-2 ring-[#0145F2]/25 bg-[#EEF3FF]'
+                          : 'border-[#E2E8F0] hover:border-[#0145F2]/40'
+                      }`}
+                    >
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${getCollectionDotClass(sub.color)}`} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-[#0F172A] truncate">{sub.name}</div>
+                        <div className="text-[11px] text-[#64748B] tabular-nums">
+                          {sub.bookCount} {sub.bookCount === 1 ? 'ebook' : 'ebooks'}
+                        </div>
+                      </div>
+                      <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {(activeSection === 'mine' || activeSection === 'shared') && (
+                <div className="bg-[#FFFFFF] border border-slate-200/80 rounded-lg p-3 sm:p-4 shadow-[0_6px_24px_rgb(15,23,42,0.04)] space-y-3">
+                  <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2.5 flex-1">
+                      <div className="relative flex-1 min-w-[200px] max-w-md">
+                        <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          aria-label="Search workspace flipbooks"
+                          placeholder="Search flipbooks by title or description..."
+                          value={search}
+                          onChange={(e) => setSearch(e.target.value)}
+                          className="w-full min-h-[40px] pl-9 pr-9 py-1.5 rounded-lg bg-[#EDF1F5]/75 border border-slate-200/80 text-xs text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:bg-[#FFFFFF] focus:border-[#0145F2] focus:ring-2 focus:ring-[#0145F2]/20"
+                        />
+                        {search.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setSearch('')}
+                            aria-label="Clear search query"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5]"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="inline-flex items-center p-1 rounded-lg bg-[#EDF1F5] border border-slate-200/80 overflow-x-auto">
+                        {(['all', 'published', 'unlisted', 'draft'] as const).map((status) => (
+                          <button
+                            key={status}
+                            type="button"
+                            onClick={() => setStatusFilter(status)}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold capitalize transition inline-flex items-center gap-1.5 shrink-0 ${
+                              statusFilter === status
+                                ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm'
+                                : 'text-[#475569] hover:text-[#0F172A]'
+                            }`}
+                          >
+                            <span>{status}</span>
+                            <span className="text-[10px] text-[#64748B] tabular-nums">
+                              {statusCounts[status]}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+
+                      <SelectDropdown<SortOption>
+                        ariaLabel="Sort flipbooks"
+                        value={sortBy}
+                        onChange={setSortBy}
+                        align="right"
+                        minMenuWidth={168}
+                        options={[
+                          { value: 'newest', label: 'Newest first' },
+                          { value: 'oldest', label: 'Oldest first' },
+                          { value: 'views', label: 'Most viewed' },
+                          { value: 'title', label: 'Title A–Z' }
+                        ]}
+                      />
+                    </div>
 
                 <div className="flex items-center gap-2 self-start xl:self-auto">
                   <button
@@ -1123,14 +1026,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {toast && (
             <div
               role="status"
-              className={`px-4 py-3 rounded-lg border shadow-sm flex items-center gap-2.5 text-xs font-bold ${
+              className={`px-4 py-3 rounded-lg border shadow-sm flex items-center justify-between gap-2.5 text-xs font-bold ${
                 toast.kind === 'error'
                   ? 'bg-[#FEF2F2] border-[#DC2626]/25 text-[#DC2626]'
                   : 'bg-[#FFFFFF] border-[#D6E2FF] text-[#0145F2]'
               }`}
             >
-              {toast.kind === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
-              <span>{toast.text}</span>
+              <div className="flex items-center gap-2.5">
+                {toast.kind === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+                <span>{toast.text}</span>
+              </div>
+              {toast.undo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fn = toast.undo;
+                    setToast(null);
+                    fn?.();
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#EEF3FF] hover:bg-[#0145F2] text-[#0145F2] hover:text-[#FFFFFF] font-bold transition shrink-0"
+                >
+                  Undo
+                </button>
+              )}
             </div>
           )}
 
@@ -1243,16 +1161,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               selectionMode={selectionMode}
               selectedIds={selectedIds}
               activeMenuBookId={menuState?.flipbook.id ?? null}
+              folderById={folderById}
+              showFolderBadge={activeSection === 'mine' && activeCollectionId === 'all'}
               onToggleSelect={toggleSelectId}
               onOpenMenu={(fb, anchorEl) =>
                 setMenuState((prev) =>
                   prev?.flipbook.id === fb.id ? null : { flipbook: fb, anchorEl: anchorEl ?? null }
                 )
               }
+              onQuickPreview={setQuickPreviewBook}
               onOpenReader={onSelectFlipbook}
               onEdit={onEditFlipbook}
               onShare={handleShareRequest}
               onDelete={setDeletingBook}
+              onSelectFolder={setActiveCollectionId}
             />
           ) : (
             <FlipbookGrid
@@ -1262,17 +1184,72 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               canDrag={canEdit && activeSection === 'mine'}
               selectedIds={selectedIds}
               activeMenuBookId={menuState?.flipbook.id ?? null}
+              folderById={folderById}
+              showFolderBadge={activeSection === 'mine' && activeCollectionId === 'all'}
+              canManage={canManageBook}
               onToggleSelect={toggleSelectId}
               onOpenMenu={(fb, anchorEl) =>
                 setMenuState((prev) =>
                   prev?.flipbook.id === fb.id ? null : { flipbook: fb, anchorEl: anchorEl ?? null }
                 )
               }
+              onQuickPreview={setQuickPreviewBook}
               onOpenReader={onSelectFlipbook}
+              onEdit={onEditFlipbook}
+              onSelectFolder={setActiveCollectionId}
             />
           )}
+            </div>
+          </div>
         </div>
       </div>
+
+      {selectionMode && selectedIds.size > 0 && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-lg bg-[#0F172A] text-[#FFFFFF] shadow-2xl border border-slate-700 flex flex-wrap items-center gap-3 text-xs">
+          <span className="font-extrabold tabular-nums">{selectedIds.size} selected</span>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setMoveModalBooks(filteredBooks.filter((b) => selectedIds.has(b.id)))}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] font-bold transition"
+            >
+              <FolderInput className="w-3.5 h-3.5" />
+              <span>Move to folder</span>
+            </button>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              disabled={isBulkDeleting}
+              onClick={() => void handleBulkDelete()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] font-bold transition disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Delete</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setSelectionMode(false);
+              setSelectedIds(new Set());
+            }}
+            className="px-2 py-1 rounded-lg text-slate-300 hover:text-[#FFFFFF] font-semibold"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      <QuickPreviewModal
+        flipbook={quickPreviewBook}
+        canEdit={quickPreviewBook ? canManageBook(quickPreviewBook) : false}
+        canShare={quickPreviewBook ? canShareBook(quickPreviewBook) : false}
+        onClose={() => setQuickPreviewBook(null)}
+        onOpenFullReader={onSelectFlipbook}
+        onEdit={onEditFlipbook}
+        onShare={handleShareRequest}
+      />
 
       <CardActionMenu
         flipbook={menuState?.flipbook ?? null}

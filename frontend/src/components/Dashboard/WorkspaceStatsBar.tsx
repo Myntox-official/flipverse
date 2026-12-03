@@ -1,6 +1,7 @@
 import React from 'react';
 import { BarChart3, BookOpen, Link2, ShieldCheck } from 'lucide-react';
 import { Flipbook } from '../../types';
+import { getCanonicalPublishStatus } from '../../utils/flipbookStatus';
 
 export interface WorkspaceStatsBarProps {
   flipbooks: Flipbook[];
@@ -8,9 +9,15 @@ export interface WorkspaceStatsBarProps {
 
 export const WorkspaceStatsBar: React.FC<WorkspaceStatsBarProps> = ({ flipbooks }) => {
   const totalBooks = flipbooks.length;
-  const publishedBooks = flipbooks.filter(
-    (fb) => (fb.publishStatus || (fb.visibility === 'private' || fb.status === 'draft' ? 'draft' : 'published')) === 'published'
-  ).length;
+  let publishedBooks = 0;
+  let unlistedBooks = 0;
+  let draftBooks = 0;
+  for (const fb of flipbooks) {
+    const s = getCanonicalPublishStatus(fb);
+    if (s === 'published') publishedBooks++;
+    else if (s === 'unlisted') unlistedBooks++;
+    else draftBooks++;
+  }
   const totalViews = flipbooks.reduce((sum, fb) => sum + (fb.viewsCount ?? fb.views ?? 0), 0);
   const activeShareLinks = flipbooks.reduce(
     (sum, fb) => sum + (typeof fb.activeShareLinksCount === 'number' ? fb.activeShareLinksCount : fb.defaultShareToken ? 1 : 0),
@@ -23,11 +30,15 @@ export const WorkspaceStatsBar: React.FC<WorkspaceStatsBarProps> = ({ flipbooks 
       fb.visibility === 'private'
   ).length;
 
+  const statusParts = [`${publishedBooks} published`];
+  if (unlistedBooks > 0) statusParts.push(`${unlistedBooks} unlisted`);
+  statusParts.push(`${draftBooks} draft`);
+
   const cards = [
     {
       label: 'Total Flipbooks',
       value: totalBooks.toLocaleString(),
-      hint: `${publishedBooks} published · ${Math.max(0, totalBooks - publishedBooks)} draft`,
+      hint: statusParts.join(' · '),
       icon: BookOpen
     },
     {
@@ -55,7 +66,7 @@ export const WorkspaceStatsBar: React.FC<WorkspaceStatsBarProps> = ({ flipbooks 
       {cards.map(({ label, value, hint, icon: Icon }) => (
         <div
           key={label}
-          className="bg-[#FFFFFF] border border-slate-200/80 hover:border-[#0145F2]/30 rounded-lg p-5 shadow-[0_6px_24px_rgb(15,23,42,0.04)] transition-colors flex items-start justify-between gap-3"
+          className="bg-[#FFFFFF] border border-slate-200/80 hover:border-[#0145F2]/30 rounded-lg p-3.5 sm:p-4 shadow-[0_6px_24px_rgb(15,23,42,0.04)] transition-colors flex items-start justify-between gap-3"
         >
           <div className="min-w-0 space-y-1">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] truncate">

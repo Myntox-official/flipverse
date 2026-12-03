@@ -1,7 +1,8 @@
 import React, { useRef } from 'react';
-import { BookOpen, Check, Edit3, Eye, Lock, MoreHorizontal, Share2, Trash2 } from 'lucide-react';
-import type { Flipbook } from '../../types';
+import { BookOpen, Check, Edit3, ExternalLink, Eye, Lock, MoreHorizontal, Share2, Trash2 } from 'lucide-react';
+import type { Collection, Flipbook } from '../../types';
 import { getVisibilityMeta } from './FlipbookGrid';
+import { getCollectionDotClass } from './FolderSidebar';
 
 export interface FlipbookTableProps {
   flipbooks: Flipbook[];
@@ -11,12 +12,16 @@ export interface FlipbookTableProps {
   selectionMode?: boolean;
   selectedIds?: Set<string>;
   activeMenuBookId?: string | null;
+  folderById?: Map<string, Collection>;
+  showFolderBadge?: boolean;
   onToggleSelect?: (id: string) => void;
   onOpenMenu: (fb: Flipbook, anchorEl?: HTMLElement | null) => void;
+  onQuickPreview?: (fb: Flipbook) => void;
   onOpenReader: (fb: Flipbook) => void;
   onEdit: (fb: Flipbook) => void;
   onShare: (fb: Flipbook) => void;
   onDelete: (fb: Flipbook) => void;
+  onSelectFolder?: (collectionId: string) => void;
 }
 
 export const FlipbookTable: React.FC<FlipbookTableProps> = ({
@@ -27,12 +32,16 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
   selectionMode = false,
   selectedIds,
   activeMenuBookId = null,
+  folderById,
+  showFolderBadge = false,
   onToggleSelect,
   onOpenMenu,
+  onQuickPreview,
   onOpenReader,
   onEdit,
   onShare,
-  onDelete
+  onDelete,
+  onSelectFolder
 }) => {
   const menuButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   return (
@@ -94,14 +103,26 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                     <div className="min-w-0">
                       <button
                         type="button"
-                        onClick={() => onOpenMenu(fb, menuButtonRefs.current[fb.id] ?? null)}
+                        onClick={() => (onQuickPreview ? onQuickPreview(fb) : onOpenReader(fb))}
                         title={fb.title}
                         className="font-bold text-sm text-[#0A1128] hover:text-[#0145F2] text-left truncate max-w-[200px] sm:max-w-[240px] block"
                       >
                         {fb.title}
                       </button>
-                      <div className="text-[11px] text-[#5A657D] truncate max-w-[200px] sm:max-w-[260px]">
-                        {fb.description || 'Interactive 3D flipbook publication.'}
+                      <div className="flex items-center gap-2 mt-0.5">
+                        {showFolderBadge && fb.collectionId && folderById?.get(fb.collectionId) ? (
+                          <button
+                            type="button"
+                            onClick={() => onSelectFolder?.(fb.collectionId!)}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EDF1F5] hover:bg-[#E0E8FF] text-[10px] font-bold text-[#475569] hover:text-[#0145F2] transition"
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${getCollectionDotClass(folderById.get(fb.collectionId)!.color)}`} />
+                            <span className="truncate max-w-[110px]">{folderById.get(fb.collectionId)!.name}</span>
+                          </button>
+                        ) : null}
+                        <span className="text-[11px] text-[#5A657D] truncate max-w-[180px] sm:max-w-[220px]">
+                          {fb.description || 'Interactive 3D flipbook publication.'}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -122,11 +143,19 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                   <div className="inline-flex items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => onOpenReader(fb)}
-                      title="Preview"
+                      onClick={() => (onQuickPreview ? onQuickPreview(fb) : onOpenReader(fb))}
+                      title="Quick Preview"
                       className="min-w-[40px] min-h-[40px] sm:min-w-0 sm:min-h-0 p-1.5 inline-flex items-center justify-center rounded-lg text-[#0145F2] hover:bg-[#E0E8FF] transition"
                     >
                       <Eye className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenReader(fb)}
+                      title="Open Full Reader"
+                      className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#0145F2] hover:bg-[#E0E8FF] transition"
+                    >
+                      <ExternalLink className="w-4 h-4" />
                     </button>
                     {editable && (
                       <button

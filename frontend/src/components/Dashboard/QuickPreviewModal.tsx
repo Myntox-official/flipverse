@@ -1,0 +1,376 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  Edit3,
+  ExternalLink,
+  PanelBottom,
+  RefreshCw,
+  Share2,
+  Square,
+  X
+} from 'lucide-react';
+import type { Flipbook, FlipbookPage } from '../../types';
+import { api } from '../../services/api';
+import { resolvePageImageUrl } from '../../utils/lazyPageWindow';
+import { getVisibilityMeta } from './FlipbookGrid';
+
+export interface QuickPreviewModalProps {
+  flipbook: Flipbook | null;
+  canEdit: boolean;
+  canShare: boolean;
+  onClose: () => void;
+  onOpenFullReader: (fb: Flipbook) => void;
+  onEdit: (fb: Flipbook) => void;
+  onShare: (fb: Flipbook) => void;
+}
+
+type ZoomMode = 'fit' | 100 | 125 | 150;
+
+const PageFrame: React.FC<{
+  page?: FlipbookPage;
+  pageNumber: number;
+  zoom: ZoomMode;
+  retryKey: number;
+  onRetry: () => void;
+}> = ({ page, pageNumber, zoom, retryKey, onRetry }) => {
+  const [loaded, setLoaded] = useState(false);
+  const [errored, setErrored] = useState(false);
+
+  const src = page ? resolvePageImageUrl(page, true) : '';
+
+  useEffect(() => {
+    setLoaded(false);
+    setErrored(false);
+  }, [src, pageNumber, retryKey]);
+
+  const widthStyle =
+    zoom === 'fit'
+      ? undefined
+      : { width: `${Math.round(420 * (zoom / 100))}px` };
+
+  return (
+    <div
+      style={widthStyle}
+      className={`relative bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg shadow-[0_12px_36px_rgba(15,23,42,0.12)] overflow-hidden flex items-center justify-center aspect-[3/4] ${
+        zoom === 'fit' ? 'h-[64vh] max-h-[680px] w-auto' : 'shrink-0'
+      }`}
+    >
+      {!src ? (
+        <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[#64748B]">
+          <BookOpen className="w-8 h-8 text-[#94A3B8]" />
+          <p className="text-xs font-semibold">Page {pageNumber} image is not available yet.</p>
+        </div>
+      ) : errored ? (
+        <div className="flex flex-col items-center justify-center gap-2.5 p-6 text-center">
+          <p className="text-xs font-semibold text-[#475569]">Could not load page {pageNumber}.</p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EEF3FF] text-[#0145F2] text-xs font-bold hover:bg-[#E0E8FF] transition"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      ) : (
+        <>
+          {!loaded && (
+            <div className="absolute inset-0 bg-slate-100 animate-pulse flex items-center justify-center">
+              <div className="w-6 h-6 border-2 border-[#0145F2] border-t-transparent rounded-full animate-spin" />
+            </div>
+          )}
+          <img
+            key={`${src}-${retryKey}`}
+            src={src}
+            alt={`Page ${pageNumber}`}
+            onLoad={() => setLoaded(true)}
+            onError={() => setErrored(true)}
+            className={`w-full h-full object-contain transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+          />
+        </>
+      )}
+    </div>
+  );
+};
+
+export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
+  flipbook,
+  canEdit,
+  canShare,
+  onClose,
+  onOpenFullReader,
+  onEdit,
+  onShare
+}) => {
+  const [hydratedBook, setHydratedBook] = useState<Flipbook | null>(flipbook);
+  const [loadingPages, setLoadingPages] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [spreadMode, setSpreadMode] = useState<'1p' | '2p'>('2p');
+  const [zoom, setZoom] = useState<ZoomMode>('fit');
+  const [showThumbnails, setShowThumbnails] = useState(true);
+  const [retryKey, setRetryKey] = useState(0);
+
+  useEffect(() => {
+    setHydratedBook(flipbook);
+    setCurrentPage(1);
+    if (!flipbook) return;
+
+    let cancelled = false;
+    setLoadingPages(true);
+    api
+      .getFlipbookById(flipbook.id)
+      .then((full: Flipbook) => {
+        if (!cancelled && full) {
+          setHydratedBook(full);
+        }
+      })
+      .catch(() => {
+        // Keep initial flipbook payload if detail fetch fails
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPages(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [flipbook]);
+
+  const activeBook = hydratedBook || flipbook;
+  const pages = useMemo(() => activeBook?.pages || [], [activeBook]);
+  const totalPages = Math.max(1, pages.length || 1);
+
+  const goPrev = useCallback(() => {
+    setCurrentPage((p) => Math.max(1, p - (spreadMode === '2p' && p > 2 ? 2 : 1)));
+  }, [spreadMode]);
+
+  const goNext = useCallback(() => {
+    setCurrentPage((p) => Math.min(totalPages, p + (spreadMode === '2p' && p > 1 ? 2 : 1)));
+  }, [spreadMode, totalPages]);
+
+  useEffect(() => {
+    if (!activeBook) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowLeft') goPrev();
+      else if (e.key === 'ArrowRight') goNext();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeBook, goNext, goPrev, onClose]);
+
+  if (!activeBook) return null;
+
+  const meta = getVisibilityMeta(activeBook);
+  const visiblePageNumbers =
+    spreadMode === '1p' || currentPage === 1 || totalPages === 1
+      ? [currentPage]
+      : currentPage + 1 <= totalPages
+        ? [currentPage, currentPage + 1]
+        : [currentPage];
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex flex-col bg-[#EDF1F5]/95 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Quick preview of ${activeBook.title}`}
+    >
+      <header className="h-14 px-4 sm:px-6 bg-[#FFFFFF] border-b border-[#E2E8F0] flex items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] flex items-center justify-center shrink-0">
+            <BookOpen className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-extrabold text-[#0F172A] truncate max-w-[240px] sm:max-w-md">
+                {activeBook.title}
+              </h2>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${meta.chipClass}`}>
+                {meta.label}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#64748B] tabular-nums">
+              Page {visiblePageNumbers.join('–')} of {totalPages}
+              {loadingPages ? ' · Syncing pages...' : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenFullReader(activeBook);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold shadow-sm transition"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Open Full Reader</span>
+          </button>
+
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onEdit(activeBook);
+              }}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] text-xs font-bold text-[#0F172A] hover:text-[#0145F2] transition"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Edit in Studio</span>
+            </button>
+          )}
+
+          {canShare && (
+            <button
+              type="button"
+              onClick={() => onShare(activeBook)}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] text-xs font-bold text-[#0F172A] hover:text-[#0145F2] transition"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Share</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close quick preview"
+            className="p-2 rounded-lg text-[#475569] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      <div className="flex-1 min-h-0 relative flex items-center justify-center overflow-auto p-4 sm:p-8">
+        <button
+          type="button"
+          onClick={goPrev}
+          disabled={currentPage <= 1}
+          aria-label="Previous page"
+          className="fixed left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-md flex items-center justify-center text-[#0F172A] hover:text-[#0145F2] disabled:opacity-35 transition"
+        >
+          <ChevronLeft className="w-5 h-5" />
+        </button>
+
+        <div className="flex items-center justify-center gap-3 sm:gap-5">
+          {visiblePageNumbers.map((num) => (
+            <PageFrame
+              key={num}
+              page={pages[num - 1]}
+              pageNumber={num}
+              zoom={zoom}
+              retryKey={retryKey}
+              onRetry={() => setRetryKey((k) => k + 1)}
+            />
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={goNext}
+          disabled={currentPage >= totalPages}
+          aria-label="Next page"
+          className="fixed right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-md flex items-center justify-center text-[#0F172A] hover:text-[#0145F2] disabled:opacity-35 transition"
+        >
+          <ChevronRight className="w-5 h-5" />
+        </button>
+      </div>
+
+      <footer className="bg-[#FFFFFF] border-t border-[#E2E8F0] px-4 py-2.5 shrink-0 space-y-2">
+        {showThumbnails && pages.length > 0 && (
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {pages.map((p, idx) => {
+              const num = idx + 1;
+              const active = visiblePageNumbers.includes(num);
+              const thumbSrc = resolvePageImageUrl(p, false);
+              return (
+                <button
+                  key={p.pageNumber || num}
+                  type="button"
+                  onClick={() => setCurrentPage(num)}
+                  className={`shrink-0 w-11 h-14 rounded-lg border overflow-hidden relative transition ${
+                    active
+                      ? 'border-[#0145F2] ring-2 ring-[#0145F2]/30'
+                      : 'border-[#E2E8F0] opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  {thumbSrc ? (
+                    <img src={thumbSrc} alt={`Page ${num}`} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full bg-[#EDF1F5] flex items-center justify-center text-[10px] font-bold text-[#64748B]">
+                      {num}
+                    </div>
+                  )}
+                  <span className="absolute bottom-0 inset-x-0 bg-slate-900/60 text-[#FFFFFF] text-[9px] font-bold text-center">
+                    {num}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#EDF1F5] border border-[#E2E8F0]">
+            <button
+              type="button"
+              onClick={() => setSpreadMode('1p')}
+              className={`px-2.5 py-1 rounded-lg font-bold inline-flex items-center gap-1 transition ${
+                spreadMode === '1p' ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm' : 'text-[#475569]'
+              }`}
+            >
+              <Square className="w-3.5 h-3.5" />
+              <span>1P</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSpreadMode('2p')}
+              className={`px-2.5 py-1 rounded-lg font-bold inline-flex items-center gap-1 transition ${
+                spreadMode === '2p' ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm' : 'text-[#475569]'
+              }`}
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+              <span>2P</span>
+            </button>
+          </div>
+
+          <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#EDF1F5] border border-[#E2E8F0]">
+            {(['fit', 100, 125, 150] as ZoomMode[]).map((z) => (
+              <button
+                key={z}
+                type="button"
+                onClick={() => setZoom(z)}
+                className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                  zoom === z ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm' : 'text-[#475569]'
+                }`}
+              >
+                {z === 'fit' ? 'Fit' : `${z}%`}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowThumbnails((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border font-bold transition ${
+              showThumbnails
+                ? 'bg-[#EEF3FF] border-[#D6E2FF] text-[#0145F2]'
+                : 'bg-[#FFFFFF] border-[#E2E8F0] text-[#475569]'
+            }`}
+          >
+            <PanelBottom className="w-3.5 h-3.5" />
+            <span>Thumbnails</span>
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+};
