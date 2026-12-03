@@ -78,6 +78,27 @@ func (r *WebhookEventRepo) TryAcquire(ctx context.Context, svixID, eventType str
 	return true, nil
 }
 
+// MarkStatus records the final processing status, payload hash, and entity ID for a webhook event.
+func (r *WebhookEventRepo) MarkStatus(ctx context.Context, svixID, entityID, payloadHash, status, errMsg string) error {
+	if svixID == "" {
+		return nil
+	}
+	conn := r.txm.Conn(ctx)
+	if conn == nil {
+		return nil
+	}
+	_, err := conn.Exec(ctx, `
+		UPDATE public.processed_webhook_events
+		SET clerk_entity_id = NULLIF($2, ''),
+		    payload_hash    = NULLIF($3, ''),
+		    status          = $4,
+		    error_message   = NULLIF($5, '')
+		WHERE svix_id = $1`,
+		svixID, entityID, payloadHash, status, errMsg,
+	)
+	return postgres.MapError(err, "")
+}
+
 // RecordDeadLetter upserts a failed webhook event into webhook_dead_letters with exponential backoff schedule.
 func (r *WebhookEventRepo) RecordDeadLetter(ctx context.Context, provider, eventID, eventType string, payload map[string]any, errMsg string) error {
 	if eventID == "" {

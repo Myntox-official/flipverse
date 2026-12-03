@@ -1,6 +1,8 @@
 package clerk
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,10 +14,11 @@ import (
 
 // WebhookEvent represents a verified Clerk Svix webhook envelope.
 type WebhookEvent struct {
-	Type      string         `json:"type"`
-	Timestamp int64          `json:"timestamp"`
-	Data      map[string]any `json:"data"`
-	SvixID    string         `json:"-"`
+	Type        string         `json:"type"`
+	Timestamp   int64          `json:"timestamp"`
+	Data        map[string]any `json:"data"`
+	SvixID      string         `json:"-"`
+	PayloadHash string         `json:"-"`
 }
 
 // VerifyWebhook verifies rawBody + Svix headers before unmarshaling JSON.
@@ -36,6 +39,8 @@ func VerifyWebhook(rawBody []byte, headers http.Header, signingSecret string) (W
 	if err := json.Unmarshal(rawBody, &evt); err != nil || evt.Type == "" || evt.Data == nil {
 		return WebhookEvent{}, apperr.BadRequest(fmt.Sprintf("Invalid Clerk webhook payload: %v", err))
 	}
+	sum := sha256.Sum256(rawBody)
 	evt.SvixID = svixID
+	evt.PayloadHash = hex.EncodeToString(sum[:])
 	return evt, nil
 }

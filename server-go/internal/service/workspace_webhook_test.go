@@ -197,3 +197,99 @@ func TestEffectivePermissionsForPlanAndRole(t *testing.T) {
 		t.Fatalf("unexpected enterprise admin perms: %v", entAdmin)
 	}
 }
+
+func TestWebhookService_StaleOrderOwnershipAndSoftDelete(t *testing.T) {
+	txm := postgres.NewTxManager(nil)
+	ledger := repository.NewWebhookEventRepo(txm)
+	users := repository.NewUserRepo(txm)
+	wsRepo := repository.NewWorkspaceRepo(txm)
+	svc := NewWebhookService(txm, ledger, users).WithWorkspaces(wsRepo)
+
+	tNow := time.Now().UTC()
+	// 1. Newer user.updated arrives first
+	ok, err := svc.ProcessClerkEvent(context.Background(), clerk.WebhookEvent{
+		SvixID:    "svix_newer",
+		Type:      "user.updated",
+		Timestamp: tNow.UnixMilli(),
+		Data: map[string]any{
+			"id":         "user_sync_test",
+			"first_name": "Newer",
+			"last_name":  "Name",
+			"email_addresses": []any{
+				map[string]any{"email_address": "Newer@Example.com"},
+			},
+		},
+	})
+	if err != nil || !ok {
+		t.Fatalf("expected newer event processed, got ok=%v err=%v", ok, err)
+	}
+
+	// 2. Older out-of-order user.created arrives later -> ignored_stale, does not regress name/email
+	_, err = svc.ProcessClerkEvent(context.Background(), clerk.WebhookEvent{
+		SvixID:    "svix_older",
+		Type:      "user.created",
+		Timestamp: tNow.Add(-10 * time.Minute).UnixMilli(),
+		Data: map[string]any{
+			"id":         "user_sync_test",
+			"first_name": "Stale",
+			"last_name":  "Old",
+			"email_addresses": []any{
+				map[string]any{"email_address": "stale@example.com"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error on stale event: %v", err)
+	}
+	u, err := users.GetByID(context.Background(), "user_sync_test")
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if u.Name != "Newer Name" || u.Email != "newer@example.com" {
+		t.Fatalf("stale event overwrote newer state or failed lowercase normalization: %+v", u)
+	}
+	if u.Plan != domain.PlanFree || u.Role != domain.RoleViewer {
+		t.Fatalf("unexpected default entitlements: %+v", u)
+	}
+
+	// 3. user.deleted revokes access (GetAccessSnapshot returns ACCOUNT_SUSPENDED)
+	_, err = svc.ProcessClerkEvent(context.Background(), clerk.WebhookEvent{
+		SvixID:    "svix_del",
+		Type:      "user.deleted",
+		Timestamp: tNow.Add(time.Minute).UnixMilli(),
+		Data:      map[string]any{"id": "user_sync_test"},
+	})
+	if err != nil {
+		t.Fatalf("user.deleted: %v", err)
+	}
+	authSvc := NewAuthService(config.Config{}, txm, users, wsRepo, nil)
+	_, snapErr := authSvc.GetAccessSnapshot(context.Background(), domain.AuthIdentity{ClerkUserID: "user_sync_test"})
+	if snapErr == nil {
+		t.Fatalf("expected ACCOUNT_SUSPENDED error after user.deleted")
+	}
+}
+
+func TestAuthService_ConcurrentJITSingleflight(t *testing.T) {
+	txm := postgres.NewTxManager(nil)
+	users := repository.NewUserRepo(txm)
+	wsRepo := repository.NewWorkspaceRepo(txm)
+	authSvc := NewAuthService(config.Config{}, txm, users, wsRepo, nil)
+
+	const workers = 12
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			_, err := authSvc.GetAccessSnapshot(context.Background(), domain.AuthIdentity{
+				ClerkUserID: "user_jit_concurrent",
+				Email:       "jit@example.com",
+				Name:        "JIT User",
+			})
+			errs <- err
+		}()
+	}
+	for i := 0; i < workers; i++ {
+		if err := <-errs; err != nil {
+			t.Fatalf("concurrent JIT failed: %v", err)
+		}
+	}
+}

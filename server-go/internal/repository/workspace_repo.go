@@ -795,3 +795,111 @@ func (r *WorkspaceRepo) GetWorkspaceByID(ctx context.Context, workspaceID string
 	ws.SubscriptionStatus = domain.SubscriptionStatus(subStr)
 	return ws, nil
 }
+
+// EnsureEnterpriseForOrg upserts an Enterprise workspace mapped to a Clerk organization ID without overwriting billing state.
+func (r *WorkspaceRepo) EnsureEnterpriseForOrg(ctx context.Context, clerkOrgID, name, slug, ownerUserID string) (domain.Workspace, bool, error) {
+	conn := r.txm.Conn(ctx)
+	if conn == nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, ws := range r.workspaces {
+			if ws.Slug == slug && ws.DeletedAt == nil {
+				ws.Name = name
+				ws.UpdatedAt = time.Now().UTC()
+				r.workspaces[ws.ID] = ws
+				return ws, false, nil
+			}
+		}
+		now := time.Now().UTC()
+		ws := domain.Workspace{
+			ID:                 util.NewUUIDv4(),
+			Name:               name,
+			Slug:               slug,
+			Type:               domain.WorkspaceEnterprise,
+			Plan:               domain.PlanEnterprise,
+			OwnerUserID:        ownerUserID,
+			SeatLimit:          25,
+			SubscriptionStatus: domain.SubActive,
+			CreatedAt:          now,
+			UpdatedAt:          now,
+		}
+		r.workspaces[ws.ID] = ws
+		return ws, true, nil
+	}
+
+	var wsID string
+	err := conn.QueryRow(ctx, `
+		INSERT INTO public.workspaces (id, name, slug, type, plan, owner_user_id, seat_limit, subscription_status, clerk_org_id)
+		VALUES (gen_random_uuid(), $1, $2, 'enterprise', 'enterprise', $3, 25, 'active', $4)
+		ON CONFLICT (clerk_org_id) WHERE clerk_org_id IS NOT NULL AND deleted_at IS NULL
+		DO UPDATE SET
+		  name       = EXCLUDED.name,
+		  slug       = EXCLUDED.slug,
+		  updated_at = now()
+		RETURNING id::text`,
+		name, slug, ownerUserID, clerkOrgID,
+	).Scan(&wsID)
+	if err != nil {
+		return domain.Workspace{}, false, postgres.MapError(err, "")
+	}
+	ws, err := r.GetWorkspaceByID(ctx, wsID)
+	return ws, true, err
+}
+
+// SoftDeleteByClerkOrgID marks the Clerk-synced workspace deleted and suspends its memberships.
+func (r *WorkspaceRepo) SoftDeleteByClerkOrgID(ctx context.Context, clerkOrgID string) error {
+	conn := r.txm.Conn(ctx)
+	if conn == nil {
+		return nil
+	}
+	if _, err := conn.Exec(ctx, `
+		UPDATE public.workspace_members wm
+		SET status = 'suspended'
+		FROM public.workspaces w
+		WHERE wm.workspace_id = w.id AND w.clerk_org_id = $1`,
+		clerkOrgID,
+	); err != nil {
+		return postgres.MapError(err, "")
+	}
+	_, err := conn.Exec(ctx,
+		`UPDATE public.workspaces SET deleted_at = now(), updated_at = now() WHERE clerk_org_id = $1 AND deleted_at IS NULL`,
+		clerkOrgID,
+	)
+	return postgres.MapError(err, "")
+}
+
+// SyncClerkMembership upserts a Clerk organizationMembership into workspace_members.
+func (r *WorkspaceRepo) SyncClerkMembership(ctx context.Context, clerkOrgID, userID, email string, role domain.Role) error {
+	conn := r.txm.Conn(ctx)
+	if conn == nil {
+		return nil
+	}
+	_, err := conn.Exec(ctx, `
+		INSERT INTO public.workspace_members (workspace_id, user_id, email, role, status)
+		SELECT w.id, $2, NULLIF($3, ''), $4, 'active'
+		FROM public.workspaces w
+		WHERE w.clerk_org_id = $1 AND w.deleted_at IS NULL
+		ON CONFLICT (workspace_id, user_id) DO UPDATE SET
+		  email  = COALESCE(NULLIF(EXCLUDED.email, ''), public.workspace_members.email),
+		  role   = EXCLUDED.role,
+		  status = 'active'`,
+		clerkOrgID, userID, email, string(role),
+	)
+	return postgres.MapError(err, "")
+}
+
+// RevokeClerkMembership suspends a member's access when removed from a Clerk organization.
+func (r *WorkspaceRepo) RevokeClerkMembership(ctx context.Context, clerkOrgID, userID string) error {
+	conn := r.txm.Conn(ctx)
+	if conn == nil {
+		return nil
+	}
+	_, err := conn.Exec(ctx, `
+		UPDATE public.workspace_members wm
+		SET status = 'suspended'
+		FROM public.workspaces w
+		WHERE wm.workspace_id = w.id AND w.clerk_org_id = $1 AND wm.user_id = $2`,
+		clerkOrgID, userID,
+	)
+	return postgres.MapError(err, "")
+}

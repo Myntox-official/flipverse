@@ -2,12 +2,14 @@ package handler
 
 import (
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/config"
 	"flipbook/server-go/internal/platform/clerk"
+	"flipbook/server-go/internal/platform/logger"
 	"flipbook/server-go/internal/service"
 	"flipbook/server-go/internal/transport/http/httpx"
 )
@@ -33,6 +35,11 @@ func (h *ClerkWebhookHandler) Handle(w http.ResponseWriter, r *http.Request) err
 
 	evt, err := clerk.VerifyWebhook(rawBody, r.Header, h.cfg.ClerkWebhookSigningSecret)
 	if err != nil {
+		slog.Warn("clerk_webhook_rejected",
+			slog.String("request_id", logger.RequestIDFromContext(r.Context())),
+			slog.String("svix_id", r.Header.Get("svix-id")),
+			slog.String("outcome", "rejected"),
+		)
 		return err
 	}
 

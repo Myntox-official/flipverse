@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"flipbook/server-go/internal/platform/r2"
 	"flipbook/server-go/internal/repository"
 	"flipbook/server-go/internal/util"
+	"golang.org/x/sync/singleflight"
 )
 
 // TxRunner runs callbacks inside an atomic database transaction.
@@ -27,6 +29,7 @@ type AuthService struct {
 	workspaces *repository.WorkspaceRepo
 	clerk      *clerk.Client
 	r2         *r2.Client
+	jitGroup   singleflight.Group
 }
 
 // WithR2 attaches an R2 client for object cleanup during account erasure.
@@ -69,25 +72,47 @@ type AccessSnapshot struct {
 func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdentity, orgIDs ...string) (AccessSnapshot, error) {
 	u, err := s.users.GetByID(ctx, id.ClerkUserID)
 	if err != nil || u.Email == "" || u.Name == "" {
-		email, name := id.Email, id.Name
-		if (email == "" || name == "") && s.clerk != nil && s.cfg.ClerkSecretKey != "" {
-			if cEmail, cName, fetchErr := s.clerk.FetchUserProfile(ctx, id.ClerkUserID); fetchErr == nil {
-				if email == "" {
-					email = cEmail
-				}
-				if name == "" {
-					name = cName
+		res, sfErr, _ := s.jitGroup.Do(id.ClerkUserID, func() (any, error) {
+			started := time.Now()
+			email, name := id.Email, id.Name
+			if (email == "" || name == "") && s.clerk != nil && s.cfg.ClerkSecretKey != "" {
+				apiCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				cEmail, cName, fetchErr := s.clerk.FetchUserProfile(apiCtx, id.ClerkUserID)
+				cancel()
+				if fetchErr == nil {
+					if email == "" {
+						email = cEmail
+					}
+					if name == "" {
+						name = cName
+					}
 				}
 			}
+			if _, upsertErr := s.users.UpsertClerkIdentity(ctx, id.ClerkUserID, email, name, "", id.EmailVerified, time.Now().UTC()); upsertErr != nil {
+				slog.Warn("clerk_jit_sync",
+					slog.String("clerk_user_id", id.ClerkUserID),
+					slog.String("sync_source", "jit"),
+					slog.String("outcome", "failed"),
+					slog.Int64("duration_ms", time.Since(started).Milliseconds()),
+				)
+				return domain.User{}, upsertErr
+			}
+			synced, getErr := s.users.GetByID(ctx, id.ClerkUserID)
+			if getErr == nil {
+				slog.Info("clerk_jit_sync",
+					slog.String("clerk_user_id", id.ClerkUserID),
+					slog.String("sync_source", "jit"),
+					slog.String("outcome", "synced"),
+					slog.Int64("duration_ms", time.Since(started).Milliseconds()),
+				)
+			}
+			return synced, getErr
+		})
+		if sfErr != nil {
+			return AccessSnapshot{}, sfErr
 		}
-		if err != nil || (email != "" && u.Email == "") || (name != "" && u.Name == "") {
-			if upsertErr := s.users.UpsertFromWebhook(ctx, id.ClerkUserID, email, name, time.Now().UTC()); upsertErr != nil {
-				return AccessSnapshot{}, upsertErr
-			}
-			u, err = s.users.GetByID(ctx, id.ClerkUserID)
-			if err != nil {
-				return AccessSnapshot{}, err
-			}
+		if synced, ok := res.(domain.User); ok && synced.ID != "" {
+			u = synced
 		}
 	}
 	if u.IsSuspended {

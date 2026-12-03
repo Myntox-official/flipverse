@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -56,13 +57,23 @@ func (r *UserRepo) GetByID(ctx context.Context, userID string) (domain.User, err
 
 // UpsertFromWebhook performs an idempotent UPSERT guarded by updated_at so stale events never overwrite newer state.
 func (r *UserRepo) UpsertFromWebhook(ctx context.Context, userID, email, name string, updatedAt time.Time) error {
+	_, err := r.UpsertClerkIdentity(ctx, userID, email, name, "", false, updatedAt)
+	return err
+}
+
+// UpsertClerkIdentity syncs Clerk-owned identity fields without overwriting Neon-owned entitlements (plan, role, status).
+// Returns applied=false when a newer clerk_updated_at already exists or the user is soft-deleted.
+func (r *UserRepo) UpsertClerkIdentity(ctx context.Context, userID, email, name, avatarURL string, emailVerified bool, clerkUpdatedAt time.Time) (bool, error) {
+	normEmail := strings.ToLower(strings.TrimSpace(email))
+	normName := strings.TrimSpace(name)
+	normAvatar := strings.TrimSpace(avatarURL)
 	conn := r.txm.Conn(ctx)
 	if conn == nil {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		existing, ok := r.users[userID]
-		if ok && existing.UpdatedAt.After(updatedAt) {
-			return nil
+		if ok && existing.UpdatedAt.After(clerkUpdatedAt) {
+			return false, nil
 		}
 		if !ok {
 			existing = domain.User{
@@ -70,27 +81,66 @@ func (r *UserRepo) UpsertFromWebhook(ctx context.Context, userID, email, name st
 				Role:          domain.RoleViewer,
 				Plan:          domain.PlanFree,
 				BillingStatus: "free",
-				CreatedAt:     updatedAt,
+				CreatedAt:     clerkUpdatedAt,
 			}
 		}
-		existing.Email = email
-		existing.Name = name
-		existing.UpdatedAt = updatedAt
+		if normEmail != "" {
+			existing.Email = normEmail
+		}
+		if normName != "" {
+			existing.Name = normName
+		}
+		existing.UpdatedAt = clerkUpdatedAt
 		r.users[userID] = existing
-		return nil
+		return true, nil
 	}
 
-	_, err := conn.Exec(ctx, `
-		INSERT INTO public.profiles (id, email, full_name, updated_at)
-		VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4)
+	tag, err := conn.Exec(ctx, `
+		INSERT INTO public.profiles (id, email, full_name, avatar_url, email_verified, clerk_updated_at, last_synced_at, updated_at)
+		VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), $5, $6, now(), $6)
 		ON CONFLICT (id) DO UPDATE SET
-		  email = COALESCE(NULLIF(EXCLUDED.email, ''), public.profiles.email),
-		  full_name = COALESCE(NULLIF(EXCLUDED.full_name, ''), public.profiles.full_name),
-		  updated_at = EXCLUDED.updated_at
-		WHERE public.profiles.deleted_at IS NULL AND public.profiles.updated_at <= EXCLUDED.updated_at`,
-		userID, email, name, updatedAt,
+		  email          = COALESCE(NULLIF(EXCLUDED.email, ''), public.profiles.email),
+		  full_name      = COALESCE(NULLIF(EXCLUDED.full_name, ''), public.profiles.full_name),
+		  avatar_url     = COALESCE(NULLIF(EXCLUDED.avatar_url, ''), public.profiles.avatar_url),
+		  email_verified = public.profiles.email_verified OR EXCLUDED.email_verified,
+		  clerk_updated_at = EXCLUDED.clerk_updated_at,
+		  last_synced_at = now(),
+		  updated_at     = EXCLUDED.updated_at
+		WHERE public.profiles.deleted_at IS NULL
+		  AND (public.profiles.clerk_updated_at IS NULL OR public.profiles.clerk_updated_at <= EXCLUDED.clerk_updated_at)`,
+		userID, normEmail, normName, normAvatar, emailVerified, clerkUpdatedAt,
 	)
-	return postgres.MapError(err, "")
+	if err != nil {
+		return false, postgres.MapError(err, "")
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// SoftDeleteUser soft-deletes a Clerk-deleted user and revokes active workspace memberships.
+func (r *UserRepo) SoftDeleteUser(ctx context.Context, userID string) error {
+	conn := r.txm.Conn(ctx)
+	if conn == nil {
+		r.mu.Lock()
+		if u, ok := r.users[userID]; ok {
+			u.IsSuspended = true
+			r.users[userID] = u
+		}
+		r.mu.Unlock()
+		return nil
+	}
+	if _, err := conn.Exec(ctx,
+		`UPDATE public.profiles SET deleted_at = now(), is_suspended = true, last_synced_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL`,
+		userID,
+	); err != nil {
+		return postgres.MapError(err, "")
+	}
+	if _, err := conn.Exec(ctx,
+		`UPDATE public.workspace_members SET status = 'suspended' WHERE user_id = $1 AND status = 'active'`,
+		userID,
+	); err != nil {
+		return postgres.MapError(err, "")
+	}
+	return nil
 }
 
 // SuspendOrDeleteUser marks a profile suspended and deletes owned data when requested.

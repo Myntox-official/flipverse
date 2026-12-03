@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"log/slog"
+	"strings"
 	"time"
 
+	"flipbook/server-go/internal/domain"
 	"flipbook/server-go/internal/platform/clerk"
 	"flipbook/server-go/internal/repository"
 )
@@ -55,20 +58,48 @@ func extractFullName(data map[string]any) string {
 	return last
 }
 
-// ProcessClerkEvent applies user.created / user.updated / user.deleted atomically with svix-id deduplication.
+func extractEmailVerified(data map[string]any) bool {
+	if arr, ok := data["email_addresses"].([]any); ok && len(arr) > 0 {
+		if first, ok := arr[0].(map[string]any); ok {
+			if ver, ok := first["verification"].(map[string]any); ok {
+				if status, _ := ver["status"].(string); status == "verified" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func mapClerkOrgRole(raw string) domain.Role {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "org:admin", "admin":
+		return domain.RoleAdmin
+	case "org:editor", "editor", "basic_member", "org:member":
+		return domain.RoleEditor
+	default:
+		return domain.RoleViewer
+	}
+}
+
+// ProcessClerkEvent applies Clerk user, organization, membership, and session events atomically with svix-id deduplication.
 // On processing error, the event is recorded in webhook_dead_letters outside the aborted transaction.
 func (s *WebhookService) ProcessClerkEvent(ctx context.Context, evt clerk.WebhookEvent) (bool, error) {
+	started := time.Now()
 	processed := false
+	outcome := "processed"
+	entityID, _ := evt.Data["id"].(string)
+
 	err := s.txm.WithTx(ctx, func(txCtx context.Context) error {
 		acquired, err := s.ledger.TryAcquire(txCtx, evt.SvixID, evt.Type, evt.Timestamp)
 		if err != nil {
 			return err
 		}
 		if !acquired {
+			outcome = "duplicate_ignored"
 			return nil
 		}
 
-		userID, _ := evt.Data["id"].(string)
 		eventTime := time.Now().UTC()
 		if evt.Timestamp > 0 {
 			eventTime = time.UnixMilli(evt.Timestamp).UTC()
@@ -78,32 +109,114 @@ func (s *WebhookService) ProcessClerkEvent(ctx context.Context, evt clerk.Webhoo
 
 		switch evt.Type {
 		case "user.created", "user.updated":
-			if userID != "" {
+			if entityID != "" {
 				email := extractPrimaryEmail(evt.Data)
 				name := extractFullName(evt.Data)
-				if err := s.users.UpsertFromWebhook(txCtx, userID, email, name, eventTime); err != nil {
+				avatarURL, _ := evt.Data["image_url"].(string)
+				emailVerified := extractEmailVerified(evt.Data)
+				applied, err := s.users.UpsertClerkIdentity(txCtx, entityID, email, name, avatarURL, emailVerified, eventTime)
+				if err != nil {
 					return err
 				}
+				if !applied {
+					outcome = "ignored_stale"
+				}
 				if s.workspaces != nil {
-					if _, _, err := s.workspaces.EnsurePersonal(txCtx, userID, email, name); err != nil {
+					if _, _, err := s.workspaces.EnsurePersonal(txCtx, entityID, email, name); err != nil {
 						return err
 					}
 				}
 			}
 		case "user.deleted":
-			if userID != "" {
-				if err := s.users.SuspendUser(txCtx, userID); err != nil {
+			if entityID != "" {
+				if err := s.users.SoftDeleteUser(txCtx, entityID); err != nil {
 					return err
 				}
 			}
+		case "organization.created", "organization.updated":
+			if s.workspaces != nil && entityID != "" {
+				orgName, _ := evt.Data["name"].(string)
+				orgSlug, _ := evt.Data["slug"].(string)
+				createdBy, _ := evt.Data["created_by"].(string)
+				if orgSlug == "" {
+					orgSlug = "org-" + strings.ToLower(entityID)
+				}
+				if orgName == "" {
+					orgName = "Enterprise Workspace"
+				}
+				if createdBy != "" {
+					if _, _, err := s.workspaces.EnsureEnterpriseForOrg(txCtx, entityID, orgName, orgSlug, createdBy); err != nil {
+						return err
+					}
+				}
+			}
+		case "organization.deleted":
+			if s.workspaces != nil && entityID != "" {
+				if err := s.workspaces.SoftDeleteByClerkOrgID(txCtx, entityID); err != nil {
+					return err
+				}
+			}
+		case "organizationMembership.created", "organizationMembership.updated":
+			if s.workspaces != nil {
+				orgMap, _ := evt.Data["organization"].(map[string]any)
+				pubUser, _ := evt.Data["public_user_data"].(map[string]any)
+				clerkOrgID, _ := orgMap["id"].(string)
+				memberUserID, _ := pubUser["user_id"].(string)
+				memberEmail, _ := pubUser["identifier"].(string)
+				roleRaw, _ := evt.Data["role"].(string)
+				if clerkOrgID != "" && memberUserID != "" {
+					if err := s.workspaces.SyncClerkMembership(txCtx, clerkOrgID, memberUserID, memberEmail, mapClerkOrgRole(roleRaw)); err != nil {
+						return err
+					}
+				}
+			}
+		case "organizationMembership.deleted":
+			if s.workspaces != nil {
+				orgMap, _ := evt.Data["organization"].(map[string]any)
+				pubUser, _ := evt.Data["public_user_data"].(map[string]any)
+				clerkOrgID, _ := orgMap["id"].(string)
+				memberUserID, _ := pubUser["user_id"].(string)
+				if clerkOrgID != "" && memberUserID != "" {
+					if err := s.workspaces.RevokeClerkMembership(txCtx, clerkOrgID, memberUserID); err != nil {
+						return err
+					}
+				}
+			}
+		case "session.revoked", "session.removed":
+			// Recorded in structured audit log below
+			outcome = "session_revoked_logged"
 		}
-		processed = true
+
+		ledgerStatus := "processed"
+		if outcome == "ignored_stale" {
+			ledgerStatus = "ignored_stale"
+		}
+		_ = s.ledger.MarkStatus(txCtx, evt.SvixID, entityID, evt.PayloadHash, ledgerStatus, "")
+		processed = outcome != "duplicate_ignored"
 		return nil
 	})
+
 	if err != nil {
 		_ = s.ledger.RecordDeadLetter(ctx, "clerk", evt.SvixID, evt.Type, evt.Data, err.Error())
+		slog.Error("clerk_webhook_sync",
+			slog.String("svix_id", evt.SvixID),
+			slog.String("event_type", evt.Type),
+			slog.String("clerk_entity_id", entityID),
+			slog.String("sync_source", "webhook"),
+			slog.String("outcome", "failed"),
+			slog.Int64("duration_ms", time.Since(started).Milliseconds()),
+		)
 		return false, err
 	}
+
+	slog.Info("clerk_webhook_sync",
+		slog.String("svix_id", evt.SvixID),
+		slog.String("event_type", evt.Type),
+		slog.String("clerk_entity_id", entityID),
+		slog.String("sync_source", "webhook"),
+		slog.String("outcome", outcome),
+		slog.Int64("duration_ms", time.Since(started).Milliseconds()),
+	)
 	return processed, nil
 }
 
