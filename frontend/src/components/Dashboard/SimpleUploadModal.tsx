@@ -18,6 +18,8 @@ import { validatePdfFile } from '../../utils/fileValidation';
 import { hasValidPdfMagicBytes } from '../../lib/security';
 import { getErrorMessage } from '../../utils/errors';
 import { TACTILE_FOLDER_PALETTE, getTactileColorSpec } from '../collections/TactileFolderIcon';
+import { AnimatedUploadCloudIcon } from '../icons/flipverse-icons';
+import { useAnimatedIcon } from '../icons/motion-icon-kit';
 
 const STARTER_CATEGORIES: Array<{ name: string; color: CollectionColor }> = [
   { name: 'Guides', color: 'blue' },
@@ -77,6 +79,7 @@ export const SimpleUploadModal: React.FC<SimpleUploadModalProps> = ({
   const abortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const { iconRef: uploadIconRef, bindParent: bindUploadDropzone } = useAnimatedIcon();
 
   // Step 2 state
   const [book, setBook] = useState<Flipbook | null>(initialBook);
@@ -425,6 +428,7 @@ export const SimpleUploadModal: React.FC<SimpleUploadModalProps> = ({
                 </div>
               ) : (
                 <div
+                  {...bindUploadDropzone}
                   onDragOver={(e) => {
                     e.preventDefault();
                     setIsDragOver(true);
@@ -453,7 +457,7 @@ export const SimpleUploadModal: React.FC<SimpleUploadModalProps> = ({
                     }}
                     className="hidden"
                   />
-                  <UploadCloud className="w-10 h-10 text-[#0145F2] mx-auto mb-3" />
+                  <AnimatedUploadCloudIcon ref={uploadIconRef} size={40} className="text-[#0145F2] mx-auto mb-3" />
                   <p className="font-extrabold text-sm text-[#0F172A]">Drop PDF here or Browse Files</p>
                   <p className="text-xs text-[#64748B] mt-1">Valid PDF up to 100 MB · Instant cloud upload</p>
                 </div>

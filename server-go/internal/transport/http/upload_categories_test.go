@@ -197,4 +197,24 @@ func TestUploadPresignCompleteCategoriesAndOrganize(t *testing.T) {
 	if listRec.Code != http.StatusOK || !bytes.Contains(listRec.Body.Bytes(), []byte("Physics Guide Updated")) {
 		t.Fatalf("expected ebook preserved after category delete, got %d: %s", listRec.Code, listRec.Body.String())
 	}
+
+	// 7. Route-table verification: confirm every Upload Ebook modal & category route is registered (never 404)
+	routeChecks := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/api/ebooks/uploads/presign"},
+		{http.MethodPost, "/api/ebooks/uploads/complete"},
+		{http.MethodPatch, "/api/ebooks/" + completeResp.Ebook.ID + "/organize"},
+		{http.MethodGet, "/api/categories"},
+		{http.MethodPost, "/api/categories"},
+		{http.MethodPatch, "/api/categories/" + cat.ID},
+		{http.MethodDelete, "/api/categories/" + cat.ID},
+	}
+	for _, rc := range routeChecks {
+		rec := doReq(rc.method, rc.path, "", "{}")
+		if rec.Code == http.StatusNotFound || rec.Code == http.StatusMethodNotAllowed {
+			t.Fatalf("route %s %s is not registered (got %d: %s)", rc.method, rc.path, rec.Code, rec.Body.String())
+		}
+	}
 }
