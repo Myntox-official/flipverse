@@ -121,10 +121,7 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 		plan = u.Plan
 	}
 
-	perms := []string{"ebook:read", "ebook:generate", "ebook:edit"}
-	if plan == domain.PlanEnterprise && u.Role == domain.RoleViewer {
-		perms = []string{"ebook:read"}
-	}
+	perms := effectivePermissionsForPlanAndRole(plan, u.Role)
 
 	var dailyLimit any = 0
 	var maxLifetimeEbooks any = 3
@@ -217,4 +214,31 @@ func (s *AuthService) DeleteAccount(ctx context.Context, clerkUserID string) err
 		}
 	}
 	return nil
+}
+
+// effectivePermissionsForPlanAndRole returns the canonical frontend capability keys
+// for the user's effective plan and role.
+func effectivePermissionsForPlanAndRole(plan domain.Plan, role domain.Role) []string {
+	if role == domain.RoleViewer {
+		return []string{"ebook:view"}
+	}
+	switch plan {
+	case domain.PlanEnterprise:
+		if role == domain.RoleAdmin {
+			return []string{
+				"ebook:view",
+				"ebook:generate",
+				"ebook:edit",
+				"ebook:delete",
+				"ebook:share",
+				"org:create",
+				"org:manage_members",
+			}
+		}
+		return []string{"ebook:view", "ebook:generate", "ebook:edit", "ebook:delete", "ebook:share"}
+	case domain.PlanStandard:
+		return []string{"ebook:view", "ebook:generate", "ebook:edit", "ebook:delete", "ebook:share"}
+	default:
+		return []string{"ebook:view", "ebook:generate", "ebook:edit", "ebook:delete"}
+	}
 }

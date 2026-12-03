@@ -18,6 +18,7 @@ import (
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/config"
+	"flipbook/server-go/internal/domain"
 	"flipbook/server-go/internal/platform/clerk"
 	"flipbook/server-go/internal/platform/postgres"
 	"flipbook/server-go/internal/repository"
@@ -365,6 +366,9 @@ func (h *PlatformHandler) CreateShareLink(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return err
 	}
+	if err := h.validateShareEntitlement(r.Context(), userID); err != nil {
+		return err
+	}
 	body, err := httpx.DecodeJSON[struct {
 		Label    string `json:"label"`
 		Passcode string `json:"passcode"`
@@ -399,6 +403,52 @@ func (h *PlatformHandler) CreateShareLink(w http.ResponseWriter, r *http.Request
 	h.shareLinks[tok] = link
 	h.mu.Unlock()
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"shareLink": sanitizeShareLink(link), "shareToken": tok, "shareUrl": "/s/" + tok})
+	return nil
+}
+
+func (h *PlatformHandler) validateShareEntitlement(ctx context.Context, userID string) error {
+	if h.txm == nil {
+		return nil
+	}
+	conn := h.txm.Conn(ctx)
+	if conn == nil {
+		return nil
+	}
+	var planStr, roleStr string
+	var isSuspended bool
+	err := conn.QueryRow(ctx,
+		`SELECT COALESCE(plan_tier, 'free'), COALESCE(role, 'viewer'), COALESCE(is_suspended, false)
+		 FROM public.profiles WHERE id = $1 LIMIT 1`, userID,
+	).Scan(&planStr, &roleStr, &isSuspended)
+	if err != nil {
+		return nil
+	}
+	if isSuspended {
+		return apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+	}
+	if domain.Role(roleStr) == domain.RoleViewer {
+		return apperr.Forbidden(apperr.CodeForbidden, "Viewers do not have permission to share this ebook.")
+	}
+	plan := domain.Plan(planStr)
+	if plan == domain.PlanFree {
+		return apperr.Forbidden(apperr.CodePlanUpgrade, "External sharing requires Standard or Enterprise plan.")
+	}
+	if plan == domain.PlanStandard {
+		today := time.Now().UTC().Format("2006-01-02")
+		h.mu.RLock()
+		usedToday := 0
+		for _, l := range h.shareLinks {
+			if l["createdBy"] == userID {
+				if ts, ok := l["createdAt"].(string); ok && strings.HasPrefix(ts, today) {
+					usedToday++
+				}
+			}
+		}
+		h.mu.RUnlock()
+		if usedToday >= 20 {
+			return apperr.Forbidden(apperr.CodeQuotaExceeded, "Daily share limit (20/day) reached on Standard plan.")
+		}
+	}
 	return nil
 }
 

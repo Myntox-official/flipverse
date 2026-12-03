@@ -171,3 +171,29 @@ func TestAuthService_GetAccessSnapshotAutoProvisionsProfileAndWorkspace(t *testi
 		t.Fatalf("expected personal workspace persisted, got %+v err=%v", list, err)
 	}
 }
+
+func TestEffectivePermissionsForPlanAndRole(t *testing.T) {
+	has := func(perms []string, target string) bool {
+		for _, p := range perms {
+			if p == target {
+				return true
+			}
+		}
+		return false
+	}
+
+	viewer := effectivePermissionsForPlanAndRole(domain.PlanFree, domain.RoleViewer)
+	if !has(viewer, "ebook:view") || has(viewer, "ebook:share") || has(viewer, "ebook:edit") {
+		t.Fatalf("unexpected viewer perms: %v", viewer)
+	}
+
+	standard := effectivePermissionsForPlanAndRole(domain.PlanStandard, domain.RoleEditor)
+	if !has(standard, "ebook:share") || !has(standard, "ebook:delete") || has(standard, "org:create") {
+		t.Fatalf("unexpected standard perms: %v", standard)
+	}
+
+	entAdmin := effectivePermissionsForPlanAndRole(domain.PlanEnterprise, domain.RoleAdmin)
+	if !has(entAdmin, "ebook:share") || !has(entAdmin, "org:create") || !has(entAdmin, "org:manage_members") {
+		t.Fatalf("unexpected enterprise admin perms: %v", entAdmin)
+	}
+}
