@@ -253,7 +253,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         if (sortBy === 'oldest') return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
         return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
       });
-  }, [sectionBooks, activeOrg, activeSection, statusFilter, debouncedSearch, sortBy]);
+  }, [sectionBooks, activeOrg, activeSection, activeCollectionId, statusFilter, debouncedSearch, sortBy]);
 
   const freeLimitReached = Boolean(
     !activeOrg &&

@@ -365,6 +365,13 @@ func (r *SharingRepo) Create(ctx context.Context, in CreateShareInput) (domain.S
 
 // ListForResource returns active share links for a resource owned by caller.
 func (r *SharingRepo) ListForResource(ctx context.Context, userID, orgID string, rType domain.ShareResourceType, rID string) ([]domain.ShareLink, error) {
+	_, _, isSuspended, err := r.resolvePlanAndRole(ctx, userID, orgID)
+	if err != nil {
+		return nil, err
+	}
+	if isSuspended {
+		return nil, apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+	}
 	if err := r.verifyResourceOwnership(ctx, userID, orgID, rType, rID); err != nil {
 		return nil, err
 	}
@@ -424,8 +431,18 @@ func (r *SharingRepo) ListForResource(ctx context.Context, userID, orgID string,
 	return out, postgres.MapError(rows.Err(), "")
 }
 
-// Revoke marks an active share link as revoked after ownership verification.
+// Revoke marks an active share link as revoked after ownership and RBAC verification.
 func (r *SharingRepo) Revoke(ctx context.Context, userID, orgID, linkID string) error {
+	_, role, isSuspended, err := r.resolvePlanAndRole(ctx, userID, orgID)
+	if err != nil {
+		return err
+	}
+	if isSuspended {
+		return apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+	}
+	if role == domain.RoleViewer {
+		return apperr.Forbidden(apperr.CodeForbidden, "Viewers do not have permission to revoke share links.")
+	}
 	conn := r.txm.Conn(ctx)
 	if conn == nil {
 		r.mu.Lock()
