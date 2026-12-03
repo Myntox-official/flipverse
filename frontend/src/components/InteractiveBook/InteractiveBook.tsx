@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, RotateCcw, Volume2, VolumeX, Sparkles, Layers } from 'lucide-react';
-import { PagePeelCorner } from './PagePeelCorner';
 
 export interface InteractiveBookProps {
 
@@ -488,13 +487,14 @@ export const InteractiveBook: React.FC<InteractiveBookProps> = ({
                   />
 
                   {index === flippedCount && (
-                    <PagePeelCorner
-                      side="right"
-                      isCover={isCover}
-                      ariaLabel={isCover ? 'Open flipbook' : 'Turn to next page'}
-                      onActivate={flipNext}
-                      cardHovered={cardHovered}
-                      cornerRadiusPx={8}
+                    <button
+                      type="button"
+                      aria-label={isCover ? 'Open flipbook' : 'Turn to next page'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        flipNext();
+                      }}
+                      className="absolute bottom-0 right-0 z-20 w-12 h-12 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] rounded-tl-lg"
                     />
                   )}
                 </div>
@@ -531,13 +531,14 @@ export const InteractiveBook: React.FC<InteractiveBookProps> = ({
                   />
 
                   {index === flippedCount - 1 && (
-                    <PagePeelCorner
-                      side="left"
-                      isCover={false}
-                      ariaLabel="Turn to previous page"
-                      onActivate={flipPrev}
-                      cardHovered={cardHovered}
-                      cornerRadiusPx={8}
+                    <button
+                      type="button"
+                      aria-label="Turn to previous page"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        flipPrev();
+                      }}
+                      className="absolute bottom-0 left-0 z-20 w-12 h-12 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] rounded-tr-lg"
                     />
                   )}
                 </div>

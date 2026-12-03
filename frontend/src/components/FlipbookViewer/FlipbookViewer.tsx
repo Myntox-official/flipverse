@@ -29,7 +29,11 @@ import { AiDrawer } from './AiDrawer';
 import { TurnstileWidget } from '../Common/TurnstileWidget';
 import { computeSpreadPair, computeSpreadDimensions, computeSinglePageDimensions } from '../../utils/spreadLayout';
 import { BookPageTurnStage, type PageTurnAnimationState } from './BookPageTurnStage';
-import { PagePeelCorner } from '../InteractiveBook/PagePeelCorner';
+import {
+  NaturalPageTurnCanvas,
+  type NaturalPageTurnHandle,
+  type PageSlotMeta
+} from '../reader/NaturalPageTurnCanvas';
 import { usePredecodedPages } from '../../hooks/usePredecodedPages';
 import {
   computeVisiblePageWindow,
@@ -265,6 +269,8 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   const flipIdRef = useRef<number>(0);
   const completedFlipIdRef = useRef<number>(0);
   const queuedStepsRef = useRef<number>(0);
+  const naturalCurlRef = useRef<NaturalPageTurnHandle | null>(null);
+  const [isCanvasCurling, setIsCanvasCurling] = useState(false);
 
   const rawMode = sourceFlipbook.styleConfig?.pageEffect?.mode;
   const legacyEffect = flipbook.settings.lookAndFeel.flipEffect;
@@ -283,6 +289,20 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     : (detectedPageRatio ?? (1 / 1.414));
 
   const viewportRef = useRef<HTMLDivElement>(null);
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1280
+  );
+  const usesNaturalCurlCanvas =
+    flipEffect !== 'webgl' &&
+    (flipEffect === 'magazine' ||
+      flipEffect === 'book' ||
+      flipEffect === 'hardcover_3d' ||
+      flipEffect === 'realistic_curl' ||
+      flipEffect === 'album' ||
+      flipEffect === 'one_page' ||
+      flipEffect === 'onepage');
+  const effectiveSinglePage = isSinglePageMode || (usesNaturalCurlCanvas && viewportWidth < 768);
+
   const [bookSize, setBookSize] = useState<{ width: number; height: number }>({
     width: 800,
     height: Math.round(800 / (2 / 1.414))
@@ -295,13 +315,16 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
+      setViewportWidth(rect.width);
 
       const horizontalPad = rect.width < 640 ? 28 : 96;
       const verticalPad = rect.height < 500 ? 24 : 48;
       const availW = Math.max(240, rect.width - horizontalPad);
       const availH = Math.max(160, rect.height - verticalPad);
 
-      if (isSinglePageMode) {
+      const use1P =
+        isSinglePageMode || (usesNaturalCurlCanvas && rect.width < 768);
+      if (use1P) {
         setBookSize(computeSinglePageDimensions(availW, availH, pageRatio));
       } else {
         setBookSize(computeSpreadDimensions(availW, availH, pageRatio));
@@ -312,7 +335,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [pageRatio, isSinglePageMode]);
+  }, [pageRatio, isSinglePageMode, usesNaturalCurlCanvas]);
 
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -440,12 +463,12 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   }, [readerMode, currentPage, effectiveLeadConfig, leadCaptured]);
 
   const computeSpread = useCallback((page: number): [number | null, number | null] => {
-    if (isSinglePageMode) {
+    if (effectiveSinglePage) {
       const bounded = Math.max(1, Math.min(totalPages, page));
       return [bounded, null];
     }
     return computeSpreadPair(page, totalPages);
-  }, [totalPages, isSinglePageMode]);
+  }, [totalPages, effectiveSinglePage]);
 
   useEffect(() => {
     if (!isUnlocked || isEditorPreview) return;
@@ -616,11 +639,15 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   ]);
 
   const nextPage = useCallback(() => {
+    if (usesNaturalCurlCanvas && naturalCurlRef.current) {
+      naturalCurlRef.current.turnNext('bottom');
+      return;
+    }
     if (flipAnim) {
       queuedStepsRef.current = Math.min(4, queuedStepsRef.current + 1);
       return;
     }
-    if (isSinglePageMode) {
+    if (effectiveSinglePage) {
       if (currentPage < totalPages) goToPage(currentPage + 1);
       return;
     }
@@ -629,14 +656,18 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     if (nextLeft <= totalPages) {
       goToPage(nextLeft);
     }
-  }, [computeSpread, currentPage, totalPages, goToPage, flipAnim, isSinglePageMode]);
+  }, [computeSpread, currentPage, totalPages, goToPage, flipAnim, effectiveSinglePage, usesNaturalCurlCanvas]);
 
   const prevPage = useCallback(() => {
+    if (usesNaturalCurlCanvas && naturalCurlRef.current) {
+      naturalCurlRef.current.turnPrev('bottom');
+      return;
+    }
     if (flipAnim) {
       queuedStepsRef.current = Math.max(-4, queuedStepsRef.current - 1);
       return;
     }
-    if (isSinglePageMode) {
+    if (effectiveSinglePage) {
       if (currentPage > 1) goToPage(currentPage - 1);
       return;
     }
@@ -644,7 +675,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     if ((currentLeft ?? 1) > 1) {
       goToPage(Math.max(1, (currentLeft ?? 1) - 2));
     }
-  }, [computeSpread, currentPage, goToPage, flipAnim, isSinglePageMode]);
+  }, [computeSpread, currentPage, goToPage, flipAnim, effectiveSinglePage, usesNaturalCurlCanvas]);
 
   useEffect(() => {
     if (flipAnim || queuedStepsRef.current === 0) return;
@@ -1023,8 +1054,8 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   };
 
   const [currentLeft, currentRight] = computeSpread(currentPage);
-  const canGoPrev = isSinglePageMode ? currentPage > 1 : (currentLeft ?? 1) > 1;
-  const canGoNext = isSinglePageMode ? currentPage < totalPages : (currentLeft ?? 1) + 2 <= totalPages;
+  const canGoPrev = effectiveSinglePage ? currentPage > 1 : (currentLeft ?? 1) > 1;
+  const canGoNext = effectiveSinglePage ? currentPage < totalPages : (currentLeft ?? 1) + 2 <= totalPages;
 
   const renderPage = (
     pageNum: number | null,
@@ -1140,27 +1171,6 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           </button>
         )}
 
-        {flipbook.settings.lookAndFeel.cornerCurl && !isTurningSheet && (
-          <>
-            {(isLeft || side === 'single') && canGoPrev && (
-              <PagePeelCorner
-                side="left"
-                ariaLabel="Turn to previous page"
-                onActivate={prevPage}
-                cornerRadiusPx={8}
-              />
-            )}
-            {!isLeft && canGoNext && (
-              <PagePeelCorner
-                side="right"
-                ariaLabel="Turn to next page"
-                onActivate={nextPage}
-                cornerRadiusPx={8}
-              />
-            )}
-          </>
-        )}
-
         {!isTurningSheet && pageInteractions.map(interaction => {
           const label = String(interaction.payload?.label ?? interaction.payload?.caption ?? '');
           return (
@@ -1241,6 +1251,113 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           </div>
         ))}
       </div>
+    );
+  };
+
+  const renderInteractiveOverlay = (pageNum: number | null) => {
+    if (!pageNum) return null;
+    const pageMeta = pageMetaByNumber.get(pageNum);
+    const pageId = pageMeta?.pageId ?? `page-${pageNum}`;
+    const pageInteractions = (flipbook.interactions || []).filter((i) => i.pageId === pageId);
+    const isBookmarked = bookmarks.includes(pageNum);
+
+    return (
+      <>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            toggleBookmark(pageNum);
+          }}
+          title={isBookmarked ? 'Remove Bookmark' : 'Bookmark this page'}
+          className="pointer-events-auto absolute top-3 right-3 z-20 p-2 rounded-lg bg-[#FFFFFF]/95 hover:bg-[#E0E8FF] border border-[#DCE3EC] text-[#0A1128] transition shadow-card"
+        >
+          {isBookmarked ? (
+            <BookmarkCheck className="w-4 h-4 text-[#0145F2] fill-[#0145F2]" />
+          ) : (
+            <Bookmark className="w-4 h-4 text-[#5A657D] hover:text-[#0145F2]" />
+          )}
+        </button>
+
+        {pageInteractions.map((interaction) => {
+          const label = String(interaction.payload?.label ?? interaction.payload?.caption ?? '');
+          return (
+            <button
+              key={interaction.id}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleInteractionClick(interaction);
+              }}
+              aria-label={label || `${interaction.type} hotspot`}
+              title={label || interaction.type}
+              className="pointer-events-auto absolute rounded-lg border-2 border-[#0145F2] bg-[#E0E8FF]/65 hover:bg-[#E0E8FF]/90 flex items-center justify-center transition-all hover:scale-[1.03] shadow-card group"
+              style={{
+                left: `${interaction.xPct}%`,
+                top: `${interaction.yPct}%`,
+                width: `${interaction.wPct}%`,
+                height: `${interaction.hPct}%`,
+                zIndex: 20 + (interaction.zIndex || 1)
+              }}
+            >
+              <span className="w-6 h-6 rounded-lg bg-[#0145F2] text-[#FFFFFF] flex items-center justify-center shadow-card">
+                {interaction.type === 'link' && <ExternalLink className="w-3.5 h-3.5" />}
+                {interaction.type === 'image' && <ImageIcon className="w-3.5 h-3.5" />}
+                {interaction.type === 'text' && <Type className="w-3.5 h-3.5" />}
+                {interaction.type === 'video' && <Play className="w-3.5 h-3.5 ml-0.5 fill-current" />}
+                {interaction.type === 'audio' && <Volume2 className="w-3.5 h-3.5" />}
+                {interaction.type === 'web' && <Globe className="w-3.5 h-3.5" />}
+              </span>
+              {label && (
+                <span className="absolute -bottom-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-[#FFFFFF] text-[#0A1128] border border-[#DCE3EC] text-[11px] font-medium px-2 py-1 rounded-lg shadow-card opacity-0 group-hover:opacity-100 transition pointer-events-none z-30">
+                  {label}
+                </span>
+              )}
+            </button>
+          );
+        })}
+
+        {flipbook.hotspots[pageNum]?.map((hs) => (
+          <div
+            key={hs.id}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleHotspotAction(hs);
+            }}
+            title={hs.tooltip || hs.title}
+            className="pointer-events-auto absolute z-20 cursor-pointer group transition-all duration-200"
+            style={{
+              left: `${hs.x}%`,
+              top: `${hs.y}%`,
+              width: `${hs.width}%`,
+              height: `${hs.height}%`
+            }}
+          >
+            <div className="w-full h-full rounded-lg border-2 border-[#0145F2] bg-[#E0E8FF]/60 hover:bg-[#E0E8FF]/85 flex items-center justify-center transition-all group-hover:scale-[1.02] shadow-card">
+              {hs.type === 'video' && (
+                <div className="w-8 h-8 rounded-lg bg-[#0145F2] text-[#FFFFFF] flex items-center justify-center shadow-card animate-pulse">
+                  <Play className="w-4 h-4 ml-0.5 fill-current" />
+                </div>
+              )}
+              {hs.type === 'link' && (
+                <div className="w-7 h-7 rounded-lg bg-[#0145F2] text-[#FFFFFF] flex items-center justify-center shadow-card">
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </div>
+              )}
+              {hs.type === 'audio' && (
+                <div className="w-7 h-7 rounded-lg bg-[#0035C0] text-[#FFFFFF] flex items-center justify-center shadow-card">
+                  <Volume2 className="w-3.5 h-3.5" />
+                </div>
+              )}
+            </div>
+            {hs.title && (
+              <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-[#FFFFFF] text-[#0A1128] border border-[#DCE3EC] text-[11px] font-medium px-2 py-1 rounded-lg shadow-card opacity-0 group-hover:opacity-100 transition pointer-events-none z-30">
+                {hs.title}
+              </div>
+            )}
+          </div>
+        ))}
+      </>
     );
   };
 
@@ -1443,30 +1560,89 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
               transformStyle: 'preserve-3d',
             }}
           >
-            <BookPageTurnStage
-              effectMode={flipEffect}
-              flipSpeedMs={flipSpeedMs}
-              hardCover={effectiveStyle.pageEffect.hardCover}
-              shadows={flipbook.settings.lookAndFeel.shadows}
-              readingDirection={effectiveStyle.pageEffect.readingDirection}
-              paperHardness={effectiveStyle.pageEffect.paperHardness}
-              paperFinish={effectiveStyle.pageEffect.paperFinish}
-              isSinglePage={isSinglePageMode}
-              currentPage={currentPage}
-              currentLeft={currentLeft}
-              currentRight={currentRight}
-              flipAnim={flipAnim}
-              slideDirection={transitionDirection}
-              transitionKey={isSinglePageMode ? `single-${currentPage}` : `spread-${currentLeft ?? 1}-${currentRight ?? 'end'}`}
-              canGoPrev={canGoPrev}
-              canGoNext={canGoNext}
-              onPrevSpread={prevPage}
-              onNextSpread={nextPage}
-              onFlipComplete={completeFlip}
-              renderPage={(pageNum, side, isTurningSheet) =>
-                renderPage(pageNum, side, isTurningSheet)
-              }
-            />
+            {usesNaturalCurlCanvas ? (
+              <div className="relative w-full h-full">
+                <NaturalPageTurnCanvas
+                  ref={naturalCurlRef}
+                  pageUrls={pageImageUrls}
+                  pageMeta={flipbook.pages.map((p): PageSlotMeta => {
+                    const meta = pageMetaByNumber.get(p.pageNumber);
+                    return {
+                      rotation: meta?.rotation ?? 0,
+                      isBlank: meta?.isBlank ?? false,
+                      label: meta?.label
+                    };
+                  })}
+                  spreadStartIndex={Math.max(0, (effectiveSinglePage ? currentPage : currentLeft ?? currentPage) - 1)}
+                  pageWidth={effectiveSinglePage ? bookSize.width : Math.round(bookSize.width / 2)}
+                  pageHeight={bookSize.height}
+                  flipSpeedMs={flipSpeedMs}
+                  paperHardness={
+                    effectiveStyle.pageEffect.paperHardness ??
+                    (flipEffect === 'magazine'
+                      ? 'soft'
+                      : flipEffect === 'album' || flipEffect === 'hardcover_3d'
+                        ? 'stiff'
+                        : 'medium')
+                  }
+                  paperFinish={effectiveStyle.pageEffect.paperFinish ?? 'satin'}
+                  hardcoverSpine={effectiveStyle.pageEffect.hardCover || flipEffect === 'hardcover_3d'}
+                  isSinglePage={effectiveSinglePage}
+                  readingDirection={effectiveStyle.pageEffect.readingDirection ?? 'ltr'}
+                  onSpreadChange={(nextIdx) => {
+                    const nextPageNum = Math.max(1, Math.min(totalPages, nextIdx + 1));
+                    completeFlip(++flipIdRef.current, nextPageNum);
+                  }}
+                  onFlipSound={() => {
+                    if (soundEnabled) sound.playPageFlip();
+                  }}
+                  onCurlingChange={setIsCanvasCurling}
+                />
+                {!isCanvasCurling && (
+                  <div className="absolute inset-0 pointer-events-none flex">
+                    {effectiveSinglePage ? (
+                      <div className="relative w-full h-full">
+                        {renderInteractiveOverlay(currentPage)}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="relative w-1/2 h-full">
+                          {renderInteractiveOverlay(currentLeft)}
+                        </div>
+                        <div className="relative w-1/2 h-full">
+                          {renderInteractiveOverlay(currentRight)}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <BookPageTurnStage
+                effectMode={flipEffect}
+                flipSpeedMs={flipSpeedMs}
+                hardCover={effectiveStyle.pageEffect.hardCover}
+                shadows={flipbook.settings.lookAndFeel.shadows}
+                readingDirection={effectiveStyle.pageEffect.readingDirection}
+                paperHardness={effectiveStyle.pageEffect.paperHardness}
+                paperFinish={effectiveStyle.pageEffect.paperFinish}
+                isSinglePage={isSinglePageMode}
+                currentPage={currentPage}
+                currentLeft={currentLeft}
+                currentRight={currentRight}
+                flipAnim={flipAnim}
+                slideDirection={transitionDirection}
+                transitionKey={isSinglePageMode ? `single-${currentPage}` : `spread-${currentLeft ?? 1}-${currentRight ?? 'end'}`}
+                canGoPrev={canGoPrev}
+                canGoNext={canGoNext}
+                onPrevSpread={prevPage}
+                onNextSpread={nextPage}
+                onFlipComplete={completeFlip}
+                renderPage={(pageNum, side, isTurningSheet) =>
+                  renderPage(pageNum, side, isTurningSheet)
+                }
+              />
+            )}
           </div>
         </div>
 

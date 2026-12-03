@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   ExternalLink,
@@ -16,7 +16,14 @@ import {
 } from '../icons/animated';
 import type { Flipbook, FlipbookPage } from '../../types';
 import { api } from '../../services/api';
+import { mergeStyleConfig } from '../../utils/editorDefaults';
+import { sound } from '../../services/soundEffects';
 import { resolvePageImageUrl } from '../../utils/lazyPageWindow';
+import { computeSpreadPair } from '../../utils/spreadLayout';
+import {
+  NaturalPageTurnCanvas,
+  type NaturalPageTurnHandle
+} from '../reader/NaturalPageTurnCanvas';
 import { getVisibilityMeta } from './FlipbookGrid';
 
 export interface QuickPreviewModalProps {
@@ -114,6 +121,16 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
   const [zoom, setZoom] = useState<ZoomMode>('fit');
   const [showThumbnails, setShowThumbnails] = useState(true);
   const [retryKey, setRetryKey] = useState(0);
+  const naturalCurlRef = useRef<NaturalPageTurnHandle | null>(null);
+  const [isNarrow, setIsNarrow] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsNarrow(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     setHydratedBook(flipbook);
@@ -144,14 +161,48 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
   const activeBook = hydratedBook || flipbook;
   const pages = useMemo(() => activeBook?.pages || [], [activeBook]);
   const totalPages = Math.max(1, pages.length || 1);
+  const effectiveStyle = useMemo(
+    () => (activeBook ? mergeStyleConfig(activeBook) : null),
+    [activeBook]
+  );
+  const pageUrls = useMemo(
+    () => pages.map((p) => resolvePageImageUrl(p, true)),
+    [pages]
+  );
+  const effectMode = effectiveStyle?.pageEffect.mode ?? 'magazine';
+  const usesSinglePage =
+    spreadMode === '1p' ||
+    effectMode === 'one_page' ||
+    effectMode === 'onepage' ||
+    isNarrow ||
+    totalPages === 1;
+  const usesNaturalCurl =
+    pages.length > 0 &&
+    (effectMode === 'magazine' ||
+      effectMode === 'book' ||
+      effectMode === 'hardcover_3d' ||
+      effectMode === 'realistic_curl' ||
+      effectMode === 'album' ||
+      effectMode === 'one_page' ||
+      effectMode === 'onepage');
+
+  const [leftPage, rightPage] = computeSpreadPair(currentPage, totalPages);
 
   const goPrev = useCallback(() => {
-    setCurrentPage((p) => Math.max(1, p - (spreadMode === '2p' && p > 2 ? 2 : 1)));
-  }, [spreadMode]);
+    if (usesNaturalCurl && naturalCurlRef.current) {
+      naturalCurlRef.current.turnPrev('bottom');
+      return;
+    }
+    setCurrentPage((p) => Math.max(1, p - (usesSinglePage ? 1 : 2)));
+  }, [usesNaturalCurl, usesSinglePage]);
 
   const goNext = useCallback(() => {
-    setCurrentPage((p) => Math.min(totalPages, p + (spreadMode === '2p' && p > 1 ? 2 : 1)));
-  }, [spreadMode, totalPages]);
+    if (usesNaturalCurl && naturalCurlRef.current) {
+      naturalCurlRef.current.turnNext('bottom');
+      return;
+    }
+    setCurrentPage((p) => Math.min(totalPages, p + (usesSinglePage ? 1 : 2)));
+  }, [usesNaturalCurl, usesSinglePage, totalPages]);
 
   useEffect(() => {
     if (!activeBook) return;
@@ -167,12 +218,11 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
   if (!activeBook) return null;
 
   const meta = getVisibilityMeta(activeBook);
-  const visiblePageNumbers =
-    spreadMode === '1p' || currentPage === 1 || totalPages === 1
-      ? [currentPage]
-      : currentPage + 1 <= totalPages
-        ? [currentPage, currentPage + 1]
-        : [currentPage];
+  const visiblePageNumbers = usesSinglePage
+    ? [currentPage]
+    : rightPage
+      ? [leftPage ?? 1, rightPage]
+      : [leftPage ?? 1];
 
   return (
     <div
@@ -263,16 +313,68 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
         </button>
 
         <div className="flex items-center justify-center gap-3 sm:gap-5">
-          {visiblePageNumbers.map((num) => (
-            <PageFrame
-              key={num}
-              page={pages[num - 1]}
-              pageNumber={num}
-              zoom={zoom}
-              retryKey={retryKey}
-              onRetry={() => setRetryKey((k) => k + 1)}
-            />
-          ))}
+          {usesNaturalCurl && pageUrls.some(Boolean) ? (
+            <div
+              style={{
+                width: usesSinglePage
+                  ? zoom === 'fit'
+                    ? 'min(82vw, 480px)'
+                    : `${Math.round(420 * (zoom / 100))}px`
+                  : zoom === 'fit'
+                    ? 'min(88vw, 920px)'
+                    : `${Math.round(840 * (zoom / 100))}px`,
+                height: usesSinglePage
+                  ? zoom === 'fit'
+                    ? 'min(66vh, 660px)'
+                    : `${Math.round(580 * (zoom / 100))}px`
+                  : zoom === 'fit'
+                    ? 'min(66vh, 620px)'
+                    : `${Math.round(560 * (zoom / 100))}px`
+              }}
+            >
+              <NaturalPageTurnCanvas
+                ref={naturalCurlRef}
+                pageUrls={pageUrls}
+                spreadStartIndex={Math.max(0, (usesSinglePage ? currentPage : leftPage ?? 1) - 1)}
+                pageWidth={460}
+                pageHeight={620}
+                flipSpeedMs={effectiveStyle?.pageEffect.flipSpeedMs ?? 620}
+                paperHardness={
+                  effectiveStyle?.pageEffect.paperHardness ??
+                  (effectMode === 'magazine'
+                    ? 'soft'
+                    : effectMode === 'album' || effectMode === 'hardcover_3d'
+                      ? 'stiff'
+                      : 'medium')
+                }
+                paperFinish={effectiveStyle?.pageEffect.paperFinish ?? 'satin'}
+                hardcoverSpine={Boolean(
+                  effectiveStyle?.pageEffect.hardCover || effectMode === 'hardcover_3d'
+                )}
+                isSinglePage={usesSinglePage}
+                readingDirection={effectiveStyle?.pageEffect.readingDirection ?? 'ltr'}
+                onSpreadChange={(nextIdx) =>
+                  setCurrentPage(Math.max(1, Math.min(totalPages, nextIdx + 1)))
+                }
+                onFlipSound={() => {
+                  if (effectiveStyle?.pageEffect.pageSoundEnabled ?? true) {
+                    sound.playPageFlip();
+                  }
+                }}
+              />
+            </div>
+          ) : (
+            visiblePageNumbers.map((num) => (
+              <PageFrame
+                key={num}
+                page={pages[num - 1]}
+                pageNumber={num}
+                zoom={zoom}
+                retryKey={retryKey}
+                onRetry={() => setRetryKey((k) => k + 1)}
+              />
+            ))
+          )}
         </div>
 
         <button

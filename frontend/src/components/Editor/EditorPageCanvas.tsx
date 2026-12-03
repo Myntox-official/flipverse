@@ -11,7 +11,11 @@ import type { FlipbookInteraction, InteractionType, PageManifestItem } from '../
 import { getErrorMessage } from '../../utils/errors';
 import { computeSinglePageDimensions, computeSpreadDimensions, computeSpreadPair } from '../../utils/spreadLayout';
 import { BookPageTurnStage, type PageTurnAnimationState } from '../FlipbookViewer/BookPageTurnStage';
-import { PagePeelCorner } from '../InteractiveBook/PagePeelCorner';
+import {
+  NaturalPageTurnCanvas,
+  type NaturalPageTurnHandle,
+  type PageSlotMeta
+} from '../reader/NaturalPageTurnCanvas';
 import { usePredecodedPages } from '../../hooks/usePredecodedPages';
 
 interface DragState {
@@ -165,6 +169,18 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
   const animIdRef = useRef(0);
   const completedAnimIdRef = useRef(0);
   const prevPageRef = useRef(currentPageNum);
+  const naturalCurlRef = useRef<NaturalPageTurnHandle | null>(null);
+  const suppressTurnEffectRef = useRef(false);
+  const [isCanvasCurling, setIsCanvasCurling] = useState(false);
+
+  const usesNaturalCurlCanvas =
+    effectMode === 'magazine' ||
+    effectMode === 'book' ||
+    effectMode === 'hardcover_3d' ||
+    effectMode === 'realistic_curl' ||
+    effectMode === 'album' ||
+    effectMode === 'one_page' ||
+    effectMode === 'onepage';
 
   const pageImageUrls = useMemo(
     () =>
@@ -190,13 +206,12 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
     if (prevPage === currentPageNum) return;
     prevPageRef.current = currentPageNum;
 
-    const uses3DLeafTurn =
-      !isSinglePage &&
-      (effectMode === 'magazine' ||
-        effectMode === 'book' ||
-        effectMode === 'hardcover_3d' ||
-        effectMode === 'realistic_curl' ||
-        effectMode === 'album');
+    if (suppressTurnEffectRef.current) {
+      suppressTurnEffectRef.current = false;
+      setDisplayPage(currentPageNum);
+      setFlipAnim(null);
+      return;
+    }
 
     const [fromLeft, fromRight] = computeSpreadPair(prevPage, totalPages);
     const [toLeft, toRight] = computeSpreadPair(currentPageNum, totalPages);
@@ -210,6 +225,28 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
 
     const direction: 'next' | 'prev' = currentPageNum > prevPage ? 'next' : 'prev';
     setSlideDirection(direction);
+
+    if (usesNaturalCurlCanvas && naturalCurlRef.current) {
+      const stepDelta = isSinglePage
+        ? currentPageNum - prevPage
+        : (toLeft ?? 1) - (fromLeft ?? 1);
+      const expectedStep = isSinglePage ? 1 : 2;
+      if (Math.abs(stepDelta) === expectedStep) {
+        if (stepDelta > 0) naturalCurlRef.current.turnNext('bottom');
+        else naturalCurlRef.current.turnPrev('bottom');
+        return;
+      }
+      setDisplayPage(currentPageNum);
+      return;
+    }
+
+    const uses3DLeafTurn =
+      !isSinglePage &&
+      (effectMode === 'magazine' ||
+        effectMode === 'book' ||
+        effectMode === 'hardcover_3d' ||
+        effectMode === 'realistic_curl' ||
+        effectMode === 'album');
 
     if (styleConfig.pageEffect.pageSoundEnabled) {
       sound.playPageFlip();
@@ -232,7 +269,14 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
       setFlipAnim(null);
       setDisplayPage(currentPageNum);
     }
-  }, [currentPageNum, totalPages, isSinglePage, effectMode, styleConfig.pageEffect.pageSoundEnabled]);
+  }, [
+    currentPageNum,
+    totalPages,
+    isSinglePage,
+    effectMode,
+    usesNaturalCurlCanvas,
+    styleConfig.pageEffect.pageSoundEnabled
+  ]);
 
   useEffect(() => {
     if (!flipAnim) return;
@@ -518,27 +562,72 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
               </div>
             );
           })}
+      </div>
+    );
+  };
 
-        {!isTurningSheet && !activeTool && (
-          <>
-            {(side === 'left' || side === 'single') && canStepPrev && onStepPrev && (
-              <PagePeelCorner
-                side="left"
-                ariaLabel="Turn to previous spread"
-                onActivate={onStepPrev}
-                cornerRadiusPx={8}
-              />
-            )}
-            {side !== 'left' && canStepNext && onStepNext && (
-              <PagePeelCorner
-                side="right"
-                ariaLabel="Turn to next spread"
-                onActivate={onStepNext}
-                cornerRadiusPx={8}
-              />
-            )}
-          </>
-        )}
+  const renderHotspotOverlay = (pageNum: number | null, side: 'left' | 'right' | 'single') => {
+    if (!pageNum) return null;
+    const pageIdx = pageNum - 1;
+    const page = pageManifest[pageIdx];
+    if (!page) return null;
+    const pageInteractions = interactions.filter((i) => i.pageId === page.pageId);
+    const isActivePage = pageIdx === currentPageIndex;
+
+    return (
+      <div
+        ref={(el) => {
+          pageElsRef.current[page.pageId] = el;
+        }}
+        onClick={activeTool ? (e) => void handlePageCanvasClick(e, page, pageIdx) : undefined}
+        className={`relative w-full h-full ${
+          activeTool ? 'pointer-events-auto cursor-crosshair ring-2 ring-inset ring-[#0145F2]/40' : 'pointer-events-none'
+        } ${isActivePage && !isSinglePage ? 'ring-2 ring-inset ring-[#0145F2]/30' : ''} ${
+          side === 'left' ? 'rounded-l-lg' : side === 'right' ? 'rounded-r-lg' : 'rounded-lg'
+        }`}
+      >
+        {pageInteractions.map((interaction) => {
+          const isSelected = interaction.id === selectedInteractionId;
+          const colorClass =
+            INTERACTION_COLORS[interaction.type] ?? 'border-slate-400 bg-slate-400/20 text-slate-700';
+
+          return (
+            <div
+              key={interaction.id}
+              onMouseDown={(e) => handleHotspotMouseDown(e, interaction, pageIdx)}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: 'absolute',
+                left: `${interaction.xPct}%`,
+                top: `${interaction.yPct}%`,
+                width: `${interaction.wPct}%`,
+                height: `${interaction.hPct}%`,
+                zIndex: 20 + interaction.zIndex
+              }}
+              className={`pointer-events-auto border-2 rounded-md cursor-grab flex items-start justify-start p-0.5 backdrop-blur-[1px] transition-shadow duration-150 ${colorClass} ${
+                isSelected
+                  ? 'ring-2 ring-offset-2 ring-[#0145F2] shadow-[0_8px_20px_rgba(1,69,242,0.22)]'
+                  : 'hover:shadow-md'
+              }`}
+            >
+              <span className="text-[9px] font-extrabold leading-none px-1 py-0.5 rounded bg-white/90 shadow-xs select-none truncate max-w-full">
+                {INTERACTION_LABELS[interaction.type]}
+                {String(interaction.payload?.label ?? interaction.payload?.title ?? '').trim()
+                  ? ` · ${String(interaction.payload?.label ?? interaction.payload?.title)}`
+                  : ''}
+              </span>
+
+              {isSelected && (
+                <div
+                  onMouseDown={(e) => handleResizeMouseDown(e, interaction)}
+                  style={{ position: 'absolute', bottom: -5, right: -5 }}
+                  title="Drag to resize hotspot"
+                  className="w-3.5 h-3.5 bg-[#0145F2] hover:scale-125 transition-transform rounded-full cursor-se-resize border-2 border-white shadow-sm"
+                />
+              )}
+            </div>
+          );
+        })}
       </div>
     );
   };
@@ -629,24 +718,88 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
         role="region"
         aria-label={pageLabel}
       >
-        <BookPageTurnStage
-          effectMode={effectMode}
-          flipSpeedMs={flipSpeedMs}
-          hardCover={styleConfig.pageEffect.hardCover}
-          shadows={true}
-          readingDirection={styleConfig.pageEffect.readingDirection}
-          paperHardness={styleConfig.pageEffect.paperHardness}
-          paperFinish={styleConfig.pageEffect.paperFinish}
-          isSinglePage={isSinglePage}
-          currentPage={displayPage}
-          currentLeft={displayLeft}
-          currentRight={displayRight}
-          flipAnim={flipAnim}
-          slideDirection={slideDirection}
-          transitionKey={isSinglePage ? `single-${displayPage}` : `spread-${displayLeft}-${displayRight}`}
-          onFlipComplete={completeFlip}
-          renderPage={renderEditorPage}
-        />
+        {usesNaturalCurlCanvas ? (
+          <div className="relative w-full h-full">
+            <NaturalPageTurnCanvas
+              ref={naturalCurlRef}
+              pageUrls={pageImageUrls}
+              pageMeta={pageManifest.map((p): PageSlotMeta => ({
+                rotation: p.rotation ?? 0,
+                isBlank: p.isBlank ?? false,
+                label: p.label
+              }))}
+              spreadStartIndex={Math.max(0, (isSinglePage ? displayPage : displayLeft ?? displayPage) - 1)}
+              pageWidth={isSinglePage ? stageSize.width : Math.round(stageSize.width / 2)}
+              pageHeight={stageSize.height}
+              flipSpeedMs={flipSpeedMs}
+              paperHardness={
+                styleConfig.pageEffect.paperHardness ??
+                (effectMode === 'magazine'
+                  ? 'soft'
+                  : effectMode === 'album' || effectMode === 'hardcover_3d'
+                    ? 'stiff'
+                    : 'medium')
+              }
+              paperFinish={styleConfig.pageEffect.paperFinish ?? 'satin'}
+              hardcoverSpine={styleConfig.pageEffect.hardCover || effectMode === 'hardcover_3d'}
+              isSinglePage={isSinglePage}
+              readingDirection={styleConfig.pageEffect.readingDirection ?? 'ltr'}
+              onSpreadChange={(nextIdx) => {
+                const boundedIdx = Math.max(0, Math.min(totalPages - 1, nextIdx));
+                suppressTurnEffectRef.current = true;
+                flushSync(() => {
+                  setDisplayPage(boundedIdx + 1);
+                  setCurrentPageIndex(boundedIdx);
+                });
+              }}
+              onFlipSound={() => {
+                if (styleConfig.pageEffect.pageSoundEnabled) {
+                  sound.playPageFlip();
+                }
+              }}
+              onCurlingChange={setIsCanvasCurling}
+            />
+            {!isCanvasCurling && (
+              <div className="absolute inset-0 pointer-events-none flex">
+                {isSinglePage ? (
+                  renderHotspotOverlay(displayPage, 'single')
+                ) : (
+                  <>
+                    <div className="w-1/2 h-full relative">
+                      {renderHotspotOverlay(displayLeft, 'left')}
+                    </div>
+                    <div className="w-1/2 h-full relative">
+                      {renderHotspotOverlay(displayRight, 'right')}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <BookPageTurnStage
+            effectMode={effectMode}
+            flipSpeedMs={flipSpeedMs}
+            hardCover={styleConfig.pageEffect.hardCover}
+            shadows={true}
+            readingDirection={styleConfig.pageEffect.readingDirection}
+            paperHardness={styleConfig.pageEffect.paperHardness}
+            paperFinish={styleConfig.pageEffect.paperFinish}
+            isSinglePage={isSinglePage}
+            currentPage={displayPage}
+            currentLeft={displayLeft}
+            currentRight={displayRight}
+            flipAnim={flipAnim}
+            slideDirection={slideDirection}
+            transitionKey={isSinglePage ? `single-${displayPage}` : `spread-${displayLeft}-${displayRight}`}
+            canGoPrev={canStepPrev}
+            canGoNext={canStepNext}
+            onPrevSpread={onStepPrev}
+            onNextSpread={onStepNext}
+            onFlipComplete={completeFlip}
+            renderPage={renderEditorPage}
+          />
+        )}
       </div>
 
       <div className="relative z-10 mt-3 px-2.5 py-0.5 rounded-lg bg-white/85 border border-slate-200/80 text-[11px] font-semibold text-[#475569] tabular-nums shadow-xs">
