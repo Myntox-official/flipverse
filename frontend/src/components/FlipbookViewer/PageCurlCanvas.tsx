@@ -30,6 +30,7 @@ export const PageCurlCanvas: React.FC<PageCurlCanvasProps> = ({
 }) => {
   const prefersReduced = Boolean(useReducedMotion());
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
   const [hoverSide, setHoverSide] = useState<'left' | 'right' | null>(null);
   const [dragState, setDragState] = useState<{
     side: 'left' | 'right';
@@ -64,14 +65,25 @@ export const PageCurlCanvas: React.FC<PageCurlCanvasProps> = ({
   const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
       if (!dragState || !containerRef.current) return;
+      const clientX = e.clientX;
       const width = Math.max(240, containerRef.current.clientWidth);
       const deltaX =
-        dragState.side === 'right' ? dragState.startX - e.clientX : e.clientX - dragState.startX;
+        dragState.side === 'right' ? dragState.startX - clientX : clientX - dragState.startX;
       const raw = Math.max(0, Math.min(1, deltaX / (width * 0.65)));
-      setDragState((prev) => (prev ? { ...prev, progress: raw } : null));
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        setDragState((prev) => (prev ? { ...prev, progress: raw } : null));
+      });
     },
     [dragState]
   );
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
 
   const handlePointerUp = useCallback(
     (e: React.PointerEvent) => {

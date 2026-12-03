@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { AnimatePresence, motion } from 'motion/react';
 import { BookOpen, MousePointerClick } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '../../stores/useEditorStore';
@@ -11,6 +12,7 @@ import { getErrorMessage } from '../../utils/errors';
 import { computeSinglePageDimensions, computeSpreadDimensions, computeSpreadPair } from '../../utils/spreadLayout';
 import { BookPageTurnStage, type PageTurnAnimationState } from '../FlipbookViewer/BookPageTurnStage';
 import { PagePeelCorner } from '../InteractiveBook/PagePeelCorner';
+import { usePredecodedPages } from '../../hooks/usePredecodedPages';
 
 interface DragState {
   id: string;
@@ -164,11 +166,23 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
   const completedAnimIdRef = useRef(0);
   const prevPageRef = useRef(currentPageNum);
 
+  const pageImageUrls = useMemo(
+    () =>
+      pageManifest.map((p) => {
+        const raw = p.imageUrl ?? p.highResUrl ?? p.lowResUrl ?? '';
+        return raw ? String(resolveApiUrl(raw)) : '';
+      }),
+    [pageManifest]
+  );
+  usePredecodedPages(pageImageUrls, currentPageIndex, 4);
+
   const completeFlip = useCallback((id: number, targetPage: number) => {
     if (completedAnimIdRef.current >= id) return;
     completedAnimIdRef.current = id;
-    setDisplayPage(targetPage);
-    setFlipAnim(null);
+    flushSync(() => {
+      setDisplayPage(targetPage);
+      setFlipAnim(null);
+    });
   }, []);
 
   useEffect(() => {
@@ -178,7 +192,11 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
 
     const uses3DLeafTurn =
       !isSinglePage &&
-      (effectMode === 'magazine' || effectMode === 'book' || effectMode === 'album');
+      (effectMode === 'magazine' ||
+        effectMode === 'book' ||
+        effectMode === 'hardcover_3d' ||
+        effectMode === 'realistic_curl' ||
+        effectMode === 'album');
 
     const [fromLeft, fromRight] = computeSpreadPair(prevPage, totalPages);
     const [toLeft, toRight] = computeSpreadPair(currentPageNum, totalPages);
@@ -443,10 +461,12 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
           </div>
         ) : imgUrl ? (
           <img
+            key={pageNum}
             src={imgUrl}
             alt={`Page ${pageNum}`}
+            decoding="async"
             style={rotation ? { transform: `rotate(${rotation}deg)` } : undefined}
-            className="w-full h-full object-contain pointer-events-none transition-transform duration-200"
+            className="w-full h-full object-contain pointer-events-none"
             draggable={false}
           />
         ) : (

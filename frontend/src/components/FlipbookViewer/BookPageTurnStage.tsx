@@ -42,6 +42,12 @@ export interface BookPageTurnStageProps {
   ) => React.ReactNode;
 }
 
+const GPU_LAYER_STYLE: React.CSSProperties = {
+  transform: 'translate3d(0, 0, 0)',
+  backfaceVisibility: 'hidden',
+  WebkitBackfaceVisibility: 'hidden'
+};
+
 function getTransitionVariants(
   mode: PageEffectMode | 'fade' | 'webgl',
   isSinglePage: boolean,
@@ -77,21 +83,21 @@ function getTransitionVariants(
     return {
       initial: (dir: 'next' | 'prev') => ({
         opacity: 0.4,
-        y: dir === 'next' ? 28 : -28
+        y: dir === 'next' ? '26%' : '-26%'
       }),
-      animate: { opacity: 1, y: 0 },
+      animate: { opacity: 1, y: '0%' },
       exit: (dir: 'next' | 'prev') => ({
-        opacity: 0.25,
-        y: dir === 'next' ? -28 : 28
+        opacity: 0.2,
+        y: dir === 'next' ? '-26%' : '26%'
       })
     };
   }
 
   if (mode === 'editorial_fade' || mode === 'fade') {
     return {
-      initial: { opacity: 0, scale: 1.02 },
-      animate: { opacity: 1, scale: 1 },
-      exit: { opacity: 0, scale: 0.99 }
+      initial: { opacity: 0, zIndex: 20 },
+      animate: { opacity: 1, zIndex: 20 },
+      exit: { opacity: 0, zIndex: 10 }
     };
   }
 
@@ -99,11 +105,10 @@ function getTransitionVariants(
     return {
       initial: (dir: 'next' | 'prev') =>
         dir === 'next'
-          ? { opacity: 0.85, scale: 0.985, rotateY: 0, x: 10, zIndex: 10 }
+          ? { opacity: 1, rotateY: 0, x: 0, zIndex: 10 }
           : { opacity: 0, rotateY: -95, skewY: -2, transformOrigin: 'left center', x: -8, zIndex: 30 },
       animate: {
         opacity: 1,
-        scale: 1,
         rotateY: 0,
         skewY: 0,
         x: 0,
@@ -113,22 +118,20 @@ function getTransitionVariants(
       exit: (dir: 'next' | 'prev') =>
         dir === 'next'
           ? { opacity: 0, rotateY: -105, skewY: 2.5, transformOrigin: 'left center', x: -12, zIndex: 30 }
-          : { opacity: 0, scale: 0.97, rotateY: 0, x: 14, zIndex: 10 }
+          : { opacity: 0, rotateY: 0, x: 14, zIndex: 10 }
     };
   }
 
   if (mode === 'slider') {
     return {
       initial: (dir: 'next' | 'prev') => ({
-        opacity: 0.25,
-        x: dir === 'next' ? '34%' : '-34%',
-        scale: 0.98
+        opacity: 0.35,
+        x: dir === 'next' ? '34%' : '-34%'
       }),
-      animate: { opacity: 1, x: '0%', scale: 1 },
+      animate: { opacity: 1, x: '0%' },
       exit: (dir: 'next' | 'prev') => ({
         opacity: 0.15,
-        x: dir === 'next' ? '-34%' : '34%',
-        scale: 0.98
+        x: dir === 'next' ? '-34%' : '34%'
       })
     };
   }
@@ -139,14 +142,14 @@ function getTransitionVariants(
         opacity: 0,
         x: dir === 'next' ? '42%' : '-42%',
         rotateY: dir === 'next' ? -32 : 32,
-        scale: 0.84
+        scale: 0.86
       }),
       animate: { opacity: 1, x: '0%', rotateY: 0, scale: 1 },
       exit: (dir: 'next' | 'prev') => ({
         opacity: 0,
         x: dir === 'next' ? '-42%' : '42%',
         rotateY: dir === 'next' ? 32 : -32,
-        scale: 0.84
+        scale: 0.86
       })
     };
   }
@@ -157,7 +160,7 @@ function getTransitionVariants(
         opacity: 0.5,
         y: 18,
         x: dir === 'next' ? 24 : -24,
-        scale: 0.93,
+        scale: 0.94,
         rotateZ: dir === 'next' ? 2.5 : -2.5
       }),
       animate: { opacity: 1, y: 0, x: 0, scale: 1, rotateZ: 0 },
@@ -172,9 +175,9 @@ function getTransitionVariants(
   }
 
   return {
-    initial: { opacity: 0, scale: 0.985 },
-    animate: { opacity: 1, scale: 1 },
-    exit: { opacity: 0, scale: 0.985 }
+    initial: { opacity: 0 },
+    animate: { opacity: 1 },
+    exit: { opacity: 0 }
   };
 }
 
@@ -212,7 +215,7 @@ export const BookPageTurnStage: React.FC<BookPageTurnStageProps> = ({
     effectMode === 'album' ||
     effectMode === 'webgl';
 
-  const uses3DLeafTurn = !prefersReduced && !isSinglePage && isCurlSpreadMode;
+  const isPersistent2PSandwich = !prefersReduced && !isSinglePage && isCurlSpreadMode;
 
   const isHardcoverFrame = hardCover || effectMode === 'hardcover_3d';
   const frameStyleClass =
@@ -231,8 +234,10 @@ export const BookPageTurnStage: React.FC<BookPageTurnStageProps> = ({
         ? ''
         : 'bg-gradient-to-tr from-transparent via-white/5 to-white/12';
 
-  if (uses3DLeafTurn && flipAnim) {
-    const isNext = flipAnim.direction === 'next';
+  // Persistent 4-Layer Book Sandwich for all 2-page 3D curl modes.
+  // Never switches component trees between turning and resting states, preventing post-flip DOM remount flicker.
+  if (isPersistent2PSandwich) {
+    const isNext = flipAnim ? flipAnim.direction === 'next' : true;
     const isSoftPaper =
       paperHardness === 'soft' || effectMode === 'magazine' || effectMode === 'realistic_curl';
     const turnEase =
@@ -254,65 +259,93 @@ export const BookPageTurnStage: React.FC<BookPageTurnStageProps> = ({
             ? -1.4
             : 1.4;
 
+    const displayedLeftPage = flipAnim ? (isNext ? flipAnim.fromLeft : flipAnim.toLeft) : currentLeft;
+    const displayedRightPage = flipAnim ? (isNext ? flipAnim.toRight : flipAnim.fromRight) : currentRight;
+
     return (
       <div
         className={`relative w-full h-full flex ${frameStyleClass}`}
-        style={{ transformStyle: 'preserve-3d', perspective: '2400px' }}
+        style={{
+          ...GPU_LAYER_STYLE,
+          transformStyle: 'preserve-3d',
+          perspective: '2400px',
+          willChange: 'transform'
+        }}
         dir={readingDirection}
       >
-        <div className="w-1/2 h-full relative" style={{ transformStyle: 'preserve-3d' }}>
-          {renderPage(isNext ? flipAnim.fromLeft : flipAnim.toLeft, 'left')}
-          <motion.div
-            className="absolute inset-0 pointer-events-none rounded-l-lg"
-            initial={{ opacity: isNext ? 0 : 0.65 }}
-            animate={{ opacity: isNext ? 0.35 : 0 }}
-            transition={{ duration: durationSec, ease: turnEase }}
-            style={{
-              background:
-                'linear-gradient(to left, rgba(10,17,40,0.38) 0%, rgba(10,17,40,0.14) 32%, transparent 82%)'
-            }}
-          />
-          {!isNext && (
-            <motion.div
-              className="absolute top-0 bottom-0 right-0 pointer-events-none rounded-l-lg"
-              initial={{ width: '78%', opacity: 0.7 }}
-              animate={{ width: '0%', opacity: 0 }}
-              transition={{ duration: durationSec, ease: turnEase }}
-              style={{
-                background:
-                  'linear-gradient(to left, rgba(10,17,40,0.28) 0%, rgba(10,17,40,0.08) 55%, transparent 100%)'
-              }}
-            />
+        {/* Layer 1: Persistent Under-Left Base Slot */}
+        <div
+          key="base-left"
+          className="w-1/2 h-full relative"
+          style={{ ...GPU_LAYER_STYLE, transformStyle: 'preserve-3d' }}
+        >
+          {renderPage(displayedLeftPage, 'left')}
+          {sheenOverlay && <div className={`absolute inset-0 pointer-events-none rounded-l-lg ${sheenOverlay}`} />}
+          {flipAnim && (
+            <>
+              <motion.div
+                className="absolute inset-0 pointer-events-none rounded-l-lg"
+                initial={{ opacity: isNext ? 0 : 0.65 }}
+                animate={{ opacity: isNext ? 0.35 : 0 }}
+                transition={{ duration: durationSec, ease: turnEase }}
+                style={{
+                  background:
+                    'linear-gradient(to left, rgba(10,17,40,0.38) 0%, rgba(10,17,40,0.14) 32%, transparent 82%)'
+                }}
+              />
+              {!isNext && (
+                <motion.div
+                  className="absolute top-0 bottom-0 right-0 pointer-events-none rounded-l-lg"
+                  initial={{ width: '78%', opacity: 0.7 }}
+                  animate={{ width: '0%', opacity: 0 }}
+                  transition={{ duration: durationSec, ease: turnEase }}
+                  style={{
+                    background:
+                      'linear-gradient(to left, rgba(10,17,40,0.28) 0%, rgba(10,17,40,0.08) 55%, transparent 100%)'
+                  }}
+                />
+              )}
+            </>
           )}
         </div>
 
-        <div className="w-1/2 h-full relative" style={{ transformStyle: 'preserve-3d' }}>
-          {renderPage(isNext ? flipAnim.toRight : flipAnim.fromRight, 'right')}
-          <motion.div
-            className="absolute inset-0 pointer-events-none rounded-r-lg"
-            initial={{ opacity: isNext ? 0.65 : 0 }}
-            animate={{ opacity: isNext ? 0 : 0.35 }}
-            transition={{ duration: durationSec, ease: turnEase }}
-            style={{
-              background:
-                'linear-gradient(to right, rgba(10,17,40,0.38) 0%, rgba(10,17,40,0.14) 32%, transparent 82%)'
-            }}
-          />
-          {isNext && (
-            <motion.div
-              className="absolute top-0 bottom-0 left-0 pointer-events-none rounded-r-lg"
-              initial={{ width: '78%', opacity: 0.7 }}
-              animate={{ width: '0%', opacity: 0 }}
-              transition={{ duration: durationSec, ease: turnEase }}
-              style={{
-                background:
-                  'linear-gradient(to right, rgba(10,17,40,0.28) 0%, rgba(10,17,40,0.08) 55%, transparent 100%)'
-              }}
-            />
+        {/* Layer 2: Persistent Under-Right Base Slot */}
+        <div
+          key="base-right"
+          className="w-1/2 h-full relative"
+          style={{ ...GPU_LAYER_STYLE, transformStyle: 'preserve-3d' }}
+        >
+          {renderPage(displayedRightPage, 'right')}
+          {sheenOverlay && <div className={`absolute inset-0 pointer-events-none rounded-r-lg ${sheenOverlay}`} />}
+          {flipAnim && (
+            <>
+              <motion.div
+                className="absolute inset-0 pointer-events-none rounded-r-lg"
+                initial={{ opacity: isNext ? 0.65 : 0 }}
+                animate={{ opacity: isNext ? 0 : 0.35 }}
+                transition={{ duration: durationSec, ease: turnEase }}
+                style={{
+                  background:
+                    'linear-gradient(to right, rgba(10,17,40,0.38) 0%, rgba(10,17,40,0.14) 32%, transparent 82%)'
+                }}
+              />
+              {isNext && (
+                <motion.div
+                  className="absolute top-0 bottom-0 left-0 pointer-events-none rounded-r-lg"
+                  initial={{ width: '78%', opacity: 0.7 }}
+                  animate={{ width: '0%', opacity: 0 }}
+                  transition={{ duration: durationSec, ease: turnEase }}
+                  style={{
+                    background:
+                      'linear-gradient(to right, rgba(10,17,40,0.28) 0%, rgba(10,17,40,0.08) 55%, transparent 100%)'
+                  }}
+                />
+              )}
+            </>
           )}
         </div>
 
-        {/* Center Spine Crease */}
+        {/* Layer 3: Permanent Center Spine Crease */}
         <div
           className={`absolute top-0 bottom-0 left-1/2 -translate-x-1/2 z-20 pointer-events-none ${
             effectMode === 'book' || effectMode === 'hardcover_3d'
@@ -321,80 +354,114 @@ export const BookPageTurnStage: React.FC<BookPageTurnStageProps> = ({
           }`}
         />
 
-        <motion.div
-          key={flipAnim.id}
-          className="absolute top-0 bottom-0 w-1/2 z-40"
-          style={{
-            left: isNext ? '50%' : '0%',
-            transformOrigin: isNext ? 'left center' : 'right center',
-            transformStyle: 'preserve-3d',
-            willChange: 'transform'
-          }}
-          initial={{ rotateY: 0, scale: 1, skewY: 0 }}
-          animate={{
-            rotateY: isNext ? -180 : 180,
-            scale: [1, 1.032, 1],
-            skewY: [0, flexApex, 0]
-          }}
-          transition={{ duration: durationSec, ease: turnEase }}
-          onAnimationComplete={() => onFlipComplete?.(flipAnim.id, flipAnim.targetPage)}
-        >
-          <div
-            className="absolute inset-0 overflow-hidden rounded-r-lg"
-            style={{ backfaceVisibility: 'hidden', WebkitBackfaceVisibility: 'hidden' }}
-          >
-            {renderPage(flipAnim.turningFront, isNext ? 'right' : 'left', true)}
-            {sheenOverlay && <div className={`absolute inset-0 pointer-events-none ${sheenOverlay}`} />}
-            <motion.div
-              className="absolute inset-0 pointer-events-none"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: [0, 0.3, 0.14] }}
-              transition={{ duration: durationSec, ease: 'easeInOut' }}
-              style={{
-                background: isNext
-                  ? 'linear-gradient(to left, rgba(10,17,40,0.22) 0%, rgba(255,255,255,0.26) 45%, rgba(10,17,40,0.08) 100%)'
-                  : 'linear-gradient(to right, rgba(10,17,40,0.22) 0%, rgba(255,255,255,0.26) 45%, rgba(10,17,40,0.08) 100%)'
-              }}
-            />
-          </div>
-          <div
-            className="absolute inset-0 overflow-hidden rounded-l-lg"
+        {/* Layer 4: Active Turning Leaf (mounted strictly during turn) */}
+        {flipAnim && (
+          <motion.div
+            key={flipAnim.id}
+            className="absolute top-0 bottom-0 w-1/2 z-40"
             style={{
-              backfaceVisibility: 'hidden',
-              WebkitBackfaceVisibility: 'hidden',
-              transform: 'rotateY(180deg)'
+              left: isNext ? '50%' : '0%',
+              transformOrigin: isNext ? 'left center' : 'right center',
+              transformStyle: 'preserve-3d',
+              willChange: 'transform'
             }}
+            initial={{ rotateY: 0, scale: 1, skewY: 0 }}
+            animate={{
+              rotateY: isNext ? -180 : 180,
+              scale: [1, 1.032, 1],
+              skewY: [0, flexApex, 0]
+            }}
+            transition={{ duration: durationSec, ease: turnEase }}
+            onAnimationComplete={() => onFlipComplete?.(flipAnim.id, flipAnim.targetPage)}
           >
-            {renderPage(flipAnim.turningBack, isNext ? 'left' : 'right', true)}
-            {sheenOverlay && <div className={`absolute inset-0 pointer-events-none ${sheenOverlay}`} />}
-            <motion.div
-              className="absolute inset-0 pointer-events-none"
-              initial={{ opacity: 0.34 }}
-              animate={{ opacity: [0.34, 0.16, 0] }}
-              transition={{ duration: durationSec, ease: 'easeInOut' }}
+            <div
+              className="absolute inset-0 overflow-hidden rounded-r-lg"
+              style={GPU_LAYER_STYLE}
+            >
+              {renderPage(flipAnim.turningFront, isNext ? 'right' : 'left', true)}
+              {sheenOverlay && <div className={`absolute inset-0 pointer-events-none ${sheenOverlay}`} />}
+              <motion.div
+                className="absolute inset-0 pointer-events-none"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: [0, 0.3, 0.14] }}
+                transition={{ duration: durationSec, ease: 'easeInOut' }}
+                style={{
+                  background: isNext
+                    ? 'linear-gradient(to left, rgba(10,17,40,0.22) 0%, rgba(255,255,255,0.26) 45%, rgba(10,17,40,0.08) 100%)'
+                    : 'linear-gradient(to right, rgba(10,17,40,0.22) 0%, rgba(255,255,255,0.26) 45%, rgba(10,17,40,0.08) 100%)'
+                }}
+              />
+            </div>
+            <div
+              className="absolute inset-0 overflow-hidden rounded-l-lg"
               style={{
-                background: isNext
-                  ? 'linear-gradient(to right, rgba(10,17,40,0.24) 0%, rgba(255,255,255,0.22) 48%, rgba(10,17,40,0.06) 100%)'
-                  : 'linear-gradient(to left, rgba(10,17,40,0.24) 0%, rgba(255,255,255,0.22) 48%, rgba(10,17,40,0.06) 100%)'
+                ...GPU_LAYER_STYLE,
+                transform: 'translate3d(0, 0, 0) rotateY(180deg)'
               }}
+            >
+              {renderPage(flipAnim.turningBack, isNext ? 'left' : 'right', true)}
+              {sheenOverlay && <div className={`absolute inset-0 pointer-events-none ${sheenOverlay}`} />}
+              <motion.div
+                className="absolute inset-0 pointer-events-none"
+                initial={{ opacity: 0.34 }}
+                animate={{ opacity: [0.34, 0.16, 0] }}
+                transition={{ duration: durationSec, ease: 'easeInOut' }}
+                style={{
+                  background: isNext
+                    ? 'linear-gradient(to right, rgba(10,17,40,0.24) 0%, rgba(255,255,255,0.22) 48%, rgba(10,17,40,0.06) 100%)'
+                    : 'linear-gradient(to left, rgba(10,17,40,0.24) 0%, rgba(255,255,255,0.22) 48%, rgba(10,17,40,0.06) 100%)'
+                }}
+              />
+            </div>
+          </motion.div>
+        )}
+
+        {/* Interactive corner-peek & drag curl */}
+        <PageCurlCanvas
+          enabled={!flipAnim}
+          canGoPrev={canGoPrev}
+          canGoNext={canGoNext}
+          readingDirection={readingDirection}
+          paperHardness={paperHardness}
+          paperFinish={paperFinish}
+          onPrevSpread={onPrevSpread}
+          onNextSpread={onNextSpread}
+        />
+
+        {!flipAnim && (
+          <>
+            <button
+              type="button"
+              disabled={!canGoPrev}
+              onClick={onPrevSpread}
+              aria-label="Previous spread"
+              className="hidden sm:block absolute left-0 top-0 bottom-0 w-10 z-20 cursor-pointer disabled:cursor-default focus:outline-none"
             />
-          </div>
-        </motion.div>
+            <button
+              type="button"
+              disabled={!canGoNext}
+              onClick={onNextSpread}
+              aria-label="Next spread"
+              className="hidden sm:block absolute right-0 top-0 bottom-0 w-10 z-20 cursor-pointer disabled:cursor-default focus:outline-none"
+            />
+          </>
+        )}
       </div>
     );
   }
 
+  // Presentation / Single-Page / Reduced-Motion Stage (uses mode="sync" + absolute layers to prevent popLayout snap)
   const variants = getTransitionVariants(effectMode, isSinglePage, prefersReduced);
   const effectiveDirection =
     readingDirection === 'rtl' ? (slideDirection === 'next' ? 'prev' : 'next') : slideDirection;
 
   return (
     <div
-      className={`relative w-full h-full ${frameStyleClass}`}
-      style={{ perspective: '2200px' }}
+      className={`relative w-full h-full overflow-hidden ${frameStyleClass}`}
+      style={{ ...GPU_LAYER_STYLE, perspective: '2200px', transformStyle: 'preserve-3d' }}
       dir={readingDirection}
     >
-      <AnimatePresence mode="popLayout" custom={effectiveDirection}>
+      <AnimatePresence mode="sync" initial={false} custom={effectiveDirection}>
         <motion.div
           key={`${effectMode}-${isSinglePage ? '1p' : '2p'}-${transitionKey}`}
           custom={effectiveDirection}
@@ -403,21 +470,21 @@ export const BookPageTurnStage: React.FC<BookPageTurnStageProps> = ({
           animate="animate"
           exit="exit"
           transition={{ duration: durationSec, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full h-full flex relative"
-          style={{ transformStyle: 'preserve-3d', willChange: 'transform, opacity' }}
+          className="absolute inset-0 w-full h-full flex"
+          style={{ ...GPU_LAYER_STYLE, transformStyle: 'preserve-3d', willChange: 'transform, opacity' }}
         >
           {isSinglePage ? (
-            <div className="w-full h-full relative">
+            <div className="w-full h-full relative" style={GPU_LAYER_STYLE}>
               {renderPage(currentPage, 'single')}
               {sheenOverlay && <div className={`absolute inset-0 pointer-events-none ${sheenOverlay}`} />}
             </div>
           ) : (
             <>
-              <div className="w-1/2 h-full relative">
+              <div className="w-1/2 h-full relative" style={GPU_LAYER_STYLE}>
                 {renderPage(currentLeft, 'left')}
                 {sheenOverlay && <div className={`absolute inset-0 pointer-events-none ${sheenOverlay}`} />}
               </div>
-              <div className="w-1/2 h-full relative">
+              <div className="w-1/2 h-full relative" style={GPU_LAYER_STYLE}>
                 {renderPage(currentRight, 'right')}
                 {sheenOverlay && <div className={`absolute inset-0 pointer-events-none ${sheenOverlay}`} />}
               </div>
@@ -432,37 +499,6 @@ export const BookPageTurnStage: React.FC<BookPageTurnStageProps> = ({
           )}
         </motion.div>
       </AnimatePresence>
-
-      {/* Interactive corner-peek & drag curl on curl modes */}
-      <PageCurlCanvas
-        enabled={isCurlSpreadMode && !flipAnim}
-        canGoPrev={canGoPrev}
-        canGoNext={canGoNext}
-        readingDirection={readingDirection}
-        paperHardness={paperHardness}
-        paperFinish={paperFinish}
-        onPrevSpread={onPrevSpread}
-        onNextSpread={onNextSpread}
-      />
-
-      {!isSinglePage && (
-        <>
-          <button
-            type="button"
-            disabled={!canGoPrev}
-            onClick={onPrevSpread}
-            aria-label="Previous spread"
-            className="hidden sm:block absolute left-0 top-0 bottom-0 w-10 z-20 cursor-pointer disabled:cursor-default focus:outline-none"
-          />
-          <button
-            type="button"
-            disabled={!canGoNext}
-            onClick={onNextSpread}
-            aria-label="Next spread"
-            className="hidden sm:block absolute right-0 top-0 bottom-0 w-10 z-20 cursor-pointer disabled:cursor-default focus:outline-none"
-          />
-        </>
-      )}
     </div>
   );
 };

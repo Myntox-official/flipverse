@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Maximize2, Minimize2,
   Volume2, VolumeX, Grid, List, Search, Printer,
@@ -29,6 +30,7 @@ import { TurnstileWidget } from '../Common/TurnstileWidget';
 import { computeSpreadPair, computeSpreadDimensions, computeSinglePageDimensions } from '../../utils/spreadLayout';
 import { BookPageTurnStage, type PageTurnAnimationState } from './BookPageTurnStage';
 import { PagePeelCorner } from '../InteractiveBook/PagePeelCorner';
+import { usePredecodedPages } from '../../hooks/usePredecodedPages';
 import {
   computeVisiblePageWindow,
   hydratePagesFromManifest,
@@ -262,6 +264,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   const [transitionDirection, setTransitionDirection] = useState<'next' | 'prev'>('next');
   const flipIdRef = useRef<number>(0);
   const completedFlipIdRef = useRef<number>(0);
+  const queuedStepsRef = useRef<number>(0);
 
   const rawMode = sourceFlipbook.styleConfig?.pageEffect?.mode;
   const legacyEffect = flipbook.settings.lookAndFeel.flipEffect;
@@ -353,6 +356,11 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
   const containerRef = useRef<HTMLDivElement>(null);
   const totalPages = flipbook.pages.length || 1;
+  const pageImageUrls = useMemo(
+    () => flipbook.pages.map((p) => resolvePageImageUrl(p, true)),
+    [flipbook.pages]
+  );
+  usePredecodedPages(pageImageUrls, currentPage - 1, 4);
   const visiblePageWindow = useMemo(
     () => new Set(computeVisiblePageWindow(currentPage, totalPages, 2)),
     [currentPage, totalPages]
@@ -504,8 +512,10 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   const completeFlip = useCallback((id: number, targetPage: number) => {
     if (completedFlipIdRef.current >= id) return;
     completedFlipIdRef.current = id;
-    setCurrentPage(targetPage);
-    setFlipAnim(null);
+    flushSync(() => {
+      setCurrentPage(targetPage);
+      setFlipAnim(null);
+    });
     onPageChange?.(targetPage);
     if (!isEditorPreview) {
       const durationSeconds = consumeDwellSeconds();
@@ -549,8 +559,11 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     if (
       flipEffect === 'slider' ||
       flipEffect === 'fade' ||
+      flipEffect === 'editorial_fade' ||
       flipEffect === 'coverflow' ||
       flipEffect === 'cards' ||
+      flipEffect === 'vertical_flip' ||
+      flipEffect === 'scroll' ||
       isSinglePageMode
     ) {
       setTransitionDirection(direction);
@@ -597,11 +610,16 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     onPageChange,
     isEditorPreview,
     flipbook.id,
-    bookmarks
+    flipbook.orgId,
+    bookmarks,
+    consumeDwellSeconds
   ]);
 
   const nextPage = useCallback(() => {
-    if (flipAnim) return;
+    if (flipAnim) {
+      queuedStepsRef.current = Math.min(4, queuedStepsRef.current + 1);
+      return;
+    }
     if (isSinglePageMode) {
       if (currentPage < totalPages) goToPage(currentPage + 1);
       return;
@@ -614,7 +632,10 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   }, [computeSpread, currentPage, totalPages, goToPage, flipAnim, isSinglePageMode]);
 
   const prevPage = useCallback(() => {
-    if (flipAnim) return;
+    if (flipAnim) {
+      queuedStepsRef.current = Math.max(-4, queuedStepsRef.current - 1);
+      return;
+    }
     if (isSinglePageMode) {
       if (currentPage > 1) goToPage(currentPage - 1);
       return;
@@ -624,6 +645,17 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
       goToPage(Math.max(1, (currentLeft ?? 1) - 2));
     }
   }, [computeSpread, currentPage, goToPage, flipAnim, isSinglePageMode]);
+
+  useEffect(() => {
+    if (flipAnim || queuedStepsRef.current === 0) return;
+    const step = queuedStepsRef.current > 0 ? 1 : -1;
+    queuedStepsRef.current -= step;
+    const timer = window.setTimeout(() => {
+      if (step > 0) nextPage();
+      else prevPage();
+    }, 16);
+    return () => window.clearTimeout(timer);
+  }, [flipAnim, nextPage, prevPage]);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0].clientX;
@@ -650,7 +682,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (showSearch || showLeadModal || !isUnlocked || flipAnim) return;
+      if (showSearch || showLeadModal || !isUnlocked) return;
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
         if (flipbook.settings.navigation.direction === 'rtl') prevPage();
         else nextPage();
@@ -1034,7 +1066,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
     const isBookmarked = bookmarks.includes(pageNum);
     const isNearVisible = visiblePageWindow.has(pageNum);
-    const resolvedSrc = resolvePageImageUrl(pageData, zoom > 1 || isNearVisible);
+    const resolvedSrc = resolvePageImageUrl(pageData, true);
 
     return (
       <div
@@ -1055,8 +1087,10 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           />
         ) : (
           <img
+            key={pageNum}
             src={resolvedSrc}
             alt={`Page ${pageNum}`}
+            decoding="async"
             loading={isNearVisible ? 'eager' : 'lazy'}
             style={rotation ? { transform: `rotate(${rotation}deg)` } : undefined}
             onLoad={(e) => {
@@ -1067,7 +1101,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                 }
               }
             }}
-            className="w-full h-full object-contain pointer-events-none transition-transform"
+            className="w-full h-full object-contain pointer-events-none"
             draggable={false}
           />
         )}
@@ -1384,7 +1418,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
         <button
           onClick={prevPage}
-          disabled={!canGoPrev || !!flipAnim}
+          disabled={!canGoPrev}
           aria-label="Previous Spread"
           className={`absolute left-3 md:left-6 z-30 w-11 h-11 md:w-13 md:h-13 rounded-lg bg-[#FFFFFF] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] flex items-center justify-center shadow-card transition-all duration-200 active:scale-90 ${
             !canGoPrev ? 'opacity-30 cursor-not-allowed' : 'opacity-95 hover:opacity-100 hover:scale-105'
@@ -1438,7 +1472,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
         <button
           onClick={nextPage}
-          disabled={!canGoNext || !!flipAnim}
+          disabled={!canGoNext}
           aria-label="Next Spread"
           className={`absolute right-3 md:right-6 z-30 w-11 h-11 md:w-13 md:h-13 rounded-lg bg-[#FFFFFF] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] flex items-center justify-center shadow-card transition-all duration-200 active:scale-90 ${
             !canGoNext ? 'opacity-30 cursor-not-allowed' : 'opacity-95 hover:opacity-100 hover:scale-105'
@@ -1976,7 +2010,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
               <button
                 onClick={prevPage}
-                disabled={!canGoPrev || !!flipAnim}
+                disabled={!canGoPrev}
                 aria-label="Previous Spread"
                 title="Previous Spread"
                 className="p-1.5 rounded-lg hover:bg-[#E0E8FF] text-[#0A1128] disabled:opacity-30 disabled:hover:bg-transparent transition"
@@ -2009,7 +2043,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           {effectiveStyle.controls.showPrevNext && (
             <button
               onClick={nextPage}
-              disabled={!canGoNext || !!flipAnim}
+              disabled={!canGoNext}
               aria-label="Next Spread"
               title="Next Spread"
               className="p-1.5 rounded-lg hover:bg-[#E0E8FF] text-[#0A1128] disabled:opacity-30 disabled:hover:bg-transparent transition"
