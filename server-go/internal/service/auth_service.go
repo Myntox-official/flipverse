@@ -59,13 +59,14 @@ type AccessSnapshot struct {
 	Organization    any            `json:"organization"`
 	Organizations   []any          `json:"organizations"`
 	SharesUsedToday int            `json:"sharesUsedToday"`
+	ShareQuota      map[string]any `json:"shareQuota"`
 	Permissions     []string       `json:"permissions"`
 	Quotas          map[string]any `json:"quotas"`
 }
 
 // GetAccessSnapshot hydrates the authenticated user's profile, workspaces, and effective permissions,
 // auto-provisioning and syncing public.profiles + personal workspace into Neon PostgreSQL on first sign-in.
-func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdentity) (AccessSnapshot, error) {
+func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdentity, orgIDs ...string) (AccessSnapshot, error) {
 	u, err := s.users.GetByID(ctx, id.ClerkUserID)
 	if err != nil || u.Email == "" || u.Name == "" {
 		email, name := id.Email, id.Name
@@ -102,6 +103,13 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 		return AccessSnapshot{}, err
 	}
 
+	requestedOrgID := ""
+	if len(orgIDs) > 0 {
+		requestedOrgID = orgIDs[0]
+	}
+
+	var activeOrg any
+	effectiveRole := u.Role
 	orgs := make([]any, 0)
 	for _, sum := range summaries {
 		if sum.Workspace.Type == domain.WorkspaceEnterprise {
@@ -113,6 +121,22 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 				"status":        "active",
 				"billingStatus": sum.Workspace.SubscriptionStatus,
 			})
+			if requestedOrgID != "" && sum.Workspace.ID == requestedOrgID {
+				billingStatus := "active"
+				if sum.Workspace.IsFrozen() {
+					billingStatus = "frozen"
+				}
+				activeOrg = map[string]any{
+					"orgId":         sum.Workspace.ID,
+					"orgName":       sum.Workspace.Name,
+					"orgSlug":       sum.Workspace.Slug,
+					"role":          sum.Role,
+					"status":        "active",
+					"billingStatus": billingStatus,
+					"adminUserId":   sum.Workspace.OwnerUserID,
+				}
+				effectiveRole = sum.Role
+			}
 		}
 	}
 
@@ -121,7 +145,7 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 		plan = u.Plan
 	}
 
-	perms := effectivePermissionsForPlanAndRole(plan, u.Role)
+	perms := effectivePermissionsForPlanAndRole(plan, effectiveRole)
 
 	var dailyLimit any = 0
 	var maxLifetimeEbooks any = 3
@@ -142,13 +166,17 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 		ebooksRemaining = max(0, 3-ebooksUsed)
 	}
 
+	nowUTC := time.Now().UTC()
+	resetsAtUTC := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day()+1, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
+
 	return AccessSnapshot{
 		User: map[string]any{
 			"id":                   u.ID,
 			"name":                 u.Name,
 			"email":                u.Email,
 			"plan":                 plan,
-			"role":                 u.Role,
+			"role":                 effectiveRole,
+			"status":               "active",
 			"isSuspended":          u.IsSuspended,
 			"ebooksGeneratedCount": ebooksUsed,
 			"storageUsedBytes":     storageUsedBytes,
@@ -159,10 +187,15 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 			"canShareLinks":   plan != domain.PlanFree,
 			"dailyShareLimit": dailyLimit,
 		},
-		Organization:    nil,
+		Organization:    activeOrg,
 		Organizations:   orgs,
 		SharesUsedToday: 0,
-		Permissions:     perms,
+		ShareQuota: map[string]any{
+			"usedToday":   0,
+			"dailyLimit":  dailyLimit,
+			"resetsAtUtc": resetsAtUTC,
+		},
+		Permissions: perms,
 		Quotas: map[string]any{
 			"maxLifetimeEbooks":    maxLifetimeEbooks,
 			"ebooksUsed":           ebooksUsed,
@@ -170,6 +203,7 @@ func (s *AuthService) GetAccessSnapshot(ctx context.Context, id domain.AuthIdent
 			"dailyShareLimit":      dailyLimit,
 			"sharesUsedToday":      0,
 			"sharesRemainingToday": dailyLimit,
+			"resetsAtUtc":          resetsAtUTC,
 			"allowOrgs":            plan == domain.PlanEnterprise,
 			"storageUsedBytes":     storageUsedBytes,
 			"storageLimitBytes":    storageLimitBytes,

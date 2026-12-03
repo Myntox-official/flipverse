@@ -17,6 +17,7 @@ export function useAccessControl() {
     organizations: ctx.organizations,
     permissions: ctx.permissions,
     quotas: ctx.quotas,
+    shareQuota: ctx.accessSnapshot?.shareQuota || null,
     setActiveOrgId: ctx.setActiveOrgId,
     refreshAccess: ctx.refreshRole,
     can,

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 
 	"flipbook/server-go/internal/platform/clerk"
 	"flipbook/server-go/internal/service"
@@ -24,7 +25,11 @@ func (h *AuthHandler) GetMeAccess(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	snap, err := h.authSvc.GetAccessSnapshot(r.Context(), id)
+	orgID := strings.TrimSpace(r.Header.Get("x-org-id"))
+	if orgID == "" {
+		orgID = strings.TrimSpace(r.URL.Query().Get("orgId"))
+	}
+	snap, err := h.authSvc.GetAccessSnapshot(r.Context(), id, orgID)
 	if err != nil {
 		return err
 	}

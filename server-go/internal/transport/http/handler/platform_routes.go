@@ -366,7 +366,8 @@ func (h *PlatformHandler) CreateShareLink(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		return err
 	}
-	if err := h.validateShareEntitlement(r.Context(), userID); err != nil {
+	plan, err := h.resolveSharePlanAndRole(r.Context(), userID)
+	if err != nil {
 		return err
 	}
 	body, err := httpx.DecodeJSON[struct {
@@ -393,49 +394,16 @@ func (h *PlatformHandler) CreateShareLink(w http.ResponseWriter, r *http.Request
 		body.Label = "Shared Link"
 	}
 	tok := "shr_" + util.RandomHex(12)
+	nowUTC := time.Now().UTC()
 	link := map[string]any{
 		"id": util.NewUUIDv4(), "flipbookId": bookID, "createdBy": userID, "token": tok,
 		"label": body.Label, "hasPasscode": body.Passcode != "", "passcodeHash": passHash,
 		"viewCount": 0, "revokedAt": nil, "allowDownload": true, "allowPrint": true, "allowAiAssistant": true,
-		"createdAt": time.Now().UTC().Format(time.RFC3339Nano),
+		"createdAt": nowUTC.Format(time.RFC3339Nano),
 	}
 	h.mu.Lock()
-	h.shareLinks[tok] = link
-	h.mu.Unlock()
-	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"shareLink": sanitizeShareLink(link), "shareToken": tok, "shareUrl": "/s/" + tok})
-	return nil
-}
-
-func (h *PlatformHandler) validateShareEntitlement(ctx context.Context, userID string) error {
-	if h.txm == nil {
-		return nil
-	}
-	conn := h.txm.Conn(ctx)
-	if conn == nil {
-		return nil
-	}
-	var planStr, roleStr string
-	var isSuspended bool
-	err := conn.QueryRow(ctx,
-		`SELECT COALESCE(plan_tier, 'free'), COALESCE(role, 'viewer'), COALESCE(is_suspended, false)
-		 FROM public.profiles WHERE id = $1 LIMIT 1`, userID,
-	).Scan(&planStr, &roleStr, &isSuspended)
-	if err != nil {
-		return nil
-	}
-	if isSuspended {
-		return apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
-	}
-	if domain.Role(roleStr) == domain.RoleViewer {
-		return apperr.Forbidden(apperr.CodeForbidden, "Viewers do not have permission to share this ebook.")
-	}
-	plan := domain.Plan(planStr)
-	if plan == domain.PlanFree {
-		return apperr.Forbidden(apperr.CodePlanUpgrade, "External sharing requires Standard or Enterprise plan.")
-	}
 	if plan == domain.PlanStandard {
-		today := time.Now().UTC().Format("2006-01-02")
-		h.mu.RLock()
+		today := nowUTC.Format("2006-01-02")
 		usedToday := 0
 		for _, l := range h.shareLinks {
 			if l["createdBy"] == userID {
@@ -444,12 +412,45 @@ func (h *PlatformHandler) validateShareEntitlement(ctx context.Context, userID s
 				}
 			}
 		}
-		h.mu.RUnlock()
 		if usedToday >= 20 {
+			h.mu.Unlock()
 			return apperr.Forbidden(apperr.CodeQuotaExceeded, "Daily share limit (20/day) reached on Standard plan.")
 		}
 	}
+	h.shareLinks[tok] = link
+	h.mu.Unlock()
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"shareLink": sanitizeShareLink(link), "shareToken": tok, "shareUrl": "/s/" + tok})
 	return nil
+}
+
+func (h *PlatformHandler) resolveSharePlanAndRole(ctx context.Context, userID string) (domain.Plan, error) {
+	if h.txm == nil {
+		return domain.PlanEnterprise, nil
+	}
+	conn := h.txm.Conn(ctx)
+	if conn == nil {
+		return domain.PlanEnterprise, nil
+	}
+	var planStr, roleStr string
+	var isSuspended bool
+	err := conn.QueryRow(ctx,
+		`SELECT COALESCE(plan_tier, 'free'), COALESCE(role, 'viewer'), COALESCE(is_suspended, false)
+		 FROM public.profiles WHERE id = $1 LIMIT 1`, userID,
+	).Scan(&planStr, &roleStr, &isSuspended)
+	if err != nil {
+		return domain.PlanEnterprise, nil
+	}
+	if isSuspended {
+		return "", apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+	}
+	if domain.Role(roleStr) == domain.RoleViewer {
+		return "", apperr.Forbidden(apperr.CodeForbidden, "Viewers do not have permission to share this ebook.")
+	}
+	plan := domain.Plan(planStr)
+	if plan == domain.PlanFree {
+		return "", apperr.Forbidden(apperr.CodePlanUpgrade, "External sharing requires Standard or Enterprise plan.")
+	}
+	return plan, nil
 }
 
 func (h *PlatformHandler) ResolveShare(w http.ResponseWriter, r *http.Request) error {

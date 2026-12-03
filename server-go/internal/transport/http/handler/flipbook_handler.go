@@ -180,10 +180,13 @@ func (h *FlipbookHandler) Create(w http.ResponseWriter, r *http.Request) error {
 	if wsID != "" && !h.isWorkspaceMember(r.Context(), wsID, id.ClerkUserID) {
 		return apperr.Forbidden(apperr.CodeForbidden, "You are not a member of the target workspace.")
 	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+		return err
+	}
 	if conn := h.txm.Conn(r.Context()); conn != nil {
 		plan := "free"
 		var activeCount int
-		_ = conn.QueryRow(r.Context(), `SELECT COALESCE(plan, 'free') FROM public.profiles WHERE id = $1`, id.ClerkUserID).Scan(&plan)
+		_ = conn.QueryRow(r.Context(), `SELECT COALESCE(plan_tier, 'free') FROM public.profiles WHERE id = $1`, id.ClerkUserID).Scan(&plan)
 		_ = conn.QueryRow(r.Context(), `SELECT COUNT(*)::int FROM public.flipbooks WHERE user_id = $1 AND deleted_at IS NULL`, id.ClerkUserID).Scan(&activeCount)
 		if plan == "free" && activeCount >= 3 {
 			return apperr.Forbidden("PLAN_QUOTA_EXCEEDED", "Free plan limit of 3 books reached. Please upgrade to Standard or Enterprise.")
@@ -252,6 +255,9 @@ func (h *FlipbookHandler) Update(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+		return err
+	}
 	patch, err := httpx.DecodeJSON[map[string]any](w, r, 16<<20, false)
 	if err != nil {
 		return err
@@ -318,6 +324,9 @@ func (h *FlipbookHandler) Delete(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+		return err
+	}
 	if err := h.repo.Delete(r.Context(), chi.URLParam(r, "id"), id.ClerkUserID); err != nil {
 		return err
 	}
@@ -328,6 +337,9 @@ func (h *FlipbookHandler) Delete(w http.ResponseWriter, r *http.Request) error {
 func (h *FlipbookHandler) BulkDelete(w http.ResponseWriter, r *http.Request) error {
 	id, err := clerk.RequireIdentity(r)
 	if err != nil {
+		return err
+	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
 		return err
 	}
 	body, err := httpx.DecodeJSON[struct {
@@ -357,6 +369,9 @@ func (h *FlipbookHandler) Duplicate(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+		return err
+	}
 	copyFB, err := h.repo.Duplicate(r.Context(), chi.URLParam(r, "id"), id.ClerkUserID)
 	if err != nil {
 		return err
@@ -366,9 +381,34 @@ func (h *FlipbookHandler) Duplicate(w http.ResponseWriter, r *http.Request) erro
 	return nil
 }
 
+func (h *FlipbookHandler) requireMutatePermission(ctx context.Context, userID string) error {
+	conn := h.txm.Conn(ctx)
+	if conn == nil {
+		return nil
+	}
+	var roleStr string
+	var isSuspended bool
+	if err := conn.QueryRow(ctx,
+		`SELECT COALESCE(role, 'viewer'), COALESCE(is_suspended, false) FROM public.profiles WHERE id = $1 LIMIT 1`,
+		userID,
+	).Scan(&roleStr, &isSuspended); err != nil {
+		return nil
+	}
+	if isSuspended {
+		return apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+	}
+	if domain.Role(roleStr) == domain.RoleViewer {
+		return apperr.Forbidden(apperr.CodeForbidden, "Viewers have read-only access.")
+	}
+	return nil
+}
+
 func (h *FlipbookHandler) requireOwnedFlipbook(r *http.Request) (domain.AuthIdentity, domain.Flipbook, error) {
 	id, err := clerk.RequireIdentity(r)
 	if err != nil {
+		return domain.AuthIdentity{}, domain.Flipbook{}, err
+	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
 		return domain.AuthIdentity{}, domain.Flipbook{}, err
 	}
 	fb, err := h.repo.GetByIDOrSlug(r.Context(), chi.URLParam(r, "id"))
@@ -775,6 +815,9 @@ func (h *FlipbookHandler) PostUpload(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+		return err
+	}
 	const maxUpload = 100 << 20
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
@@ -872,6 +915,9 @@ func (h *FlipbookHandler) PostUpload(w http.ResponseWriter, r *http.Request) err
 func (h *FlipbookHandler) PostPresign(w http.ResponseWriter, r *http.Request) error {
 	id, err := clerk.RequireIdentity(r)
 	if err != nil {
+		return err
+	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
 		return err
 	}
 	body, err := httpx.DecodeJSON[struct {

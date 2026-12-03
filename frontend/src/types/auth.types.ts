@@ -35,8 +35,15 @@ export interface AccessQuotaSummary {
   sharesUsedToday: number;
   sharesRemainingToday: number | null;
   allowOrgs: boolean;
+  resetsAtUtc?: string;
   storageUsedBytes?: number;
   storageLimitBytes?: number;
+}
+
+export interface ShareQuotaSummary {
+  usedToday: number;
+  dailyLimit: number | null;
+  resetsAtUtc: string;
 }
 
 export interface ActiveOrgContext {
@@ -56,6 +63,7 @@ export interface AccessSnapshot {
     email: string;
     plan: PlanTier;
     role: AppRole;
+    status?: AccountStatus;
     isSuspended: boolean;
     ebooksGeneratedCount: number;
     storageUsedBytes?: number;
@@ -71,6 +79,7 @@ export interface AccessSnapshot {
     billingStatus?: OrgBillingStatus;
     adminUserId: string;
   }>;
+  shareQuota?: ShareQuotaSummary;
   permissions: Permission[];
   quotas: AccessQuotaSummary;
 }
