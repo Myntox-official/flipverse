@@ -54,7 +54,12 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
     setLoading(true);
     setCollectionShare(null);
     try {
-      const unifiedRes = await authFetch(`/api/shares/resolve/${encodeURIComponent(token)}`);
+      const unifiedRes = await authFetch(`/api/public/shares/${encodeURIComponent(token)}/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+
       if (unifiedRes.ok) {
         const payload = (await unifiedRes.json()) as {
           resourceType?: 'ebook' | 'chapter' | 'collection';
@@ -62,8 +67,16 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
           flipbook?: Flipbook;
           collection?: Collection;
           books?: Flipbook[];
-          shareLink?: ResolveShareResponse['shareLink'];
+          shareLink?: ResolveShareResponse['shareLink'] & { allowEmbed?: boolean };
         };
+        if (embedded && payload.shareLink && payload.shareLink.allowEmbed === false) {
+          setState({
+            ok: false,
+            code: 'ACCESS_DENIED',
+            message: 'Embedding is disabled for this share link.'
+          });
+          return;
+        }
         if (payload.requiresPasscode) {
           setState({ ok: false, code: 'PASSCODE_REQUIRED', shareLink: payload.shareLink });
           return;
@@ -78,22 +91,82 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
           return;
         }
         if (payload.flipbook) {
-          setState({ ok: true, flipbook: payload.flipbook, shareLink: payload.shareLink });
+          const allowDownload = Boolean(payload.shareLink?.allowDownload ?? payload.flipbook.allowDownload ?? true);
+          const allowPrint = Boolean(payload.shareLink?.allowPrint ?? payload.flipbook.allowPrint ?? true);
+          setState({
+            ok: true,
+            flipbook: payload.flipbook,
+            shareLink: payload.shareLink,
+            permissions: {
+              allowDownload,
+              allowPrint,
+              allowAiAssistant: Boolean(payload.flipbook.allowAiAssistant ?? true)
+            }
+          });
           return;
         }
+      } else if (unifiedRes.status === 401) {
+        const errBody = (await unifiedRes.json().catch(() => ({}))) as { code?: string; message?: string; error?: string };
+        const codeUpper = (errBody.code || '').toUpperCase();
+        if (codeUpper === 'AUTH_REQUIRED' || codeUpper === 'LOGIN_REQUIRED') {
+          setState({
+            ok: false,
+            code: 'LOGIN_REQUIRED',
+            message: errBody.message || errBody.error || 'Sign in to open this shared publication.'
+          });
+          return;
+        }
+        setState({
+          ok: false,
+          code: 'PASSCODE_REQUIRED',
+          message: errBody.message || errBody.error
+        });
+        return;
+      } else if (unifiedRes.status === 403) {
+        const errBody = (await unifiedRes.json().catch(() => ({}))) as { message?: string; error?: string };
+        setState({
+          ok: false,
+          code: 'ACCESS_DENIED',
+          message: errBody.message || errBody.error || 'Access restricted — your account is not authorized for this share link.'
+        });
+        return;
+      } else if (unifiedRes.status === 410) {
+        const errBody = (await unifiedRes.json().catch(() => ({}))) as { message?: string; error?: string };
+        setState({
+          ok: false,
+          code: 'EXPIRED',
+          message: errBody.message || errBody.error || 'This share link has expired, been revoked, or reached its view limit.'
+        });
+        return;
+      } else if (unifiedRes.status === 429) {
+        const errBody = (await unifiedRes.json().catch(() => ({}))) as { message?: string; error?: string };
+        setState({
+          ok: false,
+          code: 'RATE_LIMITED',
+          message: errBody.message || errBody.error || 'Too many attempts. Please wait a few minutes and try again.'
+        });
+        return;
+      } else if (unifiedRes.status >= 500) {
+        setState({
+          ok: false,
+          code: 'SERVER_ERROR',
+          message: 'Temporary connection issue while loading this publication.'
+        });
+        return;
       }
+
       const res = await rbacApi.resolveShareToken(token);
       setState(res);
     } catch (err: unknown) {
       setState({
         ok: false,
-        code: 'NOT_FOUND',
-        error: err instanceof Error ? err.message : 'Unable to load shared publication'
+        code: 'SERVER_ERROR',
+        error: err instanceof Error ? err.message : 'Temporary connection issue. Please retry.'
       });
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, embedded]);
 
   useEffect(() => {
     void loadShare();
@@ -170,6 +243,58 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
     setUnlocking(true);
     setUnlockError(null);
     try {
+      const unifiedRes = await authFetch(`/api/public/shares/${encodeURIComponent(token)}/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode })
+      });
+
+      if (unifiedRes.ok) {
+        const data = (await unifiedRes.json()) as {
+          shareLink?: { allowDownload?: boolean; allowPrint?: boolean };
+          ebook?: Flipbook;
+          collection?: Collection;
+          books?: Flipbook[];
+        };
+        if (data.collection) {
+          setCollectionShare({
+            collection: data.collection,
+            books: data.books || [],
+            selectedBook: null
+          });
+          setState({ ok: true });
+          setPasscode('');
+          return;
+        }
+        if (data.ebook) {
+          const allowDownload = Boolean(data.shareLink?.allowDownload ?? data.ebook.allowDownload ?? true);
+          const allowPrint = Boolean(data.shareLink?.allowPrint ?? data.ebook.allowPrint ?? true);
+          setState({
+            ok: true,
+            flipbook: data.ebook,
+            permissions: {
+              allowDownload,
+              allowPrint,
+              allowAiAssistant: Boolean(data.ebook.allowAiAssistant ?? true)
+            }
+          });
+          setPasscode('');
+          return;
+        }
+      } else if (unifiedRes.status === 410) {
+        const errBody = (await unifiedRes.json().catch(() => ({}))) as { error?: string; message?: string };
+        setState({
+          ok: false,
+          code: 'REVOKED',
+          message: errBody.message || errBody.error || 'This share link has expired or been revoked.'
+        });
+        return;
+      } else if (unifiedRes.status !== 404) {
+        const errBody = (await unifiedRes.json().catch(() => ({}))) as { error?: string; message?: string };
+        setUnlockError(errBody.message || errBody.error || 'Incorrect passcode. Please try again.');
+        return;
+      }
+
       const res = await rbacApi.verifySharePasscode(token, passcode);
       if (res.ok && res.flipbook) {
         setState(res);
@@ -543,13 +668,15 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
             <h2 className="text-xl font-extrabold text-[#0A1128]">
               {state?.code === 'REVOKED'
                 ? 'Share Link Revoked'
-                : state?.code === 'EXPIRED'
+                : state?.code === 'EXPIRED' || state?.code === 'VIEW_LIMIT_REACHED'
                   ? 'Share Link Expired'
-                  : state?.code === 'ACCESS_DENIED'
-                    ? 'Reader Access Restricted'
-                    : state?.code === 'SERVER_ERROR'
-                      ? 'Temporarily Unable to Load'
-                      : 'Publication Unavailable'}
+                  : state?.code === 'RATE_LIMITED'
+                    ? 'Too Many Attempts'
+                    : state?.code === 'ACCESS_DENIED'
+                      ? 'Reader Access Restricted'
+                      : state?.code === 'SERVER_ERROR'
+                        ? 'Temporarily Unable to Load'
+                        : 'Publication Unavailable'}
             </h2>
             <p className="text-xs sm:text-sm text-[#5A657D] leading-relaxed">
               {state?.message ||

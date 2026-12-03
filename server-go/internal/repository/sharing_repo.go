@@ -17,37 +17,85 @@ import (
 
 // CreateShareInput defines validated parameters for minting a polymorphic share link.
 type CreateShareInput struct {
-	UserID            string
-	OrgID             string
-	ResourceType      domain.ShareResourceType
-	ResourceID        string
-	Label             string
-	AccessMode        domain.ShareAccessMode
-	Passcode          string
-	AllowDownload     bool
-	AllowPrint        bool
-	IncludeSubfolders bool
-	ChapterStartPage  *int
-	ChapterEndPage    *int
-	AllowedEmails     []string
-	ExpiresAt         *time.Time
-	MaxViews          *int
+	UserID              string
+	OrgID               string
+	ResourceType        domain.ShareResourceType
+	ResourceID          string
+	Label               string
+	AccessMode          domain.ShareAccessMode
+	Passcode            string
+	AllowDownload       bool
+	AllowPrint          bool
+	AllowEmbed          bool
+	AllowedEmbedOrigins []string
+	IncludeSubfolders   bool
+	ChapterStartPage    *int
+	ChapterEndPage      *int
+	AllowedEmails       []string
+	ExpiresAt           *time.Time
+	MaxViews            *int
 }
 
 // UpdateShareInput defines mutable settings for an existing active share link (quota-free).
 type UpdateShareInput struct {
-	Label             *string
-	AccessMode        *domain.ShareAccessMode
-	Passcode          *string
-	AllowDownload     *bool
-	AllowPrint        *bool
-	IncludeSubfolders *bool
-	AllowedEmails     []string
-	HasAllowedEmails  bool
-	ExpiresAt         *time.Time
-	ClearExpiresAt    bool
-	MaxViews          *int
-	ClearMaxViews     bool
+	Label                  *string
+	AccessMode             *domain.ShareAccessMode
+	Passcode               *string
+	AllowDownload          *bool
+	AllowPrint             *bool
+	AllowEmbed             *bool
+	AllowedEmbedOrigins    []string
+	HasAllowedEmbedOrigins bool
+	IncludeSubfolders      *bool
+	AllowedEmails          []string
+	HasAllowedEmails       bool
+	ExpiresAt              *time.Time
+	ClearExpiresAt         bool
+	MaxViews               *int
+	ClearMaxViews          bool
+}
+
+func normalizeEmailList(emails []string) []string {
+	if len(emails) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(emails))
+	out := make([]string, 0, len(emails))
+	for _, raw := range emails {
+		e := strings.ToLower(strings.TrimSpace(raw))
+		if e == "" || !strings.Contains(e, "@") {
+			continue
+		}
+		if _, exists := seen[e]; exists {
+			continue
+		}
+		seen[e] = struct{}{}
+		out = append(out, e)
+	}
+	return out
+}
+
+func normalizeOriginList(origins []string) []string {
+	if len(origins) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(origins))
+	out := make([]string, 0, len(origins))
+	for _, raw := range origins {
+		o := strings.TrimRight(strings.TrimSpace(raw), "/")
+		if o == "" {
+			continue
+		}
+		if !strings.HasPrefix(strings.ToLower(o), "https://") && !strings.HasPrefix(strings.ToLower(o), "http://") {
+			continue
+		}
+		if _, exists := seen[o]; exists {
+			continue
+		}
+		seen[o] = struct{}{}
+		out = append(out, o)
+	}
+	return out
 }
 
 // SharingRepo manages polymorphic share_links and atomic share_daily_quotas in Neon Postgres (with in-memory fallback).
@@ -236,8 +284,20 @@ func (r *SharingRepo) Create(ctx context.Context, in CreateShareInput) (domain.S
 		if in.AccessMode == domain.ShareAccessOrgOnly && plan != domain.PlanEnterprise {
 			return apperr.Forbidden(apperr.CodePlanUpgrade, "Organization-only sharing requires an Enterprise plan.")
 		}
+		in.AllowedEmails = normalizeEmailList(in.AllowedEmails)
+		in.AllowedEmbedOrigins = normalizeOriginList(in.AllowedEmbedOrigins)
+		if len(in.AllowedEmbedOrigins) > 0 && plan != domain.PlanEnterprise {
+			return apperr.Forbidden(apperr.CodePlanUpgrade, "Allowed embed domain locking requires an Enterprise plan.")
+		}
 		if err := r.verifyResourceOwnership(txCtx, in.UserID, in.OrgID, in.ResourceType, in.ResourceID); err != nil {
 			return err
+		}
+		if (in.ResourceType == domain.ShareResourceEbook || in.ResourceType == domain.ShareResourceChapter) && r.flipbooks != nil {
+			if fb, fErr := r.flipbooks.GetByIDOrSlug(txCtx, in.ResourceID); fErr == nil {
+				if fb.PublishStatus == "draft" || fb.Visibility == "private" {
+					return apperr.Validation("Publish this ebook before creating an external share link.")
+				}
+			}
 		}
 
 		nowUTC := time.Now().UTC()
@@ -269,26 +329,28 @@ func (r *SharingRepo) Create(ctx context.Context, in CreateShareInput) (domain.S
 			}
 			nowStr := nowUTC.Format(time.RFC3339Nano)
 			created = domain.ShareLink{
-				ID:                util.NewUUIDv4(),
-				Token:             tok,
-				ResourceType:      in.ResourceType,
-				ResourceID:        in.ResourceID,
-				CreatedBy:         in.UserID,
-				OrganizationID:    orgPtr,
-				Label:             label,
-				AccessMode:        in.AccessMode,
-				HasPasscode:       passHash != "",
-				PasscodeHash:      passHash,
-				AllowDownload:     in.AllowDownload,
-				AllowPrint:        in.AllowPrint,
-				IncludeSubfolders: in.IncludeSubfolders,
-				ChapterStartPage:  in.ChapterStartPage,
-				ChapterEndPage:    in.ChapterEndPage,
-				AllowedEmails:     in.AllowedEmails,
-				ExpiresAt:         expPtr,
-				MaxViews:          in.MaxViews,
-				CreatedAt:         nowStr,
-				UpdatedAt:         nowStr,
+				ID:                  util.NewUUIDv4(),
+				Token:               tok,
+				ResourceType:        in.ResourceType,
+				ResourceID:          in.ResourceID,
+				CreatedBy:           in.UserID,
+				OrganizationID:      orgPtr,
+				Label:               label,
+				AccessMode:          in.AccessMode,
+				HasPasscode:         passHash != "",
+				PasscodeHash:        passHash,
+				AllowDownload:       in.AllowDownload,
+				AllowPrint:          in.AllowPrint,
+				AllowEmbed:          in.AllowEmbed,
+				AllowedEmbedOrigins: in.AllowedEmbedOrigins,
+				IncludeSubfolders:   in.IncludeSubfolders,
+				ChapterStartPage:    in.ChapterStartPage,
+				ChapterEndPage:      in.ChapterEndPage,
+				AllowedEmails:       in.AllowedEmails,
+				ExpiresAt:           expPtr,
+				MaxViews:            in.MaxViews,
+				CreatedAt:           nowStr,
+				UpdatedAt:           nowStr,
 			}
 			r.links[tok] = created
 			r.byID[created.ID] = tok
@@ -323,21 +385,27 @@ func (r *SharingRepo) Create(ctx context.Context, in CreateShareInput) (domain.S
 			INSERT INTO public.share_links (
 				flipbook_id, resource_type, resource_id, created_by, organization_id,
 				token, label, access_mode, passcode_hash, allow_download, allow_print,
-				include_subfolders, chapter_start_page, chapter_end_page, allowed_emails,
-				expires_at, max_views
+				allow_embed, allowed_embed_origins, include_subfolders, chapter_start_page,
+				chapter_end_page, allowed_emails, expires_at, max_views
 			) VALUES (
 				$1::uuid, $2, $3, $4, NULLIF($5, '')::uuid,
 				$6, $7, $8, NULLIF($9, ''), $10, $11,
 				$12, $13, $14, $15,
-				$16, $17
+				$16, $17, $18, $19
 			)
 			RETURNING id::text, created_at, updated_at, expires_at`,
 			flipbookID, string(in.ResourceType), in.ResourceID, in.UserID, in.OrgID,
 			tok, label, string(in.AccessMode), passHash, in.AllowDownload, in.AllowPrint,
-			in.IncludeSubfolders, in.ChapterStartPage, in.ChapterEndPage, in.AllowedEmails,
-			in.ExpiresAt, in.MaxViews,
+			in.AllowEmbed, in.AllowedEmbedOrigins, in.IncludeSubfolders, in.ChapterStartPage,
+			in.ChapterEndPage, in.AllowedEmails, in.ExpiresAt, in.MaxViews,
 		).Scan(&created.ID, &createdAt, &updatedAt, &expAt); err != nil {
 			return postgres.MapError(err, "")
+		}
+		for _, email := range in.AllowedEmails {
+			_, _ = conn.Exec(txCtx,
+				`INSERT INTO public.share_link_invites (share_link_id, email) VALUES ($1::uuid, $2) ON CONFLICT (share_link_id, email) DO NOTHING`,
+				created.ID, email,
+			)
 		}
 		created.Token = tok
 		created.ResourceType = in.ResourceType
@@ -347,6 +415,8 @@ func (r *SharingRepo) Create(ctx context.Context, in CreateShareInput) (domain.S
 		created.HasPasscode = passHash != ""
 		created.AllowDownload = in.AllowDownload
 		created.AllowPrint = in.AllowPrint
+		created.AllowEmbed = in.AllowEmbed
+		created.AllowedEmbedOrigins = in.AllowedEmbedOrigins
 		created.IncludeSubfolders = in.IncludeSubfolders
 		created.ChapterStartPage = in.ChapterStartPage
 		created.ChapterEndPage = in.ChapterEndPage
@@ -391,9 +461,10 @@ func (r *SharingRepo) ListForResource(ctx context.Context, userID, orgID string,
 	rows, err := conn.Query(ctx, `
 		SELECT id::text, token, resource_type, resource_id, organization_id::text, label,
 		       access_mode, (passcode_hash IS NOT NULL AND passcode_hash <> ''),
-		       allow_download, allow_print, include_subfolders, chapter_start_page,
-		       chapter_end_page, COALESCE(allowed_emails, '{}'::text[]), expires_at,
-		       max_views, view_count, created_at, updated_at
+		       allow_download, allow_print, COALESCE(allow_embed, false),
+		       COALESCE(allowed_embed_origins, '{}'::text[]), include_subfolders,
+		       chapter_start_page, chapter_end_page, COALESCE(allowed_emails, '{}'::text[]),
+		       expires_at, max_views, view_count, last_accessed_at, created_at, updated_at
 		FROM public.share_links
 		WHERE resource_type = $1 AND resource_id = $2 AND revoked_at IS NULL
 		ORDER BY created_at DESC`,
@@ -408,13 +479,14 @@ func (r *SharingRepo) ListForResource(ctx context.Context, userID, orgID string,
 	for rows.Next() {
 		var l domain.ShareLink
 		var rTypeStr, modeStr string
-		var expAt *time.Time
+		var expAt, lastAt *time.Time
 		var createdAt, updatedAt time.Time
 		if err := rows.Scan(
 			&l.ID, &l.Token, &rTypeStr, &l.ResourceID, &l.OrganizationID, &l.Label,
-			&modeStr, &l.HasPasscode, &l.AllowDownload, &l.AllowPrint, &l.IncludeSubfolders,
-			&l.ChapterStartPage, &l.ChapterEndPage, &l.AllowedEmails, &expAt,
-			&l.MaxViews, &l.ViewCount, &createdAt, &updatedAt,
+			&modeStr, &l.HasPasscode, &l.AllowDownload, &l.AllowPrint, &l.AllowEmbed,
+			&l.AllowedEmbedOrigins, &l.IncludeSubfolders, &l.ChapterStartPage,
+			&l.ChapterEndPage, &l.AllowedEmails, &expAt, &l.MaxViews, &l.ViewCount,
+			&lastAt, &createdAt, &updatedAt,
 		); err != nil {
 			return nil, postgres.MapError(err, "")
 		}
@@ -425,6 +497,10 @@ func (r *SharingRepo) ListForResource(ctx context.Context, userID, orgID string,
 		if expAt != nil {
 			s := expAt.UTC().Format(time.RFC3339)
 			l.ExpiresAt = &s
+		}
+		if lastAt != nil {
+			s := lastAt.UTC().Format(time.RFC3339)
+			l.LastAccessedAt = &s
 		}
 		out = append(out, l)
 	}
@@ -468,6 +544,16 @@ func (r *SharingRepo) Update(ctx context.Context, userID, orgID, linkID string, 
 		}
 	}
 
+	if in.HasAllowedEmbedOrigins {
+		in.AllowedEmbedOrigins = normalizeOriginList(in.AllowedEmbedOrigins)
+		if len(in.AllowedEmbedOrigins) > 0 && plan != domain.PlanEnterprise {
+			return domain.ShareLink{}, apperr.Forbidden(apperr.CodePlanUpgrade, "Allowed embed domain locking requires an Enterprise plan.")
+		}
+	}
+	if in.HasAllowedEmails {
+		in.AllowedEmails = normalizeEmailList(in.AllowedEmails)
+	}
+
 	conn := r.txm.Conn(ctx)
 	if conn == nil {
 		r.mu.Lock()
@@ -499,6 +585,15 @@ func (r *SharingRepo) Update(ctx context.Context, userID, orgID, linkID string, 
 		if in.AllowPrint != nil {
 			l.AllowPrint = *in.AllowPrint
 		}
+		if in.AllowEmbed != nil {
+			l.AllowEmbed = *in.AllowEmbed
+		}
+		if in.HasAllowedEmbedOrigins {
+			l.AllowedEmbedOrigins = in.AllowedEmbedOrigins
+		}
+		if in.HasAllowedEmails {
+			l.AllowedEmails = in.AllowedEmails
+		}
 		if in.IncludeSubfolders != nil {
 			l.IncludeSubfolders = *in.IncludeSubfolders
 		}
@@ -519,18 +614,20 @@ func (r *SharingRepo) Update(ctx context.Context, userID, orgID, linkID string, 
 	}
 
 	var curLabel, curMode, curPassHash string
-	var curDL, curPrint, curSub bool
+	var curDL, curPrint, curEmbed, curSub bool
+	var curEmails, curOrigins []string
 	var curExp *time.Time
 	var curMaxViews *int
 	if err := conn.QueryRow(ctx, `
 		SELECT label, access_mode, COALESCE(passcode_hash, ''), allow_download, allow_print,
-		       include_subfolders, expires_at, max_views
+		       COALESCE(allow_embed, false), COALESCE(allowed_embed_origins, '{}'::text[]),
+		       include_subfolders, COALESCE(allowed_emails, '{}'::text[]), expires_at, max_views
 		FROM public.share_links
 		WHERE id = $1::uuid AND revoked_at IS NULL AND (
 			created_by = $2
 			OR ($3 <> '' AND organization_id = $3::uuid)
 		)`, linkID, userID, orgID,
-	).Scan(&curLabel, &curMode, &curPassHash, &curDL, &curPrint, &curSub, &curExp, &curMaxViews); err != nil {
+	).Scan(&curLabel, &curMode, &curPassHash, &curDL, &curPrint, &curEmbed, &curOrigins, &curSub, &curEmails, &curExp, &curMaxViews); err != nil {
 		return domain.ShareLink{}, postgres.MapError(err, "Share link not found.")
 	}
 
@@ -548,6 +645,15 @@ func (r *SharingRepo) Update(ctx context.Context, userID, orgID, linkID string, 
 	}
 	if in.AllowPrint != nil {
 		curPrint = *in.AllowPrint
+	}
+	if in.AllowEmbed != nil {
+		curEmbed = *in.AllowEmbed
+	}
+	if in.HasAllowedEmbedOrigins {
+		curOrigins = in.AllowedEmbedOrigins
+	}
+	if in.HasAllowedEmails {
+		curEmails = in.AllowedEmails
 	}
 	if in.IncludeSubfolders != nil {
 		curSub = *in.IncludeSubfolders
@@ -570,20 +676,107 @@ func (r *SharingRepo) Update(ctx context.Context, userID, orgID, linkID string, 
 	if err := conn.QueryRow(ctx, `
 		UPDATE public.share_links
 		SET label = $2, access_mode = $3, passcode_hash = NULLIF($4, ''), allow_download = $5,
-		    allow_print = $6, include_subfolders = $7, expires_at = $8, max_views = $9, updated_at = now()
+		    allow_print = $6, allow_embed = $7, allowed_embed_origins = $8, include_subfolders = $9,
+		    allowed_emails = $10, expires_at = $11, max_views = $12, updated_at = now()
 		WHERE id = $1::uuid
 		RETURNING id::text, token, resource_type, resource_id, organization_id::text, label,
 		          access_mode, (passcode_hash IS NOT NULL AND passcode_hash <> ''),
-		          allow_download, allow_print, include_subfolders, chapter_start_page,
-		          chapter_end_page, expires_at, max_views, view_count, created_at, updated_at`,
-		linkID, curLabel, curMode, curPassHash, curDL, curPrint, curSub, curExp, curMaxViews,
+		          allow_download, allow_print, allow_embed, COALESCE(allowed_embed_origins, '{}'::text[]),
+		          include_subfolders, chapter_start_page, chapter_end_page,
+		          COALESCE(allowed_emails, '{}'::text[]), expires_at, max_views, view_count, created_at, updated_at`,
+		linkID, curLabel, curMode, curPassHash, curDL, curPrint, curEmbed, curOrigins, curSub, curEmails, curExp, curMaxViews,
 	).Scan(
 		&updated.ID, &updated.Token, &rTypeStr, &updated.ResourceID, &updated.OrganizationID,
 		&updated.Label, &modeStr, &updated.HasPasscode, &updated.AllowDownload, &updated.AllowPrint,
-		&updated.IncludeSubfolders, &updated.ChapterStartPage, &updated.ChapterEndPage,
+		&updated.AllowEmbed, &updated.AllowedEmbedOrigins, &updated.IncludeSubfolders,
+		&updated.ChapterStartPage, &updated.ChapterEndPage, &updated.AllowedEmails,
 		&expAt, &updated.MaxViews, &updated.ViewCount, &createdAt, &updatedAt,
 	); err != nil {
 		return domain.ShareLink{}, postgres.MapError(err, "")
+	}
+	if in.HasAllowedEmails {
+		_, _ = conn.Exec(ctx, `DELETE FROM public.share_link_invites WHERE share_link_id = $1::uuid`, linkID)
+		for _, em := range curEmails {
+			_, _ = conn.Exec(ctx, `INSERT INTO public.share_link_invites (share_link_id, email) VALUES ($1::uuid, $2) ON CONFLICT DO NOTHING`, linkID, em)
+		}
+	}
+	updated.ResourceType = domain.ShareResourceType(rTypeStr)
+	updated.AccessMode = domain.ShareAccessMode(modeStr)
+	updated.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
+	updated.UpdatedAt = updatedAt.UTC().Format(time.RFC3339Nano)
+	if expAt != nil {
+		s := expAt.UTC().Format(time.RFC3339)
+		updated.ExpiresAt = &s
+	}
+	return updated, nil
+}
+
+// Rotate replaces an active share link's opaque token with a fresh 256-bit token without burning quota.
+func (r *SharingRepo) Rotate(ctx context.Context, userID, orgID, linkID string) (domain.ShareLink, error) {
+	_, role, isSuspended, err := r.resolvePlanAndRole(ctx, userID, orgID)
+	if err != nil {
+		return domain.ShareLink{}, err
+	}
+	if isSuspended {
+		return domain.ShareLink{}, apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+	}
+	if role == domain.RoleViewer {
+		return domain.ShareLink{}, apperr.Forbidden(apperr.CodeForbidden, "Viewers do not have permission to rotate share links.")
+	}
+	newTok, err := mintShareToken()
+	if err != nil {
+		return domain.ShareLink{}, apperr.Internal("Failed to rotate token.", err)
+	}
+
+	conn := r.txm.Conn(ctx)
+	if conn == nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		oldTok, ok := r.byID[linkID]
+		if !ok {
+			return domain.ShareLink{}, apperr.NotFound("Share link not found.")
+		}
+		l := r.links[oldTok]
+		if l.RevokedAt != nil {
+			return domain.ShareLink{}, apperr.New(410, apperr.CodeNotFound, "Share link has been revoked.")
+		}
+		if l.CreatedBy != userID {
+			return domain.ShareLink{}, apperr.Forbidden(apperr.CodeForbidden, "You do not own this share link.")
+		}
+		delete(r.links, oldTok)
+		l.Token = newTok
+		l.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		r.links[newTok] = l
+		r.byID[linkID] = newTok
+		return l, nil
+	}
+
+	var updated domain.ShareLink
+	var rTypeStr, modeStr string
+	var createdAt, updatedAt time.Time
+	var expAt *time.Time
+	if err := conn.QueryRow(ctx, `
+		UPDATE public.share_links
+		SET token = $2, updated_at = now()
+		WHERE id = $1::uuid AND revoked_at IS NULL AND (
+			created_by = $3
+			OR ($4 <> '' AND organization_id = $4::uuid)
+		)
+		RETURNING id::text, token, resource_type, resource_id, organization_id::text, label,
+		          access_mode, (passcode_hash IS NOT NULL AND passcode_hash <> ''),
+		          allow_download, allow_print, COALESCE(allow_embed, false),
+		          COALESCE(allowed_embed_origins, '{}'::text[]), include_subfolders,
+		          chapter_start_page, chapter_end_page, COALESCE(allowed_emails, '{}'::text[]),
+		          expires_at, max_views, view_count, created_at, updated_at`,
+		linkID, newTok, userID, orgID,
+	).Scan(
+		&updated.ID, &updated.Token, &rTypeStr, &updated.ResourceID, &updated.OrganizationID,
+		&updated.Label, &modeStr, &updated.HasPasscode, &updated.AllowDownload, &updated.AllowPrint,
+		&updated.AllowEmbed, &updated.AllowedEmbedOrigins, &updated.IncludeSubfolders,
+		&updated.ChapterStartPage, &updated.ChapterEndPage, &updated.AllowedEmails,
+		&expAt, &updated.MaxViews, &updated.ViewCount, &createdAt, &updatedAt,
+	); err != nil {
+		return domain.ShareLink{}, postgres.MapError(err, "Share link not found.")
 	}
 	updated.ResourceType = domain.ShareResourceType(rTypeStr)
 	updated.AccessMode = domain.ShareAccessMode(modeStr)
@@ -678,6 +871,7 @@ func (r *SharingRepo) Resolve(ctx context.Context, token, callerUserID, callerEm
 		err := conn.QueryRow(ctx, `
 			SELECT id::text, token, resource_type, resource_id, organization_id::text, label,
 			       access_mode, COALESCE(passcode_hash, ''), allow_download, allow_print,
+			       COALESCE(allow_embed, false), COALESCE(allowed_embed_origins, '{}'::text[]),
 			       include_subfolders, chapter_start_page, chapter_end_page,
 			       COALESCE(allowed_emails, '{}'::text[]), expires_at, max_views,
 			       view_count, revoked_at, created_at, updated_at
@@ -685,6 +879,7 @@ func (r *SharingRepo) Resolve(ctx context.Context, token, callerUserID, callerEm
 		).Scan(
 			&link.ID, &link.Token, &rTypeStr, &link.ResourceID, &link.OrganizationID, &link.Label,
 			&modeStr, &link.PasscodeHash, &link.AllowDownload, &link.AllowPrint,
+			&link.AllowEmbed, &link.AllowedEmbedOrigins,
 			&link.IncludeSubfolders, &link.ChapterStartPage, &link.ChapterEndPage,
 			&link.AllowedEmails, &expAt, &link.MaxViews,
 			&link.ViewCount, &revAt, &createdAt, &updatedAt,
@@ -708,20 +903,23 @@ func (r *SharingRepo) Resolve(ctx context.Context, token, callerUserID, callerEm
 	}
 
 	if link.RevokedAt != nil {
-		return domain.ShareResolution{}, apperr.New(410, apperr.CodeNotFound, "Share link has been revoked.")
+		return domain.ShareResolution{}, apperr.New(410, "LINK_EXPIRED", "Share link has been revoked.")
 	}
 	if link.ExpiresAt != nil {
 		if exp, err := time.Parse(time.RFC3339, *link.ExpiresAt); err == nil && time.Now().UTC().After(exp) {
-			return domain.ShareResolution{}, apperr.New(410, apperr.CodeNotFound, "Share link has expired.")
+			return domain.ShareResolution{}, apperr.New(410, "LINK_EXPIRED", "Share link has expired.")
 		}
 	}
 	if link.MaxViews != nil && link.ViewCount >= *link.MaxViews {
-		return domain.ShareResolution{}, apperr.New(410, apperr.CodeNotFound, "Share link view limit reached.")
+		return domain.ShareResolution{}, apperr.New(410, "LINK_EXPIRED", "Share link view limit reached.")
 	}
 
 	if link.AccessMode == domain.ShareAccessOrgOnly {
-		if callerUserID == "" || link.OrganizationID == nil {
-			return domain.ShareResolution{}, apperr.Forbidden(apperr.CodeForbidden, "Sign in with an organization account to view this link.")
+		if callerUserID == "" {
+			return domain.ShareResolution{}, apperr.New(401, "AUTH_REQUIRED", "Sign in with an organization account to view this link.")
+		}
+		if link.OrganizationID == nil {
+			return domain.ShareResolution{}, apperr.Forbidden(apperr.CodeForbiddenWorkspace, "You are not an active member of this organization.")
 		}
 		if conn != nil {
 			var isMember bool
@@ -737,7 +935,7 @@ func (r *SharingRepo) Resolve(ctx context.Context, token, callerUserID, callerEm
 
 	if link.AccessMode == domain.ShareAccessInviteOnly {
 		if callerEmail == "" {
-			return domain.ShareResolution{}, apperr.Forbidden(apperr.CodeForbidden, "Sign in with an invited email to view this link.")
+			return domain.ShareResolution{}, apperr.New(401, "AUTH_REQUIRED", "Sign in with an invited email to view this link.")
 		}
 		allowed := false
 		for _, e := range link.AllowedEmails {
@@ -776,11 +974,11 @@ func (r *SharingRepo) Resolve(ctx context.Context, token, callerUserID, callerEm
 		var newViews int
 		if err := conn.QueryRow(ctx, `
 			UPDATE public.share_links
-			SET view_count = view_count + 1
+			SET view_count = view_count + 1, last_accessed_at = now()
 			WHERE id = $1::uuid AND (max_views IS NULL OR view_count < max_views)
 			RETURNING view_count`, link.ID,
 		).Scan(&newViews); err != nil {
-			return domain.ShareResolution{}, apperr.New(410, apperr.CodeNotFound, "Share link view limit reached.")
+			return domain.ShareResolution{}, apperr.New(410, "LINK_EXPIRED", "Share link view limit reached.")
 		}
 		link.ViewCount = newViews
 	}
@@ -879,13 +1077,32 @@ func (r *SharingRepo) resolveCollectionBooks(ctx context.Context, colID string, 
 			return nil, domain.Collection{}, postgres.MapError(err, "")
 		}
 		fb.Views = fb.ViewsCount
-		fb.AllowDownload = allowDownload
-		fb.AllowPrint = allowPrint
 		fb.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
 		fb.UpdatedAt = updatedAt.UTC().Format(time.RFC3339Nano)
-		books = append(books, fb)
+		books = append(books, sanitizePublicBook(fb, allowDownload, allowPrint))
 	}
 	return books, col, postgres.MapError(rows.Err(), "")
+}
+
+// QuotaInfo returns the caller's daily share usage, plan limit, and UTC reset timestamp.
+func (r *SharingRepo) QuotaInfo(ctx context.Context, userID, orgID string) domain.ShareQuotaInfo {
+	nowUTC := time.Now().UTC()
+	resetsAt := time.Date(nowUTC.Year(), nowUTC.Month(), nowUTC.Day()+1, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
+	used := r.SharesUsedToday(ctx, userID)
+	plan, _, _, err := r.resolvePlanAndRole(ctx, userID, orgID)
+	var limit *int
+	if err == nil && plan == domain.PlanStandard {
+		l := domain.StandardDailyShareLimit
+		limit = &l
+	} else if err == nil && plan == domain.PlanFree {
+		z := 0
+		limit = &z
+	}
+	return domain.ShareQuotaInfo{
+		UsedToday:   used,
+		DailyLimit:  limit,
+		ResetsAtUtc: resetsAt,
+	}
 }
 
 // Unlock verifies a share link passcode using constant-time comparison.
@@ -913,7 +1130,73 @@ func (r *SharingRepo) Unlock(ctx context.Context, token, passcode string) (domai
 		link.ResourceType = domain.ShareResourceType(rTypeStr)
 	}
 	if link.PasscodeHash == "" || !util.VerifyPasscode(passcode, link.PasscodeHash) {
-		return domain.ShareLink{}, apperr.Forbidden(apperr.CodeForbidden, "Incorrect passcode.")
+		return domain.ShareLink{}, apperr.New(401, "INVALID_PASSCODE", "Incorrect passcode.")
 	}
 	return link, nil
+}
+
+// AddInvite appends an email address to an active share link's invite list (quota-free).
+func (r *SharingRepo) AddInvite(ctx context.Context, userID, orgID, linkID, email string) (domain.ShareLink, error) {
+	clean := strings.ToLower(strings.TrimSpace(email))
+	if clean == "" || !strings.Contains(clean, "@") {
+		return domain.ShareLink{}, apperr.Validation("Valid email address is required.")
+	}
+	existing, err := r.listLinkByID(ctx, userID, orgID, linkID)
+	if err != nil {
+		return domain.ShareLink{}, err
+	}
+	next := append(append([]string(nil), existing.AllowedEmails...), clean)
+	return r.Update(ctx, userID, orgID, linkID, UpdateShareInput{
+		AllowedEmails:    next,
+		HasAllowedEmails: true,
+	})
+}
+
+// RemoveInvite removes an email address from an active share link's invite list (quota-free).
+func (r *SharingRepo) RemoveInvite(ctx context.Context, userID, orgID, linkID, email string) (domain.ShareLink, error) {
+	clean := strings.ToLower(strings.TrimSpace(email))
+	existing, err := r.listLinkByID(ctx, userID, orgID, linkID)
+	if err != nil {
+		return domain.ShareLink{}, err
+	}
+	filtered := make([]string, 0, len(existing.AllowedEmails))
+	for _, e := range existing.AllowedEmails {
+		if !strings.EqualFold(strings.TrimSpace(e), clean) {
+			filtered = append(filtered, e)
+		}
+	}
+	return r.Update(ctx, userID, orgID, linkID, UpdateShareInput{
+		AllowedEmails:    filtered,
+		HasAllowedEmails: true,
+	})
+}
+
+func (r *SharingRepo) listLinkByID(ctx context.Context, userID, orgID, linkID string) (domain.ShareLink, error) {
+	conn := r.txm.Conn(ctx)
+	if conn == nil {
+		r.mu.RLock()
+		defer r.mu.RUnlock()
+		tok, ok := r.byID[linkID]
+		if !ok {
+			return domain.ShareLink{}, apperr.NotFound("Share link not found.")
+		}
+		l := r.links[tok]
+		if l.CreatedBy != userID {
+			return domain.ShareLink{}, apperr.Forbidden(apperr.CodeForbidden, "You do not own this share link.")
+		}
+		return l, nil
+	}
+	var l domain.ShareLink
+	err := conn.QueryRow(ctx, `
+		SELECT id::text, COALESCE(allowed_emails, '{}'::text[])
+		FROM public.share_links
+		WHERE id = $1::uuid AND revoked_at IS NULL AND (
+			created_by = $2
+			OR ($3 <> '' AND organization_id = $3::uuid)
+		)`, linkID, userID, orgID,
+	).Scan(&l.ID, &l.AllowedEmails)
+	if err != nil {
+		return domain.ShareLink{}, postgres.MapError(err, "Share link not found.")
+	}
+	return l, nil
 }

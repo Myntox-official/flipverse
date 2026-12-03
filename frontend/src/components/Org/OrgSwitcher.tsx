@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Building2, Plus, ChevronDown, Check } from 'lucide-react';
+import { Check, ChevronDown, Plus } from 'lucide-react';
 import type { Organization } from '../../types';
 import { api } from '../../services/api';
 import { useAccessControl } from '../../hooks/useAccessControl';
+import { useAnimatedIcon } from '../icons/motion-icon-kit';
+import { AnimatedOrgIcon, AnimatedPersonalIcon } from '../icons/sidebar-icons';
 
 interface OrgSwitcherProps {
   activeOrgId?: string;
@@ -22,6 +24,7 @@ export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({
   const [newName, setNewName] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const { iconRef: triggerIconRef, bindParent: bindTriggerIcon } = useAnimatedIcon();
 
   useEffect(() => {
     if (!open) return;
@@ -71,10 +74,23 @@ export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="listbox"
-        className="w-full min-h-9 flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-[#EDF1F5]/80 hover:bg-[#EEF3FF] px-3 py-2 text-xs font-bold text-[#0F172A] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
+        {...bindTriggerIcon}
+        className="group w-full min-h-9 flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-[#EDF1F5]/80 hover:bg-[#EEF3FF] px-3 py-2 text-xs font-bold text-[#0F172A] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
       >
         <span className="flex items-center gap-2 min-w-0">
-          <Building2 className="h-4 w-4 shrink-0 text-[#0145F2]" />
+          {activeOrg ? (
+            <AnimatedOrgIcon
+              ref={triggerIconRef}
+              size={16}
+              className="text-slate-500 group-hover:text-[#0145F2] transition-colors"
+            />
+          ) : (
+            <AnimatedPersonalIcon
+              ref={triggerIconRef}
+              size={16}
+              className="text-slate-500 group-hover:text-[#0145F2] transition-colors"
+            />
+          )}
           <span className="truncate">{activeOrg ? activeOrg.name : 'Personal Workspace'}</span>
         </span>
         <ChevronDown

@@ -223,6 +223,7 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 	}
 
 	if h.Sharing != nil {
+		r.With(rateLimitSensitive).Post("/api/public/shares/{token}/resolve", handle(h.Sharing.ResolvePost))
 		r.Route("/api/shares", func(sr chi.Router) {
 			sr.Get("/resolve/{token}", handle(h.Sharing.Resolve))
 			sr.With(rateLimitSensitive).Post("/resolve/{token}/unlock", handle(h.Sharing.Unlock))
@@ -231,7 +232,11 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 				pr.Get("/", handle(h.Sharing.List))
 				pr.Post("/", handle(h.Sharing.Create))
 				pr.Patch("/{linkId}", handle(h.Sharing.Update))
+				pr.Delete("/{linkId}", handle(h.Sharing.Revoke))
 				pr.Post("/{linkId}/revoke", handle(h.Sharing.Revoke))
+				pr.Post("/{linkId}/rotate", handle(h.Sharing.Rotate))
+				pr.Post("/{linkId}/invites", handle(h.Sharing.AddInvite))
+				pr.Delete("/{linkId}/invites/{email}", handle(h.Sharing.RemoveInvite))
 			})
 		})
 	}

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Star, X } from 'lucide-react';
+import { Check, Folder, Star, X } from 'lucide-react';
 import type { Collection, CollectionColor } from '../../types';
+import { FlipverseSelect } from '../ui/FlipverseSelect';
 import { TACTILE_FOLDER_PALETTE, TactileFolderIcon } from './TactileFolderIcon';
 
 export interface CustomizeFolderModalProps {
@@ -171,18 +172,27 @@ export const CustomizeFolderModal: React.FC<CustomizeFolderModalProps> = ({
           {mode === 'create' && eligibleParents.length > 0 && (
             <div>
               <label className="block text-xs font-bold text-[#0F172A] mb-1">Parent Folder (Optional)</label>
-              <select
+              <FlipverseSelect
+                size="sm"
                 value={parentId || ''}
-                onChange={(e) => setParentId(e.target.value || null)}
-                className="w-full px-3 py-2 text-xs rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] text-[#0F172A] focus:outline-none focus:border-[#0145F2]"
-              >
-                <option value="">Top-level folder</option>
-                {eligibleParents.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.depth > 1 ? `${'— '.repeat(p.depth - 1)}${p.name}` : p.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setParentId(val || null)}
+                searchable={eligibleParents.length > 5}
+                searchPlaceholder="Filter folders..."
+                ariaLabel="Parent Folder"
+                options={[
+                  {
+                    value: '',
+                    label: 'Top-level folder',
+                    description: 'Place at root of library',
+                    icon: <Folder className="h-3.5 w-3.5" />
+                  },
+                  ...eligibleParents.map((p) => ({
+                    value: p.id,
+                    label: p.depth > 1 ? `${'— '.repeat(p.depth - 1)}${p.name}` : p.name,
+                    icon: <TactileFolderIcon color={p.color} size={16} />
+                  }))
+                ]}
+              />
             </div>
           )}
 

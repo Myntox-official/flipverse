@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Folder,
   FolderPlus,
   ImagePlus,
   Lock,
@@ -17,7 +18,8 @@ import { convertPdfToFlipbookPages } from '../../services/pdfService';
 import { validatePdfFile } from '../../utils/fileValidation';
 import { hasValidPdfMagicBytes } from '../../lib/security';
 import { getErrorMessage } from '../../utils/errors';
-import { TACTILE_FOLDER_PALETTE, getTactileColorSpec } from '../collections/TactileFolderIcon';
+import { FlipverseSelect } from '../ui/FlipverseSelect';
+import { TACTILE_FOLDER_PALETTE, TactileFolderIcon, getTactileColorSpec } from '../collections/TactileFolderIcon';
 import { AnimatedUploadCloudIcon } from '../icons/flipverse-icons';
 import { useAnimatedIcon } from '../icons/motion-icon-kit';
 
@@ -614,18 +616,27 @@ export const SimpleUploadModal: React.FC<SimpleUploadModalProps> = ({
                     </button>
                   </form>
                 )}
-                <select
+                <FlipverseSelect
+                  size="sm"
                   value={collectionId || ''}
-                  onChange={(e) => setCollectionId(e.target.value || null)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] text-[#0F172A]"
-                >
-                  <option value="">Unfiled (No folder)</option>
-                  {collections.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.depth > 1 ? `${'— '.repeat(c.depth - 1)}${c.name}` : c.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setCollectionId(val || null)}
+                  searchable={collections.length > 5}
+                  searchPlaceholder="Filter folders..."
+                  ariaLabel="Destination folder"
+                  options={[
+                    {
+                      value: '',
+                      label: 'Unfiled (No folder)',
+                      description: 'Save to root library',
+                      icon: <Folder className="h-3.5 w-3.5" />
+                    },
+                    ...collections.map((c) => ({
+                      value: c.id,
+                      label: c.depth > 1 ? `${'— '.repeat(c.depth - 1)}${c.name}` : c.name,
+                      icon: <TactileFolderIcon color={c.color} size={16} />
+                    }))
+                  ]}
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

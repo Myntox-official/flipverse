@@ -101,6 +101,7 @@ func main() {
 	})
 	sharingHandler := handler.NewSharingHandler(cfg, sharingRepo)
 	sharingHandler.SetMediaVault(mediaVaultHandler)
+	sharingHandler.SetR2Client(r2Client)
 	router := transporthttp.NewRouter(cfg, log, clerkClient, transporthttp.Handlers{
 		Health:      handler.NewHealthHandler(cfg, pool, r2Client),
 		Auth:        handler.NewAuthHandler(authSvc),

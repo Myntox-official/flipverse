@@ -31,28 +31,38 @@ func (m ShareAccessMode) IsValid() bool {
 
 // ShareLink represents a unified polymorphic share link across ebooks, chapters, and collections.
 type ShareLink struct {
-	ID                string            `json:"id"`
-	Token             string            `json:"token"`
-	ResourceType      ShareResourceType `json:"resourceType"`
-	ResourceID        string            `json:"resourceId"`
-	CreatedBy         string            `json:"-"`
-	OrganizationID    *string           `json:"organizationId,omitempty"`
-	Label             string            `json:"label"`
-	AccessMode        ShareAccessMode   `json:"accessMode"`
-	HasPasscode       bool              `json:"hasPasscode"`
-	PasscodeHash      string            `json:"-"`
-	AllowDownload     bool              `json:"allowDownload"`
-	AllowPrint        bool              `json:"allowPrint"`
-	IncludeSubfolders bool              `json:"includeSubfolders"`
-	ChapterStartPage  *int              `json:"chapterStartPage,omitempty"`
-	ChapterEndPage    *int              `json:"chapterEndPage,omitempty"`
-	AllowedEmails     []string          `json:"allowedEmails,omitempty"`
-	ExpiresAt         *string           `json:"expiresAt,omitempty"`
-	MaxViews          *int              `json:"maxViews,omitempty"`
-	ViewCount         int               `json:"viewCount"`
-	RevokedAt         *string           `json:"revokedAt,omitempty"`
-	CreatedAt         string            `json:"createdAt"`
-	UpdatedAt         string            `json:"updatedAt"`
+	ID                  string            `json:"id"`
+	Token               string            `json:"token"`
+	ResourceType        ShareResourceType `json:"resourceType"`
+	ResourceID          string            `json:"resourceId"`
+	CreatedBy           string            `json:"-"`
+	OrganizationID      *string           `json:"organizationId,omitempty"`
+	Label               string            `json:"label"`
+	AccessMode          ShareAccessMode   `json:"accessMode"`
+	HasPasscode         bool              `json:"hasPasscode"`
+	PasscodeHash        string            `json:"-"`
+	AllowDownload       bool              `json:"allowDownload"`
+	AllowPrint          bool              `json:"allowPrint"`
+	AllowEmbed          bool              `json:"allowEmbed"`
+	AllowedEmbedOrigins []string          `json:"allowedEmbedOrigins,omitempty"`
+	IncludeSubfolders   bool              `json:"includeSubfolders"`
+	ChapterStartPage    *int              `json:"chapterStartPage,omitempty"`
+	ChapterEndPage      *int              `json:"chapterEndPage,omitempty"`
+	AllowedEmails       []string          `json:"allowedEmails,omitempty"`
+	ExpiresAt           *string           `json:"expiresAt,omitempty"`
+	MaxViews            *int              `json:"maxViews,omitempty"`
+	ViewCount           int               `json:"viewCount"`
+	LastAccessedAt      *string           `json:"lastAccessedAt,omitempty"`
+	RevokedAt           *string           `json:"revokedAt,omitempty"`
+	CreatedAt           string            `json:"createdAt"`
+	UpdatedAt           string            `json:"updatedAt"`
+}
+
+// ShareQuotaInfo describes a user's UTC daily share link quota.
+type ShareQuotaInfo struct {
+	UsedToday   int    `json:"usedToday"`
+	DailyLimit  *int   `json:"dailyLimit"`
+	ResetsAtUtc string `json:"resetsAtUtc"`
 }
 
 // ShareResolution is the sanitized public payload returned when resolving /s/:token.

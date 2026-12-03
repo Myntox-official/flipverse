@@ -1,20 +1,21 @@
 import React, { useEffect } from 'react';
-import {
-  BarChart3,
-  BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  CreditCard,
-  Key,
-  LogOut,
-  Sparkles,
-  UserPlus,
-  Users,
-  X
-} from 'lucide-react';
+import { X } from 'lucide-react';
 import { useClerk } from '@clerk/react';
 import { BrandLogo } from '../ui/BrandLogo';
 import { OrgSwitcher } from '../Org/OrgSwitcher';
+import { useAnimatedIcon, type AnimatedIconHandle, type AnimatedIconProps } from '../icons/motion-icon-kit';
+import {
+  AnimatedAnalyticsIcon,
+  AnimatedApiWebhooksIcon,
+  AnimatedBillingIcon,
+  AnimatedCube3DIcon,
+  AnimatedFlipbookIcon,
+  AnimatedMembersIcon,
+  AnimatedPanelCollapseIcon,
+  AnimatedSharedWithMeIcon,
+  AnimatedSignOutIcon
+} from '../icons/sidebar-icons';
+import { SidebarNavItem } from '../navigation/SidebarNavItem';
 import type { AppRole, Organization, PlanLimits, PlanTier, User } from '../../types';
 import { useAccessControl } from '../../hooks/useAccessControl';
 import { cn } from '../../utils/cn';
@@ -70,6 +71,9 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
 }) => {
   const { signOut } = useClerk();
   const { canEdit, quotas, plan } = useAccessControl();
+  const { iconRef: collapseIconRef, bindParent: bindCollapse } = useAnimatedIcon();
+  const { iconRef: signOutExpandedRef, bindParent: bindSignOutExpanded } = useAnimatedIcon();
+  const { iconRef: signOutCollapsedRef, bindParent: bindSignOutCollapsed } = useAnimatedIcon();
   const currentPlan = plans ? plans[user.plan] : undefined;
   const maxLifetime =
     quotas?.maxLifetimeEbooks !== undefined
@@ -100,26 +104,78 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileOpen, onCloseMobile]);
 
+  type AnimatedIconComponent = React.ForwardRefExoticComponent<
+    AnimatedIconProps & React.RefAttributes<AnimatedIconHandle>
+  >;
+
   const primaryNavItems: Array<{
     id: WorkspaceSection;
     label: string;
-    icon: React.ComponentType<{ className?: string }>;
+    Icon: AnimatedIconComponent;
     count?: number;
   }> = [
-    { id: 'mine', label: activeOrgId ? 'Org Flipbooks' : 'My Flipbooks', icon: BookOpen, count: ownedCount },
-    { id: 'shared', label: 'Shared with Me', icon: Users, count: sharedCount }
+    {
+      id: 'mine',
+      label: activeOrgId ? 'Org Flipbooks' : 'My Flipbooks',
+      Icon: AnimatedFlipbookIcon,
+      count: ownedCount
+    },
+    {
+      id: 'shared',
+      label: 'Shared with Me',
+      Icon: AnimatedSharedWithMeIcon,
+      count: sharedCount
+    }
   ];
 
   const toolNavItems: Array<{
     id: WorkspaceSection;
     label: string;
-    icon: React.ComponentType<{ className?: string }>;
+    Icon: AnimatedIconComponent;
   }> = [
-    ...(canViewAnalytics ? [{ id: 'analytics' as const, label: 'Analytics', icon: BarChart3 }] : []),
-    ...(plan === 'enterprise' || Boolean(activeOrgId)
-      ? [{ id: 'team' as const, label: 'Organization & Members', icon: UserPlus }]
+    ...(canViewAnalytics
+      ? [{ id: 'analytics' as const, label: 'Analytics', Icon: AnimatedAnalyticsIcon }]
       : []),
-    ...(canManageDeveloperApi ? [{ id: 'developers' as const, label: 'API & Webhooks', icon: Key }] : [])
+    ...(plan === 'enterprise' || Boolean(activeOrgId)
+      ? [{ id: 'team' as const, label: 'Organization & Members', Icon: AnimatedMembersIcon }]
+      : []),
+    ...(canManageDeveloperApi
+      ? [{ id: 'developers' as const, label: 'API & Webhooks', Icon: AnimatedApiWebhooksIcon }]
+      : [])
+  ];
+
+  const utilityItems: Array<{
+    id: string;
+    label: string;
+    Icon: AnimatedIconComponent;
+    onAction: () => void;
+  }> = [
+    ...(onOpenPlayground
+      ? [
+          {
+            id: 'playground',
+            label: '3D Physics Studio',
+            Icon: AnimatedCube3DIcon,
+            onAction: () => {
+              onCloseMobile();
+              onOpenPlayground();
+            }
+          }
+        ]
+      : []),
+    ...(onOpenBilling
+      ? [
+          {
+            id: 'billing',
+            label: 'Billing & Invoices',
+            Icon: AnimatedBillingIcon,
+            onAction: () => {
+              onCloseMobile();
+              onOpenBilling();
+            }
+          }
+        ]
+      : [])
   ];
 
   const handleSelect = (id: WorkspaceSection) => {
@@ -127,61 +183,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     onCloseMobile();
   };
 
-  const renderNavButton = (
-    item: {
-      id: WorkspaceSection;
-      label: string;
-      icon: React.ComponentType<{ className?: string }>;
-      count?: number;
-    },
-    showFull: boolean
-  ) => {
-    const active = activeSection === item.id;
-    const Icon = item.icon;
-    return (
-      <button
-        key={item.id}
-        type="button"
-        onClick={() => handleSelect(item.id)}
-        title={!showFull ? item.label : undefined}
-        aria-label={item.label}
-        className={cn(
-          'relative flex items-center rounded-lg text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]',
-          showFull ? 'w-full min-h-[42px] px-3 py-2 justify-between' : 'w-11 h-11 mx-auto justify-center',
-          active
-            ? 'bg-[#0145F2] text-[#FFFFFF] shadow-[0_6px_16px_rgba(1,69,242,0.28)]'
-            : 'text-[#475569] hover:text-[#0145F2] hover:bg-[#EEF3FF]'
-        )}
-      >
-        <span className="flex items-center gap-2.5 min-w-0">
-          <Icon className={cn('shrink-0', showFull ? 'w-4 h-4' : 'w-[18px] h-[18px]', active ? 'text-[#FFFFFF]' : 'text-[#0145F2]')} />
-          {showFull && <span className="truncate">{item.label}</span>}
-        </span>
-        {showFull && typeof item.count === 'number' && (
-          <span
-            className={cn(
-              'px-2 py-0.5 rounded-lg text-[10px] font-extrabold tabular-nums',
-              active ? 'bg-[#FFFFFF]/20 text-[#FFFFFF]' : 'bg-[#EDF1F5] text-[#0F172A]'
-            )}
-          >
-            {item.count}
-          </span>
-        )}
-        {!showFull && typeof item.count === 'number' && item.count > 0 && (
-          <span
-            className={cn(
-              'absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-lg text-[9px] font-extrabold tabular-nums flex items-center justify-center border',
-              active
-                ? 'bg-[#0F172A] text-[#FFFFFF] border-[#FFFFFF]'
-                : 'bg-[#0145F2] text-[#FFFFFF] border-[#FFFFFF]'
-            )}
-          >
-            {item.count}
-          </span>
-        )}
-      </button>
-    );
-  };
+  const formatBookCount = (n: number) => `${n} ${n === 1 ? 'book' : 'books'}`;
 
   const renderContent = (isDrawer: boolean) => {
     const showFull = isDrawer || !collapsed;
@@ -222,12 +224,13 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 onClick={onToggleCollapse}
                 aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                 title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                {...bindCollapse}
                 className={cn(
-                  'inline-flex items-center justify-center rounded-lg text-[#475569] hover:text-[#0145F2] hover:bg-[#EEF3FF] border border-slate-200/80 bg-[#EDF1F5]/75 transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]',
+                  'group inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-[#0145F2] hover:bg-[#EEF3FF] border border-slate-200/80 bg-[#EDF1F5]/75 transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]',
                   showFull ? 'w-9 h-9' : 'w-11 h-11'
                 )}
               >
-                {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+                <AnimatedPanelCollapseIcon ref={collapseIconRef} size={17} collapsed={collapsed} />
               </button>
             </div>
           )}
@@ -250,7 +253,18 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                   Library
                 </div>
               )}
-              {primaryNavItems.map((item) => renderNavButton(item, showFull))}
+              {primaryNavItems.map((item) => (
+                <SidebarNavItem
+                  key={item.id}
+                  label={item.label}
+                  Icon={item.Icon}
+                  active={activeSection === item.id}
+                  collapsed={!showFull}
+                  badge={item.count}
+                  layoutScope={isDrawer ? 'mobile' : 'desktop'}
+                  onClick={() => handleSelect(item.id)}
+                />
+              ))}
             </div>
 
             {toolNavItems.length > 0 && (
@@ -262,12 +276,22 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                       Insights &amp; Access
                     </div>
                   )}
-                  {toolNavItems.map((item) => renderNavButton(item, showFull))}
+                  {toolNavItems.map((item) => (
+                    <SidebarNavItem
+                      key={item.id}
+                      label={item.label}
+                      Icon={item.Icon}
+                      active={activeSection === item.id}
+                      collapsed={!showFull}
+                      layoutScope={isDrawer ? 'mobile' : 'desktop'}
+                      onClick={() => handleSelect(item.id)}
+                    />
+                  ))}
                 </div>
               </>
             )}
 
-            {(onOpenPlayground || onOpenBilling) && (
+            {utilityItems.length > 0 && (
               <>
                 {!showFull && <div className="h-px bg-slate-200/80 mx-2" />}
                 <div className="space-y-1.5">
@@ -276,42 +300,16 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                       Tools &amp; Plan
                     </div>
                   )}
-                  {onOpenPlayground && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onCloseMobile();
-                        onOpenPlayground();
-                      }}
-                      title={!showFull ? '3D Physics Studio' : undefined}
-                      aria-label="3D Physics Studio"
-                      className={cn(
-                        'flex items-center rounded-lg text-xs font-bold text-[#475569] hover:text-[#0145F2] hover:bg-[#EEF3FF] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]',
-                        showFull ? 'w-full min-h-[40px] px-3 py-2 gap-2.5' : 'w-11 h-11 mx-auto justify-center'
-                      )}
-                    >
-                      <Sparkles className={cn('text-[#0145F2] shrink-0', showFull ? 'w-4 h-4' : 'w-[18px] h-[18px]')} />
-                      {showFull && <span className="truncate">3D Physics Studio</span>}
-                    </button>
-                  )}
-                  {onOpenBilling && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onCloseMobile();
-                        onOpenBilling();
-                      }}
-                      title={!showFull ? 'Billing & Invoices' : undefined}
-                      aria-label="Billing & Invoices"
-                      className={cn(
-                        'flex items-center rounded-lg text-xs font-bold text-[#475569] hover:text-[#0145F2] hover:bg-[#EEF3FF] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]',
-                        showFull ? 'w-full min-h-[40px] px-3 py-2 gap-2.5' : 'w-11 h-11 mx-auto justify-center'
-                      )}
-                    >
-                      <CreditCard className={cn('text-[#0145F2] shrink-0', showFull ? 'w-4 h-4' : 'w-[18px] h-[18px]')} />
-                      {showFull && <span className="truncate">Billing &amp; Invoices</span>}
-                    </button>
-                  )}
+                  {utilityItems.map((item) => (
+                    <SidebarNavItem
+                      key={item.id}
+                      label={item.label}
+                      Icon={item.Icon}
+                      collapsed={!showFull}
+                      layoutScope={isDrawer ? 'mobile' : 'desktop'}
+                      onClick={item.onAction}
+                    />
+                  ))}
                 </div>
               </>
             )}
@@ -331,7 +329,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-[#475569] tabular-nums">
-                      <span>{ownedCount} org books</span>
+                      <span>{ownedCount} org {ownedCount === 1 ? 'book' : 'books'}</span>
                       <span>{activeOrg.seatLimit ?? 100} seats</span>
                     </div>
                   </>
@@ -351,7 +349,9 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                     </div>
                     <div className="flex items-center justify-between text-[11px] text-[#475569] tabular-nums">
                       <span>
-                        {maxLifetime !== null ? `${ebooksUsed} / ${maxLifetime} books` : `${ownedCount} books`}
+                        {maxLifetime !== null
+                          ? `${ebooksUsed} / ${maxLifetime} ${maxLifetime === 1 ? 'book' : 'books'}`
+                          : formatBookCount(ownedCount)}
                       </span>
                       <span>
                         {quotas?.dailyShareLimit === 0
@@ -387,9 +387,10 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                   onClick={() => void signOut()}
                   title="Sign Out"
                   aria-label="Sign Out"
+                  {...bindSignOutExpanded}
                   className="w-9 h-9 p-2 inline-flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#DC2626] hover:bg-[#FEF2F2] transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <AnimatedSignOutIcon ref={signOutExpandedRef} size={16} />
                 </button>
               </div>
             </>
@@ -421,9 +422,10 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 onClick={() => void signOut()}
                 title="Sign Out"
                 aria-label="Sign Out"
+                {...bindSignOutCollapsed}
                 className="w-11 h-10 inline-flex items-center justify-center rounded-lg bg-[#EDF1F5] hover:bg-[#FEF2F2] border border-slate-200/80 hover:border-red-200 text-[#475569] hover:text-[#DC2626] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
               >
-                <LogOut className="w-4 h-4" />
+                <AnimatedSignOutIcon ref={signOutCollapsedRef} size={16} />
               </button>
             </>
           )}

@@ -166,7 +166,7 @@ func (h *FlipbookHandler) Detail(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (h *FlipbookHandler) resolveAssetURL(ctx context.Context, raw string) string {
+func resolveR2AssetURL(ctx context.Context, r2Client *r2.Client, bucketName, raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || strings.HasPrefix(trimmed, "data:") || strings.HasPrefix(trimmed, "http://") || strings.HasPrefix(trimmed, "https://") {
 		return trimmed
@@ -176,41 +176,41 @@ func (h *FlipbookHandler) resolveAssetURL(ctx context.Context, raw string) strin
 		key = strings.TrimPrefix(key, "/api/assets/r2/")
 	}
 	key = strings.TrimLeft(key, "/")
-	if h.cfg.R2BucketName != "" && strings.HasPrefix(key, h.cfg.R2BucketName+"/") {
-		key = strings.TrimPrefix(key, h.cfg.R2BucketName+"/")
+	if bucketName != "" && strings.HasPrefix(key, bucketName+"/") {
+		key = strings.TrimPrefix(key, bucketName+"/")
 	}
-	if h.r2 != nil && key != "" && !strings.HasPrefix(trimmed, "/uploads/") {
-		if signed, err := h.r2.PresignGetObject(ctx, key, 15*time.Minute); err == nil && signed != "" {
+	if r2Client != nil && key != "" && !strings.HasPrefix(trimmed, "/uploads/") {
+		if signed, err := r2Client.PresignGetObject(ctx, key, 15*time.Minute); err == nil && signed != "" {
 			return signed
 		}
-		if pub := h.r2.PublicURL(key); pub != "" {
+		if pub := r2Client.PublicURL(key); pub != "" {
 			return pub
 		}
 	}
 	return raw
 }
 
-func (h *FlipbookHandler) resolveFlipbookAssetURLs(ctx context.Context, fb *domain.Flipbook) {
+func resolveFlipbookR2AssetURLs(ctx context.Context, r2Client *r2.Client, bucketName string, mv *MediaVaultHandler, fb *domain.Flipbook) {
 	if fb == nil {
 		return
 	}
 	if fb.ThumbnailURL != nil && *fb.ThumbnailURL != "" {
-		v := h.resolveAssetURL(ctx, *fb.ThumbnailURL)
+		v := resolveR2AssetURL(ctx, r2Client, bucketName, *fb.ThumbnailURL)
 		fb.ThumbnailURL = &v
 	}
 	if fb.StoragePath != nil && *fb.StoragePath != "" {
-		v := h.resolveAssetURL(ctx, *fb.StoragePath)
+		v := resolveR2AssetURL(ctx, r2Client, bucketName, *fb.StoragePath)
 		fb.StoragePath = &v
 	}
 	if fb.ManifestURL != nil && *fb.ManifestURL != "" {
-		v := h.resolveAssetURL(ctx, *fb.ManifestURL)
+		v := resolveR2AssetURL(ctx, r2Client, bucketName, *fb.ManifestURL)
 		fb.ManifestURL = &v
 	}
 	for i := range fb.Pages {
 		if m, ok := fb.Pages[i].(map[string]any); ok {
 			for _, field := range []string{"imageUrl", "lowResUrl", "highResUrl"} {
 				if s, ok := m[field].(string); ok && s != "" {
-					m[field] = h.resolveAssetURL(ctx, s)
+					m[field] = resolveR2AssetURL(ctx, r2Client, bucketName, s)
 				}
 			}
 		}
@@ -219,15 +219,23 @@ func (h *FlipbookHandler) resolveFlipbookAssetURLs(ctx context.Context, fb *doma
 		if m, ok := fb.PageManifest[i].(map[string]any); ok {
 			for _, field := range []string{"imageUrl", "lowResUrl", "highResUrl"} {
 				if s, ok := m[field].(string); ok && s != "" {
-					m[field] = h.resolveAssetURL(ctx, s)
+					m[field] = resolveR2AssetURL(ctx, r2Client, bucketName, s)
 				}
 			}
 		}
 	}
-	if h.mediaVault != nil && fb.StyleConfig != nil {
+	if mv != nil && fb.StyleConfig != nil {
 		allowPublic := fb.Visibility == "public" || fb.PublishStatus == "published" || fb.PublishStatus == "unlisted"
-		resolveEditorMediaRefs(ctx, h.mediaVault, fb.StyleConfig, allowPublic)
+		resolveEditorMediaRefs(ctx, mv, fb.StyleConfig, allowPublic)
 	}
+}
+
+func (h *FlipbookHandler) resolveAssetURL(ctx context.Context, raw string) string {
+	return resolveR2AssetURL(ctx, h.r2, h.cfg.R2BucketName, raw)
+}
+
+func (h *FlipbookHandler) resolveFlipbookAssetURLs(ctx context.Context, fb *domain.Flipbook) {
+	resolveFlipbookR2AssetURLs(ctx, h.r2, h.cfg.R2BucketName, h.mediaVault, fb)
 }
 
 func resolveEditorMediaRefs(ctx context.Context, mv *MediaVaultHandler, style map[string]any, allowPublic bool) {
