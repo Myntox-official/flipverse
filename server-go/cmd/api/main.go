@@ -55,6 +55,7 @@ func main() {
 	auditRepo := repository.NewAuditRepo(txm)
 	mediaRepo := repository.NewMediaRepo(txm)
 	flipbookRepo := repository.NewFlipbookRepo(txm)
+	collectionRepo := repository.NewCollectionRepo(txm, flipbookRepo)
 	exportRepo := repository.NewPrivacyExportRepo(txm)
 
 	// Services
@@ -83,14 +84,15 @@ func main() {
 	platformHandler := handler.NewPlatformHandler(cfg, txm, flipbookRepo)
 	authSvc.WithShareCountFn(platformHandler.SharesUsedToday)
 	router := transporthttp.NewRouter(cfg, log, clerkClient, transporthttp.Handlers{
-		Health:   handler.NewHealthHandler(cfg, pool, r2Client),
-		Auth:     handler.NewAuthHandler(authSvc),
-		Webhook:  handler.NewClerkWebhookHandler(cfg, webhookSvc),
-		WS:       handler.NewWorkspaceHandler(cfg, wsSvc),
-		Media:    handler.NewMediaHandler(cfg, storageSvc, wsSvc),
-		Flipbook: handler.NewFlipbookHandler(cfg, r2Client, flipbookRepo, txm),
-		Platform: platformHandler,
-		Privacy:  handler.NewPrivacyHandler(privacySvc),
+		Health:      handler.NewHealthHandler(cfg, pool, r2Client),
+		Auth:        handler.NewAuthHandler(authSvc),
+		Webhook:     handler.NewClerkWebhookHandler(cfg, webhookSvc),
+		WS:          handler.NewWorkspaceHandler(cfg, wsSvc),
+		Media:       handler.NewMediaHandler(cfg, storageSvc, wsSvc),
+		Flipbook:    handler.NewFlipbookHandler(cfg, r2Client, flipbookRepo, txm),
+		Platform:    platformHandler,
+		Privacy:     handler.NewPrivacyHandler(privacySvc),
+		Collections: handler.NewCollectionHandler(txm, collectionRepo),
 	})
 	srv := transporthttp.NewServer(cfg, router)
 

@@ -18,14 +18,15 @@ import (
 
 // Handlers bundles all HTTP handler groups injected into the router.
 type Handlers struct {
-	Health   *handler.HealthHandler
-	Auth     *handler.AuthHandler
-	Webhook  *handler.ClerkWebhookHandler
-	WS       *handler.WorkspaceHandler
-	Media    *handler.MediaHandler
-	Flipbook *handler.FlipbookHandler
-	Platform *handler.PlatformHandler
-	Privacy  *handler.PrivacyHandler
+	Health      *handler.HealthHandler
+	Auth        *handler.AuthHandler
+	Webhook     *handler.ClerkWebhookHandler
+	WS          *handler.WorkspaceHandler
+	Media       *handler.MediaHandler
+	Flipbook    *handler.FlipbookHandler
+	Platform    *handler.PlatformHandler
+	Privacy     *handler.PrivacyHandler
+	Collections *handler.CollectionHandler
 }
 
 // NewRouter constructs the hardened chi router with middleware, probes, webhooks, v1 endpoints, and frontend API compatibility routes.
@@ -182,6 +183,17 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 	r.Get("/api/billing/plans", handle(h.Platform.GetBillingPlans))
 	r.With(requireAuth).Get("/api/billing/overview", handle(h.Platform.GetBillingOverview))
 	r.With(requireAuth).Post("/api/billing/verify", handle(h.Platform.PostBillingVerify))
+
+	if h.Collections != nil {
+		r.Route("/api/collections", func(cr chi.Router) {
+			cr.Use(requireAuth)
+			cr.Get("/", handle(h.Collections.List))
+			cr.Post("/", handle(h.Collections.Create))
+			cr.Patch("/{id}", handle(h.Collections.Update))
+			cr.Delete("/{id}", handle(h.Collections.Delete))
+			cr.Post("/move-ebooks", handle(h.Collections.MoveEbooks))
+		})
+	}
 
 	// Flipbooks & Ebooks CRUD + Editor
 	for _, prefix := range []string{"/api/flipbooks", "/api/ebooks"} {

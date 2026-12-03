@@ -18,6 +18,7 @@ export interface FlipbookGridProps {
   flipbooks: Flipbook[];
   density?: GridDensity;
   selectionMode?: boolean;
+  canDrag?: boolean;
   selectedIds?: Set<string>;
   activeMenuBookId?: string | null;
   onToggleSelect?: (id: string) => void;
@@ -44,6 +45,7 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
   flipbooks,
   density = 'compact',
   selectionMode = false,
+  canDrag = false,
   selectedIds,
   activeMenuBookId = null,
   onToggleSelect,
@@ -79,6 +81,12 @@ export const FlipbookGrid: React.FC<FlipbookGridProps> = ({
         return (
           <article
             key={fb.id}
+            draggable={canDrag}
+            onDragStart={(e) => {
+              if (!canDrag) return;
+              e.dataTransfer.setData('application/x-flipverse-ebook-id', fb.id);
+              e.dataTransfer.effectAllowed = 'move';
+            }}
             onMouseEnter={() => setHoveredCardId(fb.id)}
             onMouseLeave={() => setHoveredCardId(null)}
             className={`group bg-[#FFFFFF] rounded-lg border shadow-[0_8px_24px_rgb(15,23,42,0.04)] hover:shadow-[0_14px_34px_rgba(1,69,242,0.08)] transition-all duration-200 overflow-hidden flex flex-col justify-between ${

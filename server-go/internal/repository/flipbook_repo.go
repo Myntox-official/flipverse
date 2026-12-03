@@ -411,7 +411,7 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 		offsetRows = (page - 1) * maxRows
 	}
 	rows, err := conn.Query(qCtx, `
-		SELECT id::text, COALESCE(user_id,''), COALESCE(workspace_id::text,''), org_id::text, COALESCE(slug,''), title,
+		SELECT id::text, COALESCE(user_id,''), COALESCE(workspace_id::text,''), org_id::text, collection_id::text, COALESCE(slug,''), title,
 		       COALESCE(subtitle,''), COALESCE(description,''), storage_path, thumbnail_url,
 		       manifest_url, r2_prefix, COALESCE(processing_status,'ready'),
 		       COALESCE((SELECT jsonb_agg(jsonb_build_object('pageNumber', COALESCE((p->>'pageNumber')::int, 1))) FROM jsonb_array_elements(COALESCE(pages,'[]'::jsonb)) AS p),'[]'::jsonb), '[]'::jsonb,
@@ -453,7 +453,7 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 		var pagesJSON, manifestJSON, settingsJSON, styleJSON, leadJSON, readerJSON []byte
 		var createdAt, updatedAt time.Time
 		if err := rows.Scan(
-			&fb.ID, &fb.UserID, &fb.WorkspaceID, &fb.OrgID, &fb.Slug, &fb.Title,
+			&fb.ID, &fb.UserID, &fb.WorkspaceID, &fb.OrgID, &fb.CollectionID, &fb.Slug, &fb.Title,
 			&fb.Subtitle, &fb.Description, &fb.StoragePath, &fb.ThumbnailURL,
 			&fb.ManifestURL, &fb.R2Prefix, &fb.ProcessingStatus,
 			&pagesJSON, &manifestJSON, &settingsJSON, &styleJSON, &leadJSON, &readerJSON,
@@ -490,7 +490,7 @@ func (r *FlipbookRepo) getPg(ctx context.Context, idOrSlug string) (domain.Flipb
 		whereClause = "id = $1::uuid"
 	}
 	err := conn.QueryRow(qCtx, `
-		SELECT id::text, COALESCE(user_id,''), COALESCE(workspace_id::text,''), org_id::text, COALESCE(slug,''), title,
+		SELECT id::text, COALESCE(user_id,''), COALESCE(workspace_id::text,''), org_id::text, collection_id::text, COALESCE(slug,''), title,
 		       COALESCE(subtitle,''), COALESCE(description,''), storage_path, thumbnail_url,
 		       manifest_url, r2_prefix, COALESCE(processing_status,'ready'),
 		       COALESCE(pages,'[]'::jsonb), COALESCE(page_manifest,'[]'::jsonb),
@@ -504,7 +504,7 @@ func (r *FlipbookRepo) getPg(ctx context.Context, idOrSlug string) (domain.Flipb
 		FROM public.flipbooks
 		WHERE deleted_at IS NULL AND `+whereClause+`
 		LIMIT 1`, idOrSlug).Scan(
-		&fb.ID, &fb.UserID, &fb.WorkspaceID, &fb.OrgID, &fb.Slug, &fb.Title,
+		&fb.ID, &fb.UserID, &fb.WorkspaceID, &fb.OrgID, &fb.CollectionID, &fb.Slug, &fb.Title,
 		&fb.Subtitle, &fb.Description, &fb.StoragePath, &fb.ThumbnailURL,
 		&fb.ManifestURL, &fb.R2Prefix, &fb.ProcessingStatus,
 		&pagesJSON, &manifestJSON, &settingsJSON, &styleJSON, &leadJSON, &readerJSON,
@@ -544,7 +544,7 @@ func (r *FlipbookRepo) upsertPg(ctx context.Context, fb domain.Flipbook) error {
 
 	_, err := conn.Exec(ctx, `
 		INSERT INTO public.flipbooks (
-			id, user_id, workspace_id, org_id, created_by, slug, title, subtitle, description,
+			id, user_id, workspace_id, org_id, collection_id, created_by, slug, title, subtitle, description,
 			storage_path, thumbnail_url, manifest_url, r2_prefix, processing_status,
 			pages, page_manifest, settings, style_config, lead_form_config, reader_input_config,
 			visibility, publish_status, access_mode, allowed_embed_origins,
@@ -553,7 +553,7 @@ func (r *FlipbookRepo) upsertPg(ctx context.Context, fb domain.Flipbook) error {
 		) VALUES (
 			$1, $2,
 			COALESCE(NULLIF($3, '')::uuid, (SELECT id FROM public.workspaces WHERE owner_user_id = $2 AND type = 'personal' AND deleted_at IS NULL LIMIT 1)),
-			$4, $32, $5, $6, $7, $8,
+			$4, $33::uuid, $32, $5, $6, $7, $8,
 			$9, $10, $11, $12, $13,
 			$14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb,
 			$20, $21, $22, $23,
@@ -586,6 +586,7 @@ func (r *FlipbookRepo) upsertPg(ctx context.Context, fb domain.Flipbook) error {
 			size_bytes = EXCLUDED.size_bytes,
 			views = EXCLUDED.views,
 			views_count = EXCLUDED.views_count,
+			collection_id = COALESCE(EXCLUDED.collection_id, public.flipbooks.collection_id),
 			version = public.flipbooks.version + 1,
 			updated_at = EXCLUDED.updated_at`,
 		fb.ID, fb.UserID, fb.WorkspaceID, fb.OrgID, fb.Slug, fb.Title, fb.Subtitle, fb.Description,
@@ -593,7 +594,7 @@ func (r *FlipbookRepo) upsertPg(ctx context.Context, fb domain.Flipbook) error {
 		string(pagesJSON), string(manifestJSON), string(settingsJSON), string(styleJSON), string(leadJSON), string(readerJSON),
 		fb.Visibility, fb.PublishStatus, fb.AccessMode, fb.AllowedEmbedOrigins,
 		fb.PasswordProtected, !fb.AllowDownload, !fb.AllowPrint, fb.SizeBytes, fb.Views, fb.ViewsCount,
-		fb.CreatedAt, fb.UpdatedAt, createdBy,
+		fb.CreatedAt, fb.UpdatedAt, createdBy, fb.CollectionID,
 	)
 	return postgres.MapError(err, "")
 }

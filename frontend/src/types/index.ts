@@ -255,10 +255,32 @@ export interface OrgMemberSummary {
   updatedAt?: string;
 }
 
+export interface Collection {
+  id: string;
+  userId?: string;
+  organizationId?: string | null;
+  parentId?: string | null;
+  name: string;
+  color: CollectionColor;
+  bookCount: number;
+  depth: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CollectionColor = 'slate' | 'blue' | 'emerald' | 'amber';
+
+export interface CollectionListResponse {
+  collections: Collection[];
+  totalCount: number;
+  unfiledCount: number;
+}
+
 export interface Flipbook {
   id: string;
   userId?: string;
   orgId?: string;
+  collectionId?: string | null;
   slug: string;
   title: string;
   subtitle?: string;

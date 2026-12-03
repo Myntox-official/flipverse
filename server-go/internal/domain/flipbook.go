@@ -6,6 +6,7 @@ type Flipbook struct {
 	UserID              string         `json:"userId,omitempty"`
 	WorkspaceID         string         `json:"workspaceId,omitempty"`
 	OrgID               *string        `json:"orgId,omitempty"`
+	CollectionID        *string        `json:"collectionId,omitempty"`
 	CreatedBy           string         `json:"createdBy,omitempty"`
 	Slug                string         `json:"slug"`
 	Title               string         `json:"title"`
@@ -39,4 +40,25 @@ type Flipbook struct {
 	DeletedAt           *string        `json:"deletedAt,omitempty"`
 	CreatedAt           string         `json:"createdAt"`
 	UpdatedAt           string         `json:"updatedAt"`
+}
+
+// Collection represents a user or organization folder for organizing ebooks (max depth 3).
+type Collection struct {
+	ID             string  `json:"id"`
+	UserID         string  `json:"userId,omitempty"`
+	OrganizationID *string `json:"organizationId,omitempty"`
+	ParentID       *string `json:"parentId,omitempty"`
+	Name           string  `json:"name"`
+	Color          string  `json:"color"`
+	BookCount      int     `json:"bookCount"`
+	Depth          int     `json:"depth"`
+	CreatedAt      string  `json:"createdAt"`
+	UpdatedAt      string  `json:"updatedAt"`
+}
+
+// CollectionListResponse bundles collections with workspace-wide All and Unfiled counts.
+type CollectionListResponse struct {
+	Collections  []Collection `json:"collections"`
+	TotalCount   int          `json:"totalCount"`
+	UnfiledCount int          `json:"unfiledCount"`
 }

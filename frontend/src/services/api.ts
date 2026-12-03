@@ -2,6 +2,9 @@ import type {
   AccountStatus,
   AnalyticsEvent,
   AppRole,
+  Collection,
+  CollectionColor,
+  CollectionListResponse,
   EditorPayload,
   Flipbook,
   FlipbookInteraction,
@@ -746,5 +749,41 @@ export const api = {
     const res = await authFetch(endpoint);
     await ensureOkOrThrow(res, endpoint);
     return res.blob();
+  },
+
+  async getCollections(): Promise<CollectionListResponse> {
+    return requestJson<CollectionListResponse>(`${API_BASE}/collections`);
+  },
+
+  async createCollection(payload: {
+    name: string;
+    color?: CollectionColor;
+    parentId?: string | null;
+  }): Promise<Collection> {
+    return requestJson<Collection>(`${API_BASE}/collections`, jsonBody('POST', payload));
+  },
+
+  async updateCollection(
+    id: string,
+    payload: { name?: string; color?: CollectionColor; parentId?: string | null }
+  ): Promise<Collection> {
+    return requestJson<Collection>(
+      `${API_BASE}/collections/${encodeURIComponent(id)}`,
+      jsonBody('PATCH', payload)
+    );
+  },
+
+  async deleteCollection(id: string): Promise<void> {
+    await requestVoid(`${API_BASE}/collections/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  async moveFlipbooksToCollection(
+    ebookIds: string[],
+    collectionId: string | null
+  ): Promise<{ movedCount: number }> {
+    return requestJson<{ movedCount: number }>(
+      `${API_BASE}/collections/move-ebooks`,
+      jsonBody('POST', { ebookIds, collectionId })
+    );
   }
 };

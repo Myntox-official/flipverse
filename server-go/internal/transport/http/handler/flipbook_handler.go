@@ -134,6 +134,7 @@ func sanitizePublicFlipbook(fb domain.Flipbook) domain.Flipbook {
 type createFlipbookRequest struct {
 	WorkspaceID         string         `json:"workspaceId"`
 	OrgID               *string        `json:"orgId"`
+	CollectionID        *string        `json:"collectionId"`
 	Title               string         `json:"title"`
 	Subtitle            string         `json:"subtitle"`
 	Slug                string         `json:"slug"`
@@ -212,6 +213,7 @@ func (h *FlipbookHandler) Create(w http.ResponseWriter, r *http.Request) error {
 		CreatedBy:           id.ClerkUserID,
 		WorkspaceID:         wsID,
 		OrgID:               req.OrgID,
+		CollectionID:        req.CollectionID,
 		Title:               strings.TrimSpace(req.Title),
 		Subtitle:            req.Subtitle,
 		Slug:                strings.TrimSpace(req.Slug),

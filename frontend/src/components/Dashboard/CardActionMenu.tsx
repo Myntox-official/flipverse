@@ -5,6 +5,7 @@ import {
   CheckSquare,
   Edit3,
   Eye,
+  FolderInput,
   Link2,
   Lock,
   Settings,
@@ -31,6 +32,7 @@ export interface CardActionMenuProps {
   onPreview: (fb: Flipbook) => void;
   onShare: (fb: Flipbook) => void;
   onCopyLink: (fb: Flipbook) => void;
+  onMoveToFolder?: (fb: Flipbook) => void;
   onDelete: (fb: Flipbook) => void;
   onToggleSelect: (fb: Flipbook) => void;
 }
@@ -74,6 +76,7 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
   onPreview,
   onShare,
   onCopyLink,
+  onMoveToFolder,
   onDelete,
   onToggleSelect
 }) => {
@@ -114,6 +117,14 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
         icon: <Settings className="w-4 h-4" strokeWidth={1.75} />,
         onSelect: () => onPublishSettings(flipbook)
       });
+      if (onMoveToFolder) {
+        list.push({
+          id: 'move-to-folder',
+          label: 'Move to folder',
+          icon: <FolderInput className="w-4 h-4" strokeWidth={1.75} />,
+          onSelect: () => onMoveToFolder(flipbook)
+        });
+      }
     }
 
     // Group 2: Distribution (Share + Copy link)
