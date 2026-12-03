@@ -141,4 +141,23 @@ func TestSharingRepo_PolymorphicIDORPasscodeExpiryAndMaxViews(t *testing.T) {
 	if _, err := shareRepo.Resolve(ctx, expLink.Token, "", "", false); err == nil {
 		t.Fatalf("expected expired share link rejected")
 	}
+
+	// 6. Update existing share link without consuming daily quota + Revoke invalidates Resolve
+	beforeUpdate := shareRepo.SharesUsedToday(ctx, userA)
+	falseVal := false
+	updatedLink, err := shareRepo.Update(ctx, userA, "", ebookLink.ID, repository.UpdateShareInput{
+		AllowDownload: &falseVal,
+	})
+	if err != nil || updatedLink.AllowDownload {
+		t.Fatalf("expected AllowDownload updated to false, got %+v err=%v", updatedLink, err)
+	}
+	if afterUpdate := shareRepo.SharesUsedToday(ctx, userA); afterUpdate != beforeUpdate {
+		t.Fatalf("expected Update to consume 0 daily quota: before=%d after=%d", beforeUpdate, afterUpdate)
+	}
+	if err := shareRepo.Revoke(ctx, userA, "", ebookLink.ID); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	if _, err := shareRepo.Resolve(ctx, ebookLink.Token, "", "", false); err == nil {
+		t.Fatalf("expected revoked share link rejected on Resolve")
+	}
 }

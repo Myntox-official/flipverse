@@ -132,6 +132,65 @@ func (h *SharingHandler) Create(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (h *SharingHandler) Update(w http.ResponseWriter, r *http.Request) error {
+	id, err := clerk.RequireIdentity(r)
+	if err != nil {
+		return err
+	}
+	linkID := chi.URLParam(r, "linkId")
+	if !util.IsUUID(linkID) {
+		return apperr.BadRequest("Invalid share link ID.")
+	}
+	body, err := httpx.DecodeJSON[struct {
+		Label             *string `json:"label"`
+		AccessMode        *string `json:"accessMode"`
+		Passcode          *string `json:"passcode"`
+		AllowDownload     *bool   `json:"allowDownload"`
+		AllowPrint        *bool   `json:"allowPrint"`
+		IncludeSubfolders *bool   `json:"includeSubfolders"`
+		ExpiresInHours    *int    `json:"expiresInHours"`
+		MaxViews          *int    `json:"maxViews"`
+	}](w, r, h.cfg.MaxBodyBytes, true)
+	if err != nil {
+		return err
+	}
+
+	var modePtr *domain.ShareAccessMode
+	if body.AccessMode != nil {
+		m := domain.ShareAccessMode(strings.TrimSpace(*body.AccessMode))
+		modePtr = &m
+	}
+	var expPtr *time.Time
+	clearExp := false
+	if body.ExpiresInHours != nil {
+		if *body.ExpiresInHours <= 0 {
+			clearExp = true
+		} else {
+			t := time.Now().UTC().Add(time.Duration(*body.ExpiresInHours) * time.Hour)
+			expPtr = &t
+		}
+	}
+	clearMaxViews := body.MaxViews != nil && *body.MaxViews <= 0
+
+	updated, err := h.repo.Update(r.Context(), id.ClerkUserID, strings.TrimSpace(r.Header.Get("x-org-id")), linkID, repository.UpdateShareInput{
+		Label:             body.Label,
+		AccessMode:        modePtr,
+		Passcode:          body.Passcode,
+		AllowDownload:     body.AllowDownload,
+		AllowPrint:        body.AllowPrint,
+		IncludeSubfolders: body.IncludeSubfolders,
+		ExpiresAt:         expPtr,
+		ClearExpiresAt:    clearExp,
+		MaxViews:          body.MaxViews,
+		ClearMaxViews:     clearMaxViews,
+	})
+	if err != nil {
+		return err
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"shareLink": updated})
+	return nil
+}
+
 func (h *SharingHandler) Revoke(w http.ResponseWriter, r *http.Request) error {
 	id, err := clerk.RequireIdentity(r)
 	if err != nil {

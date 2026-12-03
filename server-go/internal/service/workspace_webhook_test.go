@@ -196,6 +196,20 @@ func TestEffectivePermissionsForPlanAndRole(t *testing.T) {
 	if !has(entAdmin, "ebook:share") || !has(entAdmin, "org:create") || !has(entAdmin, "org:manage_members") {
 		t.Fatalf("unexpected enterprise admin perms: %v", entAdmin)
 	}
+
+	// Standard + Viewer and Enterprise + Viewer must both resolve strictly to ["ebook:view"]
+	for _, p := range []domain.Plan{domain.PlanFree, domain.PlanStandard, domain.PlanEnterprise} {
+		vp := effectivePermissionsForPlanAndRole(p, domain.RoleViewer)
+		if len(vp) != 1 || vp[0] != "ebook:view" {
+			t.Fatalf("expected strictly [ebook:view] for %s+viewer, got %v", p, vp)
+		}
+	}
+
+	// Free non-viewer has authoring + delete, no share/org
+	freeEditor := effectivePermissionsForPlanAndRole(domain.PlanFree, domain.RoleEditor)
+	if !has(freeEditor, "ebook:generate") || !has(freeEditor, "ebook:delete") || has(freeEditor, "ebook:share") || has(freeEditor, "org:create") {
+		t.Fatalf("unexpected free editor perms: %v", freeEditor)
+	}
 }
 
 func TestWebhookService_StaleOrderOwnershipAndSoftDelete(t *testing.T) {

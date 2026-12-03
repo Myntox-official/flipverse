@@ -431,6 +431,171 @@ func (r *SharingRepo) ListForResource(ctx context.Context, userID, orgID string,
 	return out, postgres.MapError(rows.Err(), "")
 }
 
+// Update modifies an existing active share link's settings without consuming daily share quota.
+func (r *SharingRepo) Update(ctx context.Context, userID, orgID, linkID string, in UpdateShareInput) (domain.ShareLink, error) {
+	plan, role, isSuspended, err := r.resolvePlanAndRole(ctx, userID, orgID)
+	if err != nil {
+		return domain.ShareLink{}, err
+	}
+	if isSuspended {
+		return domain.ShareLink{}, apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+	}
+	if role == domain.RoleViewer {
+		return domain.ShareLink{}, apperr.Forbidden(apperr.CodeForbidden, "Viewers do not have permission to update share links.")
+	}
+	if in.AccessMode != nil {
+		if !in.AccessMode.IsValid() {
+			return domain.ShareLink{}, apperr.Validation("Invalid accessMode.")
+		}
+		if *in.AccessMode == domain.ShareAccessOrgOnly && plan != domain.PlanEnterprise {
+			return domain.ShareLink{}, apperr.Forbidden(apperr.CodePlanUpgrade, "Organization-only sharing requires an Enterprise plan.")
+		}
+	}
+	var newPassHash *string
+	if in.Passcode != nil {
+		if *in.Passcode != "" && len(*in.Passcode) < 6 {
+			return domain.ShareLink{}, apperr.Validation("Passcode must be at least 6 characters.")
+		}
+		if *in.Passcode == "" {
+			empty := ""
+			newPassHash = &empty
+		} else {
+			h, hErr := util.HashPasscode(*in.Passcode)
+			if hErr != nil {
+				return domain.ShareLink{}, apperr.Internal("Failed to hash passcode.", hErr)
+			}
+			newPassHash = &h
+		}
+	}
+
+	conn := r.txm.Conn(ctx)
+	if conn == nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		tok, ok := r.byID[linkID]
+		if !ok {
+			return domain.ShareLink{}, apperr.NotFound("Share link not found.")
+		}
+		l := r.links[tok]
+		if l.RevokedAt != nil {
+			return domain.ShareLink{}, apperr.New(410, apperr.CodeNotFound, "Share link has been revoked.")
+		}
+		if l.CreatedBy != userID {
+			return domain.ShareLink{}, apperr.Forbidden(apperr.CodeForbidden, "You do not own this share link.")
+		}
+		if in.Label != nil && strings.TrimSpace(*in.Label) != "" {
+			l.Label = strings.TrimSpace(*in.Label)
+		}
+		if in.AccessMode != nil {
+			l.AccessMode = *in.AccessMode
+		}
+		if newPassHash != nil {
+			l.PasscodeHash = *newPassHash
+			l.HasPasscode = *newPassHash != ""
+		}
+		if in.AllowDownload != nil {
+			l.AllowDownload = *in.AllowDownload
+		}
+		if in.AllowPrint != nil {
+			l.AllowPrint = *in.AllowPrint
+		}
+		if in.IncludeSubfolders != nil {
+			l.IncludeSubfolders = *in.IncludeSubfolders
+		}
+		if in.ClearExpiresAt {
+			l.ExpiresAt = nil
+		} else if in.ExpiresAt != nil {
+			s := in.ExpiresAt.UTC().Format(time.RFC3339)
+			l.ExpiresAt = &s
+		}
+		if in.ClearMaxViews {
+			l.MaxViews = nil
+		} else if in.MaxViews != nil {
+			l.MaxViews = in.MaxViews
+		}
+		l.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		r.links[tok] = l
+		return l, nil
+	}
+
+	var curLabel, curMode, curPassHash string
+	var curDL, curPrint, curSub bool
+	var curExp *time.Time
+	var curMaxViews *int
+	if err := conn.QueryRow(ctx, `
+		SELECT label, access_mode, COALESCE(passcode_hash, ''), allow_download, allow_print,
+		       include_subfolders, expires_at, max_views
+		FROM public.share_links
+		WHERE id = $1::uuid AND revoked_at IS NULL AND (
+			created_by = $2
+			OR ($3 <> '' AND organization_id = $3::uuid)
+		)`, linkID, userID, orgID,
+	).Scan(&curLabel, &curMode, &curPassHash, &curDL, &curPrint, &curSub, &curExp, &curMaxViews); err != nil {
+		return domain.ShareLink{}, postgres.MapError(err, "Share link not found.")
+	}
+
+	if in.Label != nil && strings.TrimSpace(*in.Label) != "" {
+		curLabel = strings.TrimSpace(*in.Label)
+	}
+	if in.AccessMode != nil {
+		curMode = string(*in.AccessMode)
+	}
+	if newPassHash != nil {
+		curPassHash = *newPassHash
+	}
+	if in.AllowDownload != nil {
+		curDL = *in.AllowDownload
+	}
+	if in.AllowPrint != nil {
+		curPrint = *in.AllowPrint
+	}
+	if in.IncludeSubfolders != nil {
+		curSub = *in.IncludeSubfolders
+	}
+	if in.ClearExpiresAt {
+		curExp = nil
+	} else if in.ExpiresAt != nil {
+		curExp = in.ExpiresAt
+	}
+	if in.ClearMaxViews {
+		curMaxViews = nil
+	} else if in.MaxViews != nil {
+		curMaxViews = in.MaxViews
+	}
+
+	var updated domain.ShareLink
+	var rTypeStr, modeStr string
+	var createdAt, updatedAt time.Time
+	var expAt *time.Time
+	if err := conn.QueryRow(ctx, `
+		UPDATE public.share_links
+		SET label = $2, access_mode = $3, passcode_hash = NULLIF($4, ''), allow_download = $5,
+		    allow_print = $6, include_subfolders = $7, expires_at = $8, max_views = $9, updated_at = now()
+		WHERE id = $1::uuid
+		RETURNING id::text, token, resource_type, resource_id, organization_id::text, label,
+		          access_mode, (passcode_hash IS NOT NULL AND passcode_hash <> ''),
+		          allow_download, allow_print, include_subfolders, chapter_start_page,
+		          chapter_end_page, expires_at, max_views, view_count, created_at, updated_at`,
+		linkID, curLabel, curMode, curPassHash, curDL, curPrint, curSub, curExp, curMaxViews,
+	).Scan(
+		&updated.ID, &updated.Token, &rTypeStr, &updated.ResourceID, &updated.OrganizationID,
+		&updated.Label, &modeStr, &updated.HasPasscode, &updated.AllowDownload, &updated.AllowPrint,
+		&updated.IncludeSubfolders, &updated.ChapterStartPage, &updated.ChapterEndPage,
+		&expAt, &updated.MaxViews, &updated.ViewCount, &createdAt, &updatedAt,
+	); err != nil {
+		return domain.ShareLink{}, postgres.MapError(err, "")
+	}
+	updated.ResourceType = domain.ShareResourceType(rTypeStr)
+	updated.AccessMode = domain.ShareAccessMode(modeStr)
+	updated.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
+	updated.UpdatedAt = updatedAt.UTC().Format(time.RFC3339Nano)
+	if expAt != nil {
+		s := expAt.UTC().Format(time.RFC3339)
+		updated.ExpiresAt = &s
+	}
+	return updated, nil
+}
+
 // Revoke marks an active share link as revoked after ownership and RBAC verification.
 func (r *SharingRepo) Revoke(ctx context.Context, userID, orgID, linkID string) error {
 	_, role, isSuspended, err := r.resolvePlanAndRole(ctx, userID, orgID)

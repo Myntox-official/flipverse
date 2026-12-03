@@ -204,6 +204,7 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 				pr.Use(requireAuth)
 				pr.Get("/", handle(h.Sharing.List))
 				pr.Post("/", handle(h.Sharing.Create))
+				pr.Patch("/{linkId}", handle(h.Sharing.Update))
 				pr.Post("/{linkId}/revoke", handle(h.Sharing.Revoke))
 			})
 		})
