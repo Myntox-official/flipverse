@@ -102,6 +102,16 @@ export function setCachedFlipbooks(books: Flipbook[]): void {
   }
 }
 
+export function clearCachedFlipbooks(): void {
+  memFlipbooksCache = null;
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(FLIPBOOKS_CACHE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function getCachedPlans(): Record<PlanTier, PlanLimits> | null {
   if (memPlansCache) return memPlansCache;
   if (typeof window === 'undefined') return null;

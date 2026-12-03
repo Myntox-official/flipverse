@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -112,9 +113,22 @@ func (h *FlipbookHandler) Detail(w http.ResponseWriter, r *http.Request) error {
 	if fb.Visibility != "public" && fb.UserID != id.ClerkUserID {
 		return apperr.NotFound("Flipbook not found.")
 	}
+	if fb.UserID != id.ClerkUserID {
+		fb = sanitizePublicFlipbook(fb)
+	}
 	w.Header().Set("ETag", fmt.Sprintf(`"v%d"`, max(1, fb.Version)))
 	httpx.WriteJSON(w, http.StatusOK, fb)
 	return nil
+}
+
+// sanitizePublicFlipbook strips owner and internal tenant identifiers before returning a flipbook to non-owners.
+func sanitizePublicFlipbook(fb domain.Flipbook) domain.Flipbook {
+	fb.UserID = ""
+	fb.CreatedBy = ""
+	fb.WorkspaceID = ""
+	fb.OrgID = nil
+	fb.R2Prefix = nil
+	return fb
 }
 
 type createFlipbookRequest struct {
@@ -327,11 +341,22 @@ func (h *FlipbookHandler) Delete(w http.ResponseWriter, r *http.Request) error {
 	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
 		return err
 	}
-	if err := h.repo.Delete(r.Context(), chi.URLParam(r, "id"), id.ClerkUserID); err != nil {
+	bookID := chi.URLParam(r, "id")
+	if err := h.repo.Delete(r.Context(), bookID, id.ClerkUserID); err != nil {
 		return err
 	}
+	h.purgeFlipbookR2Objects(r.Context(), bookID)
 	httpx.WriteNoContent(w)
 	return nil
+}
+
+func (h *FlipbookHandler) purgeFlipbookR2Objects(ctx context.Context, bookID string) {
+	if h.r2 == nil || strings.TrimSpace(bookID) == "" {
+		return
+	}
+	pCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	_ = h.r2.DeletePrefix(pCtx, "flipbooks/"+strings.TrimSpace(bookID)+"/")
 }
 
 func (h *FlipbookHandler) BulkDelete(w http.ResponseWriter, r *http.Request) error {
@@ -359,6 +384,9 @@ func (h *FlipbookHandler) BulkDelete(w http.ResponseWriter, r *http.Request) err
 	deleted, err := h.repo.BulkDelete(r.Context(), ids, id.ClerkUserID)
 	if err != nil {
 		return err
+	}
+	for _, bookID := range deleted {
+		h.purgeFlipbookR2Objects(r.Context(), bookID)
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"deletedCount": len(deleted), "deletedIds": deleted})
 	return nil
@@ -1077,6 +1105,15 @@ func validateHTTPOrRelativeURL(raw string) error {
 	s := strings.ToLower(u.Scheme)
 	if s != "http" && s != "https" {
 		return fmt.Errorf("URL must use http or https")
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "metadata.google.internal" || host == "169.254.169.254" {
+		return fmt.Errorf("disallowed metadata host")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsPrivate() || ip.IsUnspecified() {
+			return fmt.Errorf("disallowed private or loopback IP")
+		}
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useAuth, useUser } from '@clerk/react';
 import { rbacApi, setActiveOrgIdGetter, setAuthTokenGetter } from '../../../services/rbacApi';
+import { clearCachedFlipbooks } from '../../../services/api';
 import { broadcastCrossTabEvent } from '../../../hooks/useNetworkSync';
 import { useEditorStore } from '../../../stores/useEditorStore';
 import type {
@@ -77,6 +78,7 @@ export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isLoaded && !isSignedIn) {
       setAccessSnapshot(null);
       if (activeOrgId) setActiveOrgId(null);
+      clearCachedFlipbooks();
       useEditorStore.getState().resetStore();
     }
   }, [isLoaded, isSignedIn, activeOrgId]);

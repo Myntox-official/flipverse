@@ -472,6 +472,10 @@ func (h *PlatformHandler) ResolveShare(w http.ResponseWriter, r *http.Request) e
 	if err != nil {
 		return err
 	}
+	if fb.PublishStatus == "draft" || fb.Visibility == "private" {
+		return apperr.NotFound("Share link is no longer active.")
+	}
+	fb = sanitizePublicFlipbook(fb)
 	publicLink := sanitizeShareLink(link)
 	hasPass, _ := link["hasPasscode"].(bool)
 	if hasPass && !h.verifyShareCookie(r, fb.ID, tok) {

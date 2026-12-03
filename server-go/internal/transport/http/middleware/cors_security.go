@@ -30,6 +30,14 @@ func CORSSecurity(allowedOrigins []string, appOrigin, env string) func(http.Hand
 			if env == "production" {
 				w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 			}
+			if r.Header.Get("Authorization") != "" ||
+				strings.HasPrefix(r.URL.Path, "/api/auth") ||
+				strings.HasPrefix(r.URL.Path, "/api/workspaces") ||
+				strings.HasPrefix(r.URL.Path, "/api/billing") ||
+				strings.HasPrefix(r.URL.Path, "/api/developer") ||
+				strings.HasPrefix(r.URL.Path, "/api/privacy") {
+				w.Header().Set("Cache-Control", "private, no-store")
+			}
 
 			origin := strings.TrimRight(r.Header.Get("Origin"), "/")
 			if origin != "" && allowed[origin] {
