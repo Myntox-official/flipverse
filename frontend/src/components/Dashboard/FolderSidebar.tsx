@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { computeDropdownPosition } from '../ui/dropdownUtils';
 import {
   ChevronDown,
   ChevronRight,
@@ -114,8 +116,32 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState<CollectionColor>('blue');
-  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [menuState, setMenuState] = useState<{ node: FolderNode; anchorEl: HTMLElement } | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!menuState) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (menuState.anchorEl.contains(target) || menuRef.current?.contains(target)) return;
+      setMenuState(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuState(null);
+    };
+    const onScrollOrResize = () => setMenuState(null);
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onScrollOrResize);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+    };
+  }, [menuState]);
 
   const tree = useMemo(() => buildFolderTree(collections), [collections]);
 
@@ -166,7 +192,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
       const isActive = activeCollectionId === node.id;
       const isDropTarget = dragOverFolderId === node.id;
       const isEditing = editingId === node.id;
-      const isMenuOpen = menuOpenId === node.id;
+      const isMenuOpen = menuState?.node.id === node.id;
 
       if (collapsed) {
         return (
@@ -308,7 +334,8 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
                   aria-label={`Folder options for ${node.name}`}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setMenuOpenId(isMenuOpen ? null : node.id);
+                    const el = e.currentTarget;
+                    setMenuState((prev) => (prev?.node.id === node.id ? null : { node, anchorEl: el }));
                   }}
                   className={`p-1 rounded opacity-0 group-hover:opacity-100 focus:opacity-100 transition ${
                     isMenuOpen ? 'opacity-100' : ''
@@ -316,70 +343,6 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
                 >
                   <MoreHorizontal className="w-3.5 h-3.5" />
                 </button>
-              )}
-
-              {isMenuOpen && (
-                <div
-                  className="absolute right-1 top-full mt-1 z-30 w-44 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-lg py-1 text-xs text-[#0F172A]"
-                  onMouseLeave={() => setMenuOpenId(null)}
-                >
-                  {canEdit && node.depth < 3 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpenId(null);
-                        setCreatingParentId(node.id);
-                        setNewName('');
-                        setNewColor(node.color || 'blue');
-                      }}
-                      className="w-full px-3 py-1.5 text-left hover:bg-[#EDF1F5] flex items-center gap-2 font-medium"
-                    >
-                      <AnimatedFolderPlusIcon size={14} className="text-[#0145F2]" />
-                      <span>New subfolder</span>
-                    </button>
-                  )}
-                  {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpenId(null);
-                        setEditingId(node.id);
-                        setEditName(node.name);
-                        setEditColor(node.color || 'blue');
-                      }}
-                      className="w-full px-3 py-1.5 text-left hover:bg-[#EDF1F5] flex items-center gap-2 font-medium"
-                    >
-                      <AnimatedPenLineIcon size={14} className="text-[#475569]" />
-                      <span>Rename &amp; color</span>
-                    </button>
-                  )}
-                  {canShare && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpenId(null);
-                        onShareFolder(node);
-                      }}
-                      className="w-full px-3 py-1.5 text-left hover:bg-[#EDF1F5] flex items-center gap-2 font-medium"
-                    >
-                      <AnimatedShareIcon size={14} className="text-[#0145F2]" />
-                      <span>Share folder</span>
-                    </button>
-                  )}
-                  {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpenId(null);
-                        void onDeleteFolder(node);
-                      }}
-                      className="w-full px-3 py-1.5 text-left hover:bg-rose-50 text-[#E11D48] flex items-center gap-2 font-medium"
-                    >
-                      <AnimatedTrashIcon size={14} />
-                      <span>Delete folder</span>
-                    </button>
-                  )}
-                </div>
               )}
             </div>
           )}
@@ -433,7 +396,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
         </div>
       </div>
 
-      <div className="p-2.5 space-y-1 flex-1 overflow-y-auto">
+      <div className="p-2.5 space-y-1 flex-1">
         {!collapsed && creatingParentId !== undefined && canEdit && (
           <form onSubmit={(e) => void handleCreateSubmit(e)} className="mb-2 p-2.5 rounded-lg bg-[#EDF1F5] border border-[#E2E8F0] space-y-2">
             <div className="flex items-center justify-between text-[11px] font-bold text-[#475569]">
@@ -573,10 +536,95 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
     </div>
   );
 
+  const menuPortal =
+    menuState && typeof document !== 'undefined'
+      ? (() => {
+          const rect = menuState.anchorEl.getBoundingClientRect();
+          const coords = computeDropdownPosition(
+            {
+              top: rect.top,
+              left: rect.left,
+              right: rect.right,
+              bottom: rect.bottom,
+              width: rect.width,
+              height: rect.height
+            },
+            { width: window.innerWidth, height: window.innerHeight },
+            { estimatedHeight: 160, minWidth: 184, align: 'right', gap: 6, maxAllowedHeight: 260 }
+          );
+          const node = menuState.node;
+          return createPortal(
+            <div
+              ref={menuRef}
+              style={{ position: 'fixed', top: coords.top, left: coords.left, width: 184, zIndex: 90 }}
+              className="rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-[0_10px_25px_-5px_rgba(15,23,42,0.12)] py-1 text-xs text-[#0F172A]"
+            >
+              {canEdit && node.depth < 3 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuState(null);
+                    setCreatingParentId(node.id);
+                    setNewName('');
+                    setNewColor(node.color || 'blue');
+                  }}
+                  className="w-full px-3 py-2 text-left hover:bg-[#EDF1F5] flex items-center gap-2 font-medium"
+                >
+                  <AnimatedFolderPlusIcon size={14} className="text-[#0145F2]" />
+                  <span>New subfolder</span>
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuState(null);
+                    setEditingId(node.id);
+                    setEditName(node.name);
+                    setEditColor(node.color || 'blue');
+                  }}
+                  className="w-full px-3 py-2 text-left hover:bg-[#EDF1F5] flex items-center gap-2 font-medium"
+                >
+                  <AnimatedPenLineIcon size={14} className="text-[#475569]" />
+                  <span>Rename &amp; color</span>
+                </button>
+              )}
+              {canShare && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuState(null);
+                    onShareFolder(node);
+                  }}
+                  className="w-full px-3 py-2 text-left hover:bg-[#EDF1F5] flex items-center gap-2 font-medium"
+                >
+                  <AnimatedShareIcon size={14} className="text-[#0145F2]" />
+                  <span>Share folder</span>
+                </button>
+              )}
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuState(null);
+                    void onDeleteFolder(node);
+                  }}
+                  className="w-full px-3 py-2 text-left hover:bg-rose-50 text-[#E11D48] flex items-center gap-2 font-medium"
+                >
+                  <AnimatedTrashIcon size={14} />
+                  <span>Delete folder</span>
+                </button>
+              )}
+            </div>,
+            document.body
+          );
+        })()
+      : null;
+
   return (
     <>
       <aside
-        className={`hidden lg:block shrink-0 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg shadow-[0_6px_20px_rgb(15,23,42,0.03)] transition-all duration-200 ${
+        className={`hidden lg:flex lg:flex-col shrink-0 min-h-[380px] bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg shadow-[0_6px_20px_rgb(15,23,42,0.03)] transition-all duration-200 ${
           collapsed ? 'w-14' : 'w-64'
         }`}
       >
@@ -586,11 +634,13 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-[1px]" onClick={onCloseMobile} />
-          <aside className="relative w-72 max-w-[85vw] bg-[#FFFFFF] border-r border-[#E2E8F0] h-full shadow-2xl z-10">
+          <aside className="relative w-72 max-w-[85vw] bg-[#FFFFFF] border-r border-[#E2E8F0] h-full overflow-y-auto shadow-2xl z-10">
             {panelBody}
           </aside>
         </div>
       )}
+
+      {menuPortal}
     </>
   );
 };
