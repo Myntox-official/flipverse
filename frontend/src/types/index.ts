@@ -86,10 +86,44 @@ export interface FlipbookSettings {
 export type VisibilityMode = 'private' | 'unlisted' | 'public' | 'restricted';
 export type AccessMode = 'public_link' | 'passcode' | 'lead_gate' | 'org_sso' | 'grant_only';
 export type PublishStatus = 'draft' | 'published' | 'unlisted';
-export type PageEffectMode = 'magazine' | 'book' | 'album' | 'slider' | 'coverflow' | 'cards' | 'onepage';
+export type PageEffectMode =
+  | 'magazine'
+  | 'book'
+  | 'hardcover_3d'
+  | 'realistic_curl'
+  | 'album'
+  | 'slider'
+  | 'coverflow'
+  | 'cards'
+  | 'one_page'
+  | 'onepage'
+  | 'vertical_flip'
+  | 'scroll'
+  | 'editorial_fade';
+export type PaperHardness = 'soft' | 'medium' | 'stiff';
+export type PaperFinish = 'matte' | 'satin' | 'glossy';
+export type ReadingDirection = 'ltr' | 'rtl';
 export type CornerPosition = 'bottom-left' | 'top-left' | 'bottom-right' | 'top-right';
 export type InteractionType = 'link' | 'image' | 'text' | 'video' | 'audio' | 'web';
 export type ReaderInputType = 'note' | 'feedback' | 'form_response';
+
+export type MediaAssetKind = 'logo' | 'background' | 'audio' | 'hotspot_image' | 'hotspot_video';
+
+export interface MediaAsset {
+  id: string;
+  userId?: string;
+  organizationId?: string | null;
+  assetKind: MediaAssetKind;
+  r2Key: string;
+  originalFilename: string;
+  mimeType: string;
+  sizeBytes: number;
+  durationMs?: number | null;
+  width?: number | null;
+  height?: number | null;
+  url?: string;
+  createdAt: string;
+}
 
 export interface TocEntry {
   id: string;
@@ -111,6 +145,9 @@ export interface StyleConfig {
     flipSpeedMs: number;
     pageSoundEnabled: boolean;
     hardCover: boolean;
+    readingDirection?: ReadingDirection;
+    paperHardness?: PaperHardness;
+    paperFinish?: PaperFinish;
   };
   background: {
     type: 'solid' | 'gradient' | 'image';
@@ -118,17 +155,22 @@ export interface StyleConfig {
     gradientFrom: string;
     gradientTo: string;
     gradientAngle: number;
+    imageAssetId?: string | null;
     imageUrl?: string;
     imagePath?: string;
+    imageFit?: 'cover' | 'contain';
     blurPx: number;
     opacity: number;
+    overlayOpacity?: number;
   };
   logo: {
     enabled: boolean;
+    assetId?: string | null;
     imageUrl?: string;
     imagePath?: string;
     linkUrl?: string;
     position: CornerPosition;
+    size?: 'sm' | 'md' | 'lg';
     widthPx: number;
   };
   controls: {
@@ -141,15 +183,21 @@ export interface StyleConfig {
     showPrint: boolean;
     showSearch: boolean;
     showPageCounter: boolean;
+    showPageNumbers?: boolean;
     showScrubber: boolean;
     showPrevNext: boolean;
     showToc?: boolean;
+    showAudioToggle?: boolean;
+    autoHideToolbar?: boolean;
   };
   toc: TocEntry[];
   backgroundAudio: {
     enabled: boolean;
+    assetId?: string | null;
     audioUrl?: string;
     audioPath?: string;
+    filename?: string;
+    durationMs?: number | null;
     volume: number;
     loop: boolean;
     autoplay: boolean;

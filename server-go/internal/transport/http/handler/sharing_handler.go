@@ -22,7 +22,13 @@ import (
 type SharingHandler struct {
 	cfg               config.Config
 	repo              *repository.SharingRepo
+	mediaVault        *MediaVaultHandler
 	shareCookieSecret string
+}
+
+// SetMediaVault attaches the optional MediaVaultHandler for resolving public share editor media URLs.
+func (h *SharingHandler) SetMediaVault(mv *MediaVaultHandler) {
+	h.mediaVault = mv
 }
 
 // NewSharingHandler constructs a SharingHandler.
@@ -216,6 +222,27 @@ func (h *SharingHandler) Resolve(w http.ResponseWriter, r *http.Request) error {
 	res, err := h.repo.Resolve(r.Context(), tok, id.ClerkUserID, id.Email, h.hasValidPasscodeCookie(r, tok))
 	if err != nil {
 		return err
+	}
+	if res.Flipbook != nil {
+		cleaned := sanitizePublicFlipbook(*res.Flipbook)
+		res.Flipbook = &cleaned
+		if res.Flipbook.StyleConfig != nil {
+			if h.mediaVault != nil {
+				resolveEditorMediaRefs(r.Context(), h.mediaVault, res.Flipbook.StyleConfig, true)
+			}
+			if ctrls, ok := res.Flipbook.StyleConfig["controls"].(map[string]any); ok {
+				if showDL, ok := ctrls["showDownload"].(bool); ok {
+					ctrls["showDownload"] = showDL && res.ShareLink.AllowDownload
+				} else {
+					ctrls["showDownload"] = res.ShareLink.AllowDownload
+				}
+				if showPr, ok := ctrls["showPrint"].(bool); ok {
+					ctrls["showPrint"] = showPr && res.ShareLink.AllowPrint
+				} else {
+					ctrls["showPrint"] = res.ShareLink.AllowPrint
+				}
+			}
+		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
 	return nil

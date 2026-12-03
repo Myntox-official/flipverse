@@ -39,6 +39,7 @@ type FlipbookHandler struct {
 	repo       *repository.FlipbookRepo
 	txm        *postgres.TxManager
 	categories *repository.CategoryRepo
+	mediaVault *MediaVaultHandler
 
 	mu           sync.RWMutex
 	leads        map[string][]map[string]any
@@ -50,6 +51,11 @@ type FlipbookHandler struct {
 // SetCategoryRepo attaches the optional CategoryRepo for category hydration and organize endpoints.
 func (h *FlipbookHandler) SetCategoryRepo(c *repository.CategoryRepo) {
 	h.categories = c
+}
+
+// SetMediaVault attaches the optional MediaVaultHandler for resolving workspace media asset IDs.
+func (h *FlipbookHandler) SetMediaVault(mv *MediaVaultHandler) {
+	h.mediaVault = mv
 }
 
 // NewFlipbookHandler constructs a FlipbookHandler.
@@ -215,6 +221,37 @@ func (h *FlipbookHandler) resolveFlipbookAssetURLs(ctx context.Context, fb *doma
 				if s, ok := m[field].(string); ok && s != "" {
 					m[field] = h.resolveAssetURL(ctx, s)
 				}
+			}
+		}
+	}
+	if h.mediaVault != nil && fb.StyleConfig != nil {
+		allowPublic := fb.Visibility == "public" || fb.PublishStatus == "published" || fb.PublishStatus == "unlisted"
+		resolveEditorMediaRefs(ctx, h.mediaVault, fb.StyleConfig, allowPublic)
+	}
+}
+
+func resolveEditorMediaRefs(ctx context.Context, mv *MediaVaultHandler, style map[string]any, allowPublic bool) {
+	if mv == nil || style == nil {
+		return
+	}
+	if logo, ok := style["logo"].(map[string]any); ok {
+		if aid, ok := logo["assetId"].(string); ok && aid != "" {
+			if u := mv.ResolveAssetID(ctx, aid, allowPublic); u != "" {
+				logo["imageUrl"] = u
+			}
+		}
+	}
+	if bg, ok := style["background"].(map[string]any); ok {
+		if aid, ok := bg["imageAssetId"].(string); ok && aid != "" {
+			if u := mv.ResolveAssetID(ctx, aid, allowPublic); u != "" {
+				bg["imageUrl"] = u
+			}
+		}
+	}
+	if audio, ok := style["backgroundAudio"].(map[string]any); ok {
+		if aid, ok := audio["assetId"].(string); ok && aid != "" {
+			if u := mv.ResolveAssetID(ctx, aid, allowPublic); u != "" {
+				audio["audioUrl"] = u
 			}
 		}
 	}
@@ -601,7 +638,66 @@ func (h *FlipbookHandler) PatchStyle(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"styleConfig": updated.StyleConfig, "flipbook": updated, "ebook": updated})
+	h.resolveFlipbookAssetURLs(r.Context(), &updated)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"styleConfig": updated.StyleConfig, "editorConfig": updated.StyleConfig, "flipbook": updated, "ebook": updated})
+	return nil
+}
+
+func (h *FlipbookHandler) PatchEditorConfig(w http.ResponseWriter, r *http.Request) error {
+	id, fb, err := h.requireOwnedFlipbook(r)
+	if err != nil {
+		return err
+	}
+	cfg, err := httpx.DecodeJSON[domain.EditorConfig](w, r, h.cfg.MaxBodyBytes, true)
+	if err != nil {
+		return err
+	}
+	if err := cfg.ValidateAndNormalize(len(fb.Pages)); err != nil {
+		return err
+	}
+
+	// Anti-IDOR: verify any referenced media asset belongs to the caller's workspace
+	if h.mediaVault != nil && h.mediaVault.repo != nil {
+		orgID := ""
+		if id.OrgID != "" && util.IsUUID(id.OrgID) {
+			orgID = id.OrgID
+		}
+		for _, ptr := range []*string{cfg.Logo.AssetID, cfg.Background.ImageAssetID, cfg.BackgroundAudio.AssetID} {
+			if ptr == nil || strings.TrimSpace(*ptr) == "" {
+				continue
+			}
+			asset, aErr := h.mediaVault.repo.GetByID(r.Context(), strings.TrimSpace(*ptr))
+			if aErr != nil {
+				return apperr.BadRequest("Referenced media asset does not exist.")
+			}
+			if orgID != "" {
+				if asset.OrganizationID == nil || *asset.OrganizationID != orgID {
+					return apperr.Forbidden(apperr.CodeForbidden, "Media asset does not belong to this organization workspace.")
+				}
+			} else if asset.OrganizationID != nil || asset.UserID != id.ClerkUserID {
+				return apperr.Forbidden(apperr.CodeForbidden, "Media asset does not belong to your workspace.")
+			}
+		}
+	}
+
+	cfgMap := cfg.ToMap()
+	updated, err := h.repo.Update(r.Context(), fb.ID, id.ClerkUserID, func(book *domain.Flipbook) {
+		book.StyleConfig = cfgMap
+		if cfg.TitleCard.Title != "" {
+			book.Title = cfg.TitleCard.Title
+		}
+		book.Subtitle = cfg.TitleCard.Subtitle
+	})
+	if err != nil {
+		return err
+	}
+	h.resolveFlipbookAssetURLs(r.Context(), &updated)
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
+		"editorConfig": updated.StyleConfig,
+		"styleConfig":  updated.StyleConfig,
+		"flipbook":     updated,
+		"ebook":        updated,
+	})
 	return nil
 }
 

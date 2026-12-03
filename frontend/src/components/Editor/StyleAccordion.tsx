@@ -1,19 +1,30 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BadgeCheck,
   BookOpenCheck,
   Image as ImageIcon,
   Layers,
   ListTree,
+  Music,
   Palette,
+  Play,
   Plus,
   SlidersHorizontal,
   Trash2,
   Type,
-  Upload
+  Upload,
+  X
 } from 'lucide-react';
 import { AnimatedVolumeIcon } from '../icons/animated';
-import type { CornerPosition, PageEffectMode, TocEntry } from '../../types';
+import type {
+  CornerPosition,
+  MediaAsset,
+  PageEffectMode,
+  PaperFinish,
+  PaperHardness,
+  ReadingDirection,
+  TocEntry
+} from '../../types';
 import { api } from '../../services/api';
 import { useEditorStore, useEditorStyle } from '../../stores/useEditorStore';
 import { SelectDropdown } from '../ui/Dropdown';
@@ -26,6 +37,7 @@ type StylePanelKey = 'title' | 'effect' | 'background' | 'logo' | 'controls' | '
 function normalizeOptionalUrl(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return '';
   if (/^(https?:\/\/|\/api\/assets\/|mailto:|tel:)/i.test(trimmed)) return trimmed;
   if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(trimmed)) return `https://${trimmed}`;
   return trimmed;
@@ -40,11 +52,16 @@ export interface StyleAccordionProps {
 const PAGE_EFFECTS: Array<{ id: PageEffectMode; label: string }> = [
   { id: 'magazine', label: 'Magazine' },
   { id: 'book', label: 'Book' },
+  { id: 'hardcover_3d', label: 'Hardcover 3D' },
+  { id: 'realistic_curl', label: 'Realistic Curl' },
   { id: 'album', label: 'Album' },
+  { id: 'one_page', label: 'One Page' },
   { id: 'slider', label: 'Slider' },
   { id: 'coverflow', label: 'Coverflow' },
   { id: 'cards', label: 'Cards' },
-  { id: 'onepage', label: 'One Page' }
+  { id: 'vertical_flip', label: 'Vertical Flip' },
+  { id: 'scroll', label: 'Scroll' },
+  { id: 'editorial_fade', label: 'Editorial Fade' }
 ];
 
 const PRESET_GRADIENTS: Array<{ label: string; from: string; to: string; angle: number }> = [
@@ -54,26 +71,52 @@ const PRESET_GRADIENTS: Array<{ label: string; from: string; to: string; angle: 
   { label: 'Warm Paper', from: '#F8FAFC', to: '#E2E8F0', angle: 160 }
 ];
 
-export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPages, onNotify }) => {
+export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookId, totalPages, onNotify }) => {
   const { styleConfig, updateStyleConfig } = useEditorStyle();
+  const currentPageIndex = useEditorStore((s) => s.currentPageIndex);
   const setCurrentPageIndex = useEditorStore((s) => s.setCurrentPageIndex);
   const [openPanel, setOpenPanel] = useState<StylePanelKey | null>('title');
   const [uploadingKind, setUploadingKind] = useState<'background' | 'logo' | 'audio' | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const [vaultAssets, setVaultAssets] = useState<MediaAsset[]>([]);
+
+  const loadVaultAssets = useCallback(async () => {
+    try {
+      const res = await api.listMediaAssets();
+      setVaultAssets(res.assets || []);
+    } catch {
+      // Non-blocking: vault picker simply stays empty if offline
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadVaultAssets();
+  }, [loadVaultAssets]);
 
   const toggle = (key: StylePanelKey) => setOpenPanel((prev) => (prev === key ? null : key));
 
   const handleAssetUpload = async (file: File, kind: 'background' | 'logo' | 'audio') => {
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setUploadingKind(kind);
+    setUploadProgress(0);
     try {
-      const uploaded = await api.uploadEditorAsset(ebookId, file, kind);
+      const { asset, url } = await api.uploadMediaAsset(file, kind, {
+        onProgress: setUploadProgress,
+        signal: controller.signal
+      });
+      setVaultAssets((prev) => [asset, ...prev.filter((a) => a.id !== asset.id)]);
       if (kind === 'background') {
         updateStyleConfig((prev) => ({
           ...prev,
           background: {
             ...prev.background,
             type: 'image',
-            imageUrl: uploaded.url,
-            imagePath: uploaded.path
+            imageAssetId: asset.id,
+            imageUrl: url || asset.url || '',
+            imagePath: asset.r2Key
           }
         }));
       } else if (kind === 'logo') {
@@ -82,8 +125,9 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
           logo: {
             ...prev.logo,
             enabled: true,
-            imageUrl: uploaded.url,
-            imagePath: uploaded.path
+            assetId: asset.id,
+            imageUrl: url || asset.url || '',
+            imagePath: asset.r2Key
           }
         }));
       } else {
@@ -92,16 +136,24 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
           backgroundAudio: {
             ...prev.backgroundAudio,
             enabled: true,
-            audioUrl: uploaded.url,
-            audioPath: uploaded.path
+            assetId: asset.id,
+            audioUrl: url || asset.url || '',
+            audioPath: asset.r2Key,
+            filename: asset.originalFilename,
+            durationMs: asset.durationMs
           }
         }));
       }
-      onNotify(`Uploaded ${kind} asset.`);
+      onNotify(`Uploaded ${kind} to Media Vault.`);
     } catch (err: unknown) {
-      onNotify(err instanceof Error ? err.message : `Failed to upload ${kind} asset`, 'error');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        onNotify(`${kind} upload cancelled.`);
+      } else {
+        onNotify(err instanceof Error ? err.message : `Failed to upload ${kind} asset`, 'error');
+      }
     } finally {
       setUploadingKind(null);
+      setUploadProgress(0);
     }
   };
 
@@ -219,25 +271,31 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
         icon={<BookOpenCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />}
       >
         <div className="grid grid-cols-2 gap-1.5">
-          {PAGE_EFFECTS.map((ef) => (
-            <button
-              key={ef.id}
-              type="button"
-              onClick={() =>
-                updateStyleConfig((prev) => ({
-                  ...prev,
-                  pageEffect: { ...prev.pageEffect, mode: ef.id }
-                }))
-              }
-              className={`py-2 px-2.5 rounded-lg border text-xs font-bold transition-all active:scale-95 ${
-                styleConfig.pageEffect.mode === ef.id
-                  ? 'bg-[#EEF3FF] border-[#0145F2] text-[#0145F2] shadow-xs'
-                  : 'bg-[#FFFFFF] border-slate-200/80 text-[#475569] hover:border-[#0145F2]/40 hover:text-[#0F172A]'
-              }`}
-            >
-              {ef.label}
-            </button>
-          ))}
+          {PAGE_EFFECTS.map((ef) => {
+            const isActive =
+              styleConfig.pageEffect.mode === ef.id ||
+              (ef.id === 'one_page' && styleConfig.pageEffect.mode === 'onepage');
+            return (
+              <button
+                key={ef.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() =>
+                  updateStyleConfig((prev) => ({
+                    ...prev,
+                    pageEffect: { ...prev.pageEffect, mode: ef.id }
+                  }))
+                }
+                className={`py-2 px-2.5 rounded-lg border text-xs transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] ${
+                  isActive
+                    ? 'bg-[#EEF3FF] border-[#0145F2] text-[#0145F2] font-bold shadow-xs'
+                    : 'bg-[#FFFFFF] border-slate-200/80 text-[#475569] font-medium hover:border-slate-300 hover:text-[#0F172A]'
+                }`}
+              >
+                {ef.label}
+              </button>
+            );
+          })}
         </div>
         <div>
           <div className="flex justify-between text-[11px] font-semibold text-[#475569] mb-1">
@@ -246,7 +304,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
           </div>
           <RangeSlider
             ariaLabel="Flip Speed"
-            min={200}
+            min={250}
             max={1400}
             step={20}
             value={styleConfig.pageEffect.flipSpeedMs}
@@ -257,6 +315,80 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
               }))
             }
           />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <span className="block text-[11px] font-semibold text-[#475569] mb-1">Direction</span>
+            <div className="inline-flex w-full rounded-lg border border-slate-200/80 p-0.5 bg-[#EDF1F5]">
+              {(['ltr', 'rtl'] as ReadingDirection[]).map((dir) => (
+                <button
+                  key={dir}
+                  type="button"
+                  onClick={() =>
+                    updateStyleConfig((prev) => ({
+                      ...prev,
+                      pageEffect: { ...prev.pageEffect, readingDirection: dir }
+                    }))
+                  }
+                  className={`flex-1 py-1 rounded-md text-[11px] font-bold uppercase transition-all ${
+                    (styleConfig.pageEffect.readingDirection ?? 'ltr') === dir
+                      ? 'bg-[#FFFFFF] text-[#0145F2] shadow-xs'
+                      : 'text-[#64748B] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {dir}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <span className="block text-[11px] font-semibold text-[#475569] mb-1">Paper Finish</span>
+            <div className="inline-flex w-full rounded-lg border border-slate-200/80 p-0.5 bg-[#EDF1F5]">
+              {(['matte', 'satin', 'glossy'] as PaperFinish[]).map((fin) => (
+                <button
+                  key={fin}
+                  type="button"
+                  onClick={() =>
+                    updateStyleConfig((prev) => ({
+                      ...prev,
+                      pageEffect: { ...prev.pageEffect, paperFinish: fin }
+                    }))
+                  }
+                  className={`flex-1 py-1 rounded-md text-[10px] font-bold capitalize transition-all ${
+                    (styleConfig.pageEffect.paperFinish ?? 'satin') === fin
+                      ? 'bg-[#FFFFFF] text-[#0145F2] shadow-xs'
+                      : 'text-[#64748B] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {fin}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div>
+          <span className="block text-[11px] font-semibold text-[#475569] mb-1">Paper Hardness</span>
+          <div className="inline-flex w-full rounded-lg border border-slate-200/80 p-0.5 bg-[#EDF1F5]">
+            {(['soft', 'medium', 'stiff'] as PaperHardness[]).map((hard) => (
+              <button
+                key={hard}
+                type="button"
+                onClick={() =>
+                  updateStyleConfig((prev) => ({
+                    ...prev,
+                    pageEffect: { ...prev.pageEffect, paperHardness: hard }
+                  }))
+                }
+                className={`flex-1 py-1 rounded-md text-[11px] font-bold capitalize transition-all ${
+                  (styleConfig.pageEffect.paperHardness ?? 'medium') === hard
+                    ? 'bg-[#FFFFFF] text-[#0145F2] shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
+                }`}
+              >
+                {hard}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="flex items-center justify-between text-xs font-semibold text-[#0F172A]">
           <span>Page-turn sound</span>
@@ -286,6 +418,18 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
             }
           />
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (totalPages <= 1) return;
+            const nextIdx = currentPageIndex + 1 < totalPages ? currentPageIndex + 1 : 0;
+            setCurrentPageIndex(nextIdx);
+          }}
+          className="w-full py-2 px-3 rounded-lg border border-[#0145F2]/30 bg-[#EEF3FF]/70 hover:bg-[#EEF3FF] text-xs font-bold text-[#0145F2] inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98]"
+        >
+          <Play className="w-3.5 h-3.5" strokeWidth={2} />
+          <span>Preview Flip</span>
+        </button>
       </AccordionSection>
 
       <AccordionSection
@@ -430,10 +574,10 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
           <div className="space-y-2.5">
             <label className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-dashed border-[#0145F2]/45 bg-[#EEF3FF]/60 hover:bg-[#EEF3FF] text-xs font-bold text-[#0145F2] cursor-pointer transition-all active:scale-[0.98]">
               <Upload className="w-3.5 h-3.5" />
-              <span>{uploadingKind === 'background' ? 'Uploading...' : 'Upload Background Image'}</span>
+              <span>{uploadingKind === 'background' ? `Uploading ${uploadProgress}%...` : 'Upload Background Image'}</span>
               <input
                 type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif"
+                accept="image/png,image/jpeg,image/webp"
                 className="sr-only"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -442,6 +586,64 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
                 }}
               />
             </label>
+            {uploadingKind === 'background' && (
+              <div className="flex items-center gap-2">
+                <div className="flex-1 h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                  <div className="h-full bg-[#0145F2] transition-all" style={{ width: `${uploadProgress}%` }} />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => uploadAbortRef.current?.abort()}
+                  aria-label="Cancel background upload"
+                  className="text-[11px] font-semibold text-rose-600 hover:underline inline-flex items-center gap-0.5"
+                >
+                  <X className="w-3 h-3" /> Cancel
+                </button>
+              </div>
+            )}
+            {vaultAssets.some((a) => a.assetKind === 'background') && (
+              <div className="space-y-1">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  Workspace Backgrounds
+                </span>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {vaultAssets
+                    .filter((a) => a.assetKind === 'background')
+                    .slice(0, 8)
+                    .map((asset) => {
+                      const active = styleConfig.background.imageAssetId === asset.id;
+                      return (
+                        <button
+                          key={asset.id}
+                          type="button"
+                          onClick={() =>
+                            updateStyleConfig((prev) => ({
+                              ...prev,
+                              background: {
+                                ...prev.background,
+                                type: 'image',
+                                imageAssetId: asset.id,
+                                imageUrl: asset.url || '',
+                                imagePath: asset.r2Key
+                              }
+                            }))
+                          }
+                          title={asset.originalFilename}
+                          className={`h-10 rounded-md overflow-hidden border transition-all ${
+                            active ? 'border-[#0145F2] ring-2 ring-[#0145F2]/25' : 'border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          {asset.url ? (
+                            <img src={asset.url} alt={asset.originalFilename} className="w-full h-full object-cover" />
+                          ) : (
+                            <span className="text-[10px] text-slate-500 px-1 truncate">{asset.originalFilename}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
             <div className="flex gap-1.5">
               <input
                 type="text"
@@ -450,7 +652,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
                 onChange={(e) =>
                   updateStyleConfig((prev) => ({
                     ...prev,
-                    background: { ...prev.background, imageUrl: e.target.value }
+                    background: { ...prev.background, imageAssetId: null, imageUrl: e.target.value }
                   }))
                 }
                 onBlur={(e) => {
@@ -458,7 +660,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
                   if (normalized !== (styleConfig.background.imageUrl || '')) {
                     updateStyleConfig((prev) => ({
                       ...prev,
-                      background: { ...prev.background, imageUrl: normalized || undefined }
+                      background: { ...prev.background, imageAssetId: null, imageUrl: normalized || undefined }
                     }));
                   }
                 }}
@@ -470,7 +672,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
                   onClick={() =>
                     updateStyleConfig((prev) => ({
                       ...prev,
-                      background: { ...prev.background, imageUrl: undefined, imagePath: undefined }
+                      background: { ...prev.background, imageAssetId: null, imageUrl: undefined, imagePath: undefined }
                     }))
                   }
                   aria-label="Clear background image"
@@ -479,6 +681,27 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               )}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['cover', 'contain'] as const).map((fit) => (
+                <button
+                  key={fit}
+                  type="button"
+                  onClick={() =>
+                    updateStyleConfig((prev) => ({
+                      ...prev,
+                      background: { ...prev.background, imageFit: fit }
+                    }))
+                  }
+                  className={`py-1.5 rounded-lg border text-[11px] font-bold capitalize transition-all ${
+                    (styleConfig.background.imageFit ?? 'cover') === fit
+                      ? 'bg-[#EEF3FF] border-[#0145F2] text-[#0145F2]'
+                      : 'border-slate-200/80 text-[#64748B] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {fit}
+                </button>
+              ))}
             </div>
             <div>
               <div className="flex justify-between text-[11px] font-semibold text-[#475569] mb-1">
@@ -543,10 +766,10 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
         </div>
         <label className="flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-dashed border-[#0145F2]/45 bg-[#EEF3FF]/60 hover:bg-[#EEF3FF] text-xs font-bold text-[#0145F2] cursor-pointer transition-all active:scale-[0.98]">
           <Upload className="w-3.5 h-3.5" />
-          <span>{uploadingKind === 'logo' ? 'Uploading...' : 'Upload Logo Image'}</span>
+          <span>{uploadingKind === 'logo' ? `Uploading ${uploadProgress}%...` : 'Upload Logo Image'}</span>
           <input
             type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
+            accept="image/png,image/jpeg,image/webp"
             className="sr-only"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -555,6 +778,49 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
             }}
           />
         </label>
+        {vaultAssets.some((a) => a.assetKind === 'logo') && (
+          <div className="space-y-1">
+            <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Saved Workspace Logos
+            </span>
+            <div className="grid grid-cols-4 gap-1.5">
+              {vaultAssets
+                .filter((a) => a.assetKind === 'logo')
+                .slice(0, 8)
+                .map((asset) => {
+                  const active = styleConfig.logo.assetId === asset.id;
+                  return (
+                    <button
+                      key={asset.id}
+                      type="button"
+                      onClick={() =>
+                        updateStyleConfig((prev) => ({
+                          ...prev,
+                          logo: {
+                            ...prev.logo,
+                            enabled: true,
+                            assetId: asset.id,
+                            imageUrl: asset.url || '',
+                            imagePath: asset.r2Key
+                          }
+                        }))
+                      }
+                      title={asset.originalFilename}
+                      className={`h-10 p-1 rounded-md overflow-hidden border bg-slate-50 flex items-center justify-center transition-all ${
+                        active ? 'border-[#0145F2] ring-2 ring-[#0145F2]/25' : 'border-slate-200 hover:border-slate-300'
+                      }`}
+                    >
+                      {asset.url ? (
+                        <img src={asset.url} alt={asset.originalFilename} className="max-h-full max-w-full object-contain" />
+                      ) : (
+                        <span className="text-[10px] text-slate-500 truncate">{asset.originalFilename}</span>
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        )}
         <div className="flex gap-1.5">
           <input
             type="text"
@@ -563,7 +829,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
             onChange={(e) =>
               updateStyleConfig((prev) => ({
                 ...prev,
-                logo: { ...prev.logo, imageUrl: e.target.value, enabled: Boolean(e.target.value) }
+                logo: { ...prev.logo, assetId: null, imageUrl: e.target.value, enabled: Boolean(e.target.value) }
               }))
             }
             onBlur={(e) => {
@@ -571,7 +837,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
               if (normalized !== (styleConfig.logo.imageUrl || '')) {
                 updateStyleConfig((prev) => ({
                   ...prev,
-                  logo: { ...prev.logo, imageUrl: normalized || undefined, enabled: Boolean(normalized) }
+                  logo: { ...prev.logo, assetId: null, imageUrl: normalized || undefined, enabled: Boolean(normalized) }
                 }));
               }
             }}
@@ -583,7 +849,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
               onClick={() =>
                 updateStyleConfig((prev) => ({
                   ...prev,
-                  logo: { ...prev.logo, imageUrl: undefined, imagePath: undefined, enabled: false }
+                  logo: { ...prev.logo, assetId: null, imageUrl: undefined, imagePath: undefined, enabled: false }
                 }))
               }
               aria-label="Clear brand logo"
@@ -797,10 +1063,10 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
         </div>
         <label className="flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-dashed border-[#0145F2]/45 bg-[#EEF3FF]/60 hover:bg-[#EEF3FF] text-xs font-bold text-[#0145F2] cursor-pointer transition-all active:scale-[0.98]">
           <Upload className="w-3.5 h-3.5" />
-          <span>{uploadingKind === 'audio' ? 'Uploading...' : 'Upload MP3 / WAV'}</span>
+          <span>{uploadingKind === 'audio' ? `Uploading ${uploadProgress}%...` : 'Upload MP3 / OGG / M4A / WAV'}</span>
           <input
             type="file"
-            accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4"
+            accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/aac"
             className="sr-only"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -809,22 +1075,79 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId, totalPa
             }}
           />
         </label>
+        {vaultAssets.some((a) => a.assetKind === 'audio') && (
+          <div className="space-y-1">
+            <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Saved Workspace Tracks
+            </span>
+            <div className="space-y-1 max-h-28 overflow-y-auto">
+              {vaultAssets
+                .filter((a) => a.assetKind === 'audio')
+                .slice(0, 6)
+                .map((asset) => {
+                  const active = styleConfig.backgroundAudio.assetId === asset.id;
+                  return (
+                    <button
+                      key={asset.id}
+                      type="button"
+                      onClick={() =>
+                        updateStyleConfig((prev) => ({
+                          ...prev,
+                          backgroundAudio: {
+                            ...prev.backgroundAudio,
+                            enabled: true,
+                            assetId: asset.id,
+                            audioUrl: asset.url || '',
+                            audioPath: asset.r2Key,
+                            filename: asset.originalFilename,
+                            durationMs: asset.durationMs
+                          }
+                        }))
+                      }
+                      className={`w-full px-2.5 py-1.5 rounded-md border text-left text-[11px] font-medium flex items-center gap-2 transition-all ${
+                        active
+                          ? 'bg-[#EEF3FF] border-[#0145F2] text-[#0145F2]'
+                          : 'bg-[#FFFFFF] border-slate-200/80 text-[#475569] hover:border-slate-300'
+                      }`}
+                    >
+                      <Music className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate flex-1">{asset.originalFilename}</span>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        )}
         {styleConfig.backgroundAudio.audioUrl && (
-          <div className="flex items-center gap-1.5">
-            <audio controls src={styleConfig.backgroundAudio.audioUrl} className="flex-1 min-w-0 h-8" />
-            <button
-              type="button"
-              onClick={() =>
-                updateStyleConfig((prev) => ({
-                  ...prev,
-                  backgroundAudio: { ...prev.backgroundAudio, audioUrl: undefined, audioPath: undefined, enabled: false }
-                }))
-              }
-              aria-label="Remove audio track"
-              className="p-1.5 rounded-lg border border-slate-200/90 text-[#DC2626] hover:bg-red-50 transition-colors"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+          <div className="space-y-1.5">
+            {styleConfig.backgroundAudio.filename && (
+              <p className="text-[11px] font-medium text-slate-600 truncate">
+                {styleConfig.backgroundAudio.filename}
+              </p>
+            )}
+            <div className="flex items-center gap-1.5">
+              <audio controls src={styleConfig.backgroundAudio.audioUrl} className="flex-1 min-w-0 h-8" />
+              <button
+                type="button"
+                onClick={() =>
+                  updateStyleConfig((prev) => ({
+                    ...prev,
+                    backgroundAudio: {
+                      ...prev.backgroundAudio,
+                      assetId: null,
+                      audioUrl: undefined,
+                      audioPath: undefined,
+                      filename: undefined,
+                      enabled: false
+                    }
+                  }))
+                }
+                aria-label="Remove audio track"
+                className="p-1.5 rounded-lg border border-slate-200/90 text-[#DC2626] hover:bg-red-50 transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
         <div>

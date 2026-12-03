@@ -270,7 +270,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     (legacyEffect === 'webgl' || legacyEffect === 'fade' ? legacyEffect : undefined) ||
     legacyEffect ||
     'magazine';
-  const isSinglePageMode = flipEffect === 'onepage';
+  const isSinglePageMode = flipEffect === 'onepage' || flipEffect === 'one_page';
   const flipSpeedMs = Math.max(150, Math.min(2000, effectiveStyle.pageEffect.flipSpeedMs || 620));
 
   const firstPage = flipbook.pages[0];
@@ -1414,6 +1414,9 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
               flipSpeedMs={flipSpeedMs}
               hardCover={effectiveStyle.pageEffect.hardCover}
               shadows={flipbook.settings.lookAndFeel.shadows}
+              readingDirection={effectiveStyle.pageEffect.readingDirection}
+              paperHardness={effectiveStyle.pageEffect.paperHardness}
+              paperFinish={effectiveStyle.pageEffect.paperFinish}
               isSinglePage={isSinglePageMode}
               currentPage={currentPage}
               currentLeft={currentLeft}

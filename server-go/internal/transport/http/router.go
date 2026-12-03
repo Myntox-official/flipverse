@@ -23,6 +23,7 @@ type Handlers struct {
 	Webhook     *handler.ClerkWebhookHandler
 	WS          *handler.WorkspaceHandler
 	Media       *handler.MediaHandler
+	MediaVault  *handler.MediaVaultHandler
 	Flipbook    *handler.FlipbookHandler
 	Platform    *handler.PlatformHandler
 	Privacy     *handler.PrivacyHandler
@@ -124,6 +125,18 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 		mr.Get("/{mediaId}/download", handle(h.Media.PresignDownload))
 		mr.Delete("/{mediaId}", handle(h.Media.Delete))
 	})
+
+	// Dedicated Workspace Editor Media Vault (logos, backgrounds, audio, hotspots)
+	if h.MediaVault != nil {
+		r.Route("/api/media", func(mvr chi.Router) {
+			mvr.Use(requireAuth)
+			mvr.Use(limiter.Middleware(log))
+			mvr.Get("/", handle(h.MediaVault.List))
+			mvr.Post("/presign", handle(h.MediaVault.Presign))
+			mvr.Post("/complete", handle(h.MediaVault.Complete))
+			mvr.Delete("/{id}", handle(h.MediaVault.Delete))
+		})
+	}
 
 	// Workspaces & Invitation Lifecycle
 	r.With(rateLimitSensitive).Get("/api/invitations/preview", handle(h.WS.PreviewInvitation))
@@ -243,6 +256,7 @@ func NewRouter(cfg config.Config, log *slog.Logger, clerkClient *clerk.Client, h
 				pr.Delete("/{id}", handle(h.Flipbook.Delete))
 				pr.Post("/{id}/duplicate", handle(h.Flipbook.Duplicate))
 				pr.Get("/{id}/editor", handle(h.Flipbook.GetEditor))
+				pr.Patch("/{id}/editor-config", handle(h.Flipbook.PatchEditorConfig))
 				pr.Patch("/{id}/style", handle(h.Flipbook.PatchStyle))
 				pr.Patch("/{id}/publish-settings", handle(h.Flipbook.PatchPublishSettings))
 				pr.Patch("/{id}/pages", handle(h.Flipbook.PatchPages))

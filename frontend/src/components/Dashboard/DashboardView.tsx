@@ -1595,11 +1595,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         isEnterpriseViewer={isEnterpriseViewer}
         plan={plan}
         dailyShareUsageText={dailyShareText}
+        folderName={
+          menuState?.flipbook.collectionId
+            ? folderById.get(menuState.flipbook.collectionId)?.name ?? null
+            : null
+        }
         isSelected={menuState ? selectedIds.has(menuState.flipbook.id) : false}
         onClose={() => setMenuState(null)}
         onPublishSettings={(fb) => setPublishSettingsBook(fb)}
         onOpenEditor={onEditFlipbook}
-        onPreview={onSelectFlipbook}
+        onOpenReader={onSelectFlipbook}
+        onPreview={setQuickPreviewBook}
         onShare={handleShareRequest}
         onCopyLink={(fb) => void handleCopyShareLink(fb)}
         onMoveToFolder={(fb) => setMoveModalBooks([fb])}

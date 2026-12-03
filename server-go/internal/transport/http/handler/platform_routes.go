@@ -34,6 +34,7 @@ type PlatformHandler struct {
 	cfg               config.Config
 	txm               *postgres.TxManager
 	repo              *repository.FlipbookRepo
+	mediaVault        *MediaVaultHandler
 	httpClient        *http.Client
 	shareCookieSecret string
 
@@ -45,6 +46,11 @@ type PlatformHandler struct {
 	apiKeys    map[string]map[string]any
 	webhooks   map[string]map[string]any
 	domains    map[string]map[string]any
+}
+
+// SetMediaVault attaches the optional MediaVaultHandler for resolving public share editor media URLs.
+func (h *PlatformHandler) SetMediaVault(mv *MediaVaultHandler) {
+	h.mediaVault = mv
 }
 
 // NewPlatformHandler constructs a PlatformHandler.
@@ -528,6 +534,25 @@ func (h *PlatformHandler) ResolveShare(w http.ResponseWriter, r *http.Request) e
 	}
 	fb = sanitizePublicFlipbook(fb)
 	publicLink := sanitizeShareLink(link)
+	if fb.StyleConfig != nil {
+		if h.mediaVault != nil {
+			resolveEditorMediaRefs(r.Context(), h.mediaVault, fb.StyleConfig, true)
+		}
+		if ctrls, ok := fb.StyleConfig["controls"].(map[string]any); ok {
+			linkAllowDL, _ := publicLink["allowDownload"].(bool)
+			linkAllowPr, _ := publicLink["allowPrint"].(bool)
+			if showDL, ok := ctrls["showDownload"].(bool); ok {
+				ctrls["showDownload"] = showDL && linkAllowDL
+			} else {
+				ctrls["showDownload"] = linkAllowDL
+			}
+			if showPr, ok := ctrls["showPrint"].(bool); ok {
+				ctrls["showPrint"] = showPr && linkAllowPr
+			} else {
+				ctrls["showPrint"] = linkAllowPr
+			}
+		}
+	}
 	hasPass, _ := link["hasPasscode"].(bool)
 	if hasPass && !h.verifyShareCookie(r, fb.ID, tok) {
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{

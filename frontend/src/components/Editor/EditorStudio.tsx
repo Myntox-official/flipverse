@@ -181,7 +181,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
   }, [initialFlipbook.id, initFromFlipbook]);
 
   useEffect(() => {
-    if (styleConfig.pageEffect.mode === 'onepage') {
+    if (styleConfig.pageEffect.mode === 'onepage' || styleConfig.pageEffect.mode === 'one_page') {
       setSpreadMode('single');
     } else if (
       styleConfig.pageEffect.mode === 'book' ||
@@ -262,7 +262,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
     else setActiveSection('interactions');
   };
 
-  const isSingleView = spreadMode === 'single' || styleConfig.pageEffect.mode === 'onepage' || pageManifest.length <= 1;
+  const isSingleView = spreadMode === 'single' || styleConfig.pageEffect.mode === 'onepage' || styleConfig.pageEffect.mode === 'one_page' || pageManifest.length <= 1;
   const currentPageLabel = `Page ${currentPageIndex + 1} of ${Math.max(1, pageManifest.length)}`;
   const [spreadLeft] = computeSpreadPair(currentPageIndex + 1, Math.max(1, pageManifest.length));
   const canStepPrev = isSingleView ? currentPageIndex > 0 : (spreadLeft ?? 1) > 1;
@@ -827,7 +827,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                       <button
                         type="button"
                         onClick={() => setSpreadMode('spread')}
-                        disabled={styleConfig.pageEffect.mode === 'onepage'}
+                        disabled={styleConfig.pageEffect.mode === 'onepage' || styleConfig.pageEffect.mode === 'one_page'}
                         aria-pressed={!isSingleView}
                         title="Two-page book spread view"
                         className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all disabled:opacity-40 ${

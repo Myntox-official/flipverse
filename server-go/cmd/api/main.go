@@ -89,24 +89,31 @@ func main() {
 
 	// HTTP Transport
 	categoryRepo := repository.NewCategoryRepo(txm)
+	mediaVaultRepo := repository.NewMediaVaultRepo(txm)
+	mediaVaultHandler := handler.NewMediaVaultHandler(cfg, txm, r2Client, mediaVaultRepo, authSvc)
 	flipbookHandler := handler.NewFlipbookHandler(cfg, r2Client, flipbookRepo, txm)
 	flipbookHandler.SetCategoryRepo(categoryRepo)
+	flipbookHandler.SetMediaVault(mediaVaultHandler)
 	platformHandler := handler.NewPlatformHandler(cfg, txm, flipbookRepo)
+	platformHandler.SetMediaVault(mediaVaultHandler)
 	authSvc.WithShareCountFn(func(userID string) int {
 		return platformHandler.SharesUsedToday(userID) + sharingRepo.SharesUsedToday(rootCtx, userID)
 	})
+	sharingHandler := handler.NewSharingHandler(cfg, sharingRepo)
+	sharingHandler.SetMediaVault(mediaVaultHandler)
 	router := transporthttp.NewRouter(cfg, log, clerkClient, transporthttp.Handlers{
 		Health:      handler.NewHealthHandler(cfg, pool, r2Client),
 		Auth:        handler.NewAuthHandler(authSvc),
 		Webhook:     handler.NewClerkWebhookHandler(cfg, webhookSvc),
 		WS:          handler.NewWorkspaceHandler(cfg, wsSvc),
 		Media:       handler.NewMediaHandler(cfg, storageSvc, wsSvc),
+		MediaVault:  mediaVaultHandler,
 		Flipbook:    flipbookHandler,
 		Platform:    platformHandler,
 		Privacy:     handler.NewPrivacyHandler(privacySvc),
 		Collections: handler.NewCollectionHandler(txm, collectionRepo),
 		Categories:  handler.NewCategoryHandler(txm, categoryRepo),
-		Sharing:     handler.NewSharingHandler(cfg, sharingRepo),
+		Sharing:     sharingHandler,
 	})
 	srv := transporthttp.NewServer(cfg, router)
 

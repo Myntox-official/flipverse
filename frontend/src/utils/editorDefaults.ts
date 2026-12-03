@@ -29,7 +29,10 @@ export function createDefaultStyleConfig(title = 'Untitled Publication', subtitl
       mode: 'magazine',
       flipSpeedMs: 620,
       pageSoundEnabled: true,
-      hardCover: true
+      hardCover: true,
+      readingDirection: 'ltr',
+      paperHardness: 'medium',
+      paperFinish: 'satin'
     },
     background: {
       type: 'solid',
@@ -37,12 +40,15 @@ export function createDefaultStyleConfig(title = 'Untitled Publication', subtitl
       gradientFrom: '#EDF1F5',
       gradientTo: '#E0E8FF',
       gradientAngle: 135,
+      imageFit: 'cover',
       blurPx: 0,
-      opacity: 1
+      opacity: 1,
+      overlayOpacity: 0
     },
     logo: {
       enabled: false,
-      position: 'bottom-left',
+      position: 'top-left',
+      size: 'md',
       widthPx: 112
     },
     controls: {
@@ -55,9 +61,12 @@ export function createDefaultStyleConfig(title = 'Untitled Publication', subtitl
       showPrint: true,
       showSearch: true,
       showPageCounter: true,
+      showPageNumbers: true,
       showScrubber: true,
       showPrevNext: true,
-      showToc: true
+      showToc: true,
+      showAudioToggle: true,
+      autoHideToolbar: false
     },
     toc: [],
     backgroundAudio: {
@@ -115,17 +124,28 @@ export function buildDefaultPageManifest(pages: FlipbookPage[]): PageManifestIte
 export function mergeStyleConfig(fb: Partial<Flipbook>): StyleConfig {
   const base = createDefaultStyleConfig(fb.title || 'Untitled Publication', fb.subtitle || '');
   const s = fb.settings;
-  const sc = fb.styleConfig;
+  const sc = fb.styleConfig as (Partial<StyleConfig> & Record<string, any>) | undefined;
   const legacyBgType =
     s?.lookAndFeel?.backgroundType === 'color'
       ? 'solid'
       : s?.lookAndFeel?.backgroundType || base.background.type;
 
+  const rawTitle = sc?.titleCard as Record<string, any> | undefined;
+  const rawEffect = sc?.pageEffect as Record<string, any> | undefined;
+  const rawBg = sc?.background as Record<string, any> | undefined;
+  const rawLogo = sc?.logo as Record<string, any> | undefined;
+  const rawAudio = sc?.backgroundAudio as Record<string, any> | undefined;
+
   return {
     titleCard: {
       ...base.titleCard,
       ...(s?.branding?.customTitle ? { title: s.branding.customTitle } : {}),
-      ...(sc?.titleCard || {})
+      ...(rawTitle || {}),
+      visible: rawTitle?.visible ?? rawTitle?.showFloatingTitleCard ?? base.titleCard.visible,
+      position:
+        rawTitle?.position ??
+        (rawTitle?.alignment === 'center' ? 'top-center' : rawTitle?.alignment === 'left' ? 'top-left' : base.titleCard.position),
+      showCardBackground: rawTitle?.showCardBackground ?? rawTitle?.cardBackdrop ?? base.titleCard.showCardBackground
     },
     pageEffect: {
       ...base.pageEffect,
@@ -134,28 +154,35 @@ export function mergeStyleConfig(fb: Partial<Flipbook>): StyleConfig {
         : {}),
       ...(typeof s?.lookAndFeel?.sound === 'boolean' ? { pageSoundEnabled: s.lookAndFeel.sound } : {}),
       ...(typeof s?.lookAndFeel?.hardCover === 'boolean' ? { hardCover: s.lookAndFeel.hardCover } : {}),
-      ...(sc?.pageEffect || {})
+      ...(rawEffect || {}),
+      pageSoundEnabled: rawEffect?.pageSoundEnabled ?? rawEffect?.pageTurnSound ?? base.pageEffect.pageSoundEnabled,
+      hardCover: rawEffect?.hardCover ?? rawEffect?.hardcoverSpine ?? base.pageEffect.hardCover
     },
     background: {
       ...base.background,
-      type: sc?.background?.type || legacyBgType,
-      color: sc?.background?.color || s?.lookAndFeel?.backgroundColor || base.background.color,
-      gradientFrom: sc?.background?.gradientFrom || base.background.gradientFrom,
-      gradientTo: sc?.background?.gradientTo || base.background.gradientTo,
-      gradientAngle: sc?.background?.gradientAngle ?? base.background.gradientAngle,
-      imageUrl: sc?.background?.imageUrl ?? s?.lookAndFeel?.backgroundImage,
-      imagePath: sc?.background?.imagePath,
-      blurPx: sc?.background?.blurPx ?? base.background.blurPx,
-      opacity: sc?.background?.opacity ?? base.background.opacity
+      type: rawBg?.type || legacyBgType,
+      color: rawBg?.color || s?.lookAndFeel?.backgroundColor || base.background.color,
+      gradientFrom: rawBg?.gradientFrom || base.background.gradientFrom,
+      gradientTo: rawBg?.gradientTo || base.background.gradientTo,
+      gradientAngle: rawBg?.gradientAngle ?? base.background.gradientAngle,
+      imageAssetId: rawBg?.imageAssetId ?? null,
+      imageUrl: rawBg?.imageUrl ?? s?.lookAndFeel?.backgroundImage,
+      imagePath: rawBg?.imagePath,
+      imageFit: rawBg?.imageFit ?? base.background.imageFit,
+      blurPx: rawBg?.blurPx ?? base.background.blurPx,
+      opacity: rawBg?.opacity ?? base.background.opacity,
+      overlayOpacity: rawBg?.overlayOpacity ?? base.background.overlayOpacity
     },
     logo: {
       ...base.logo,
-      enabled: sc?.logo?.enabled ?? Boolean(s?.branding?.logoUrl),
-      imageUrl: sc?.logo?.imageUrl ?? s?.branding?.logoUrl,
-      imagePath: sc?.logo?.imagePath,
-      linkUrl: sc?.logo?.linkUrl ?? s?.branding?.logoLink,
-      position: sc?.logo?.position || base.logo.position,
-      widthPx: sc?.logo?.widthPx ?? base.logo.widthPx
+      enabled: rawLogo?.enabled ?? Boolean(s?.branding?.logoUrl),
+      assetId: rawLogo?.assetId ?? null,
+      imageUrl: rawLogo?.imageUrl ?? s?.branding?.logoUrl,
+      imagePath: rawLogo?.imagePath,
+      linkUrl: rawLogo?.linkUrl ?? s?.branding?.logoLink,
+      position: rawLogo?.position || base.logo.position,
+      size: rawLogo?.size || base.logo.size,
+      widthPx: rawLogo?.widthPx ?? (rawLogo?.size === 'sm' ? 84 : rawLogo?.size === 'lg' ? 148 : base.logo.widthPx)
     },
     controls: {
       ...base.controls,
@@ -170,10 +197,12 @@ export function mergeStyleConfig(fb: Partial<Flipbook>): StyleConfig {
       ...(typeof s?.navigation?.showToc === 'boolean' ? { showToc: s.navigation.showToc } : {}),
       ...(sc?.controls || {})
     },
-    toc: Array.isArray(sc?.toc) ? sc.toc : base.toc,
+    toc: Array.isArray(sc?.toc) ? sc.toc : [],
     backgroundAudio: {
       ...base.backgroundAudio,
-      ...(sc?.backgroundAudio || {})
+      ...(rawAudio || {}),
+      assetId: rawAudio?.assetId ?? null,
+      autoplay: rawAudio?.autoplay ?? rawAudio?.autoplayOnInteraction ?? base.backgroundAudio.autoplay
     }
   };
 }

@@ -120,7 +120,7 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
   const totalPages = Math.max(1, pageManifest.length);
   const currentPageNum = Math.max(1, Math.min(totalPages, currentPageIndex + 1));
   const effectMode = styleConfig.pageEffect.mode || 'magazine';
-  const isSinglePage = spreadMode === 'single' || effectMode === 'onepage' || totalPages === 1;
+  const isSinglePage = spreadMode === 'single' || effectMode === 'onepage' || effectMode === 'one_page' || totalPages === 1;
   const flipSpeedMs = Math.max(150, Math.min(2000, styleConfig.pageEffect.flipSpeedMs || 620));
 
   const firstManifestPage = pageManifest[0];
@@ -614,6 +614,9 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
           flipSpeedMs={flipSpeedMs}
           hardCover={styleConfig.pageEffect.hardCover}
           shadows={true}
+          readingDirection={styleConfig.pageEffect.readingDirection}
+          paperHardness={styleConfig.pageEffect.paperHardness}
+          paperFinish={styleConfig.pageEffect.paperFinish}
           isSinglePage={isSinglePage}
           currentPage={displayPage}
           currentLeft={displayLeft}

@@ -522,6 +522,148 @@ export const api = {
     return requestJson(`${API_BASE}/ebooks/${encodeURIComponent(ebookId)}/style`, jsonBody('PATCH', styleConfig));
   },
 
+  async patchEditorConfig(
+    ebookId: string,
+    styleConfig: StyleConfig
+  ): Promise<{ flipbook: Flipbook; styleConfig: StyleConfig; editorConfig: StyleConfig }> {
+    const payload = {
+      version: 2,
+      titleCard: {
+        showFloatingTitleCard: Boolean(styleConfig.titleCard.visible),
+        visible: Boolean(styleConfig.titleCard.visible),
+        title: styleConfig.titleCard.title || 'Untitled Publication',
+        subtitle: styleConfig.titleCard.subtitle || '',
+        alignment: styleConfig.titleCard.position === 'top-center' ? 'center' : 'left',
+        cardBackdrop: Boolean(styleConfig.titleCard.showCardBackground)
+      },
+      pageEffect: {
+        mode: styleConfig.pageEffect.mode,
+        flipSpeedMs: styleConfig.pageEffect.flipSpeedMs,
+        pageTurnSound: Boolean(styleConfig.pageEffect.pageSoundEnabled),
+        hardcoverSpine: Boolean(styleConfig.pageEffect.hardCover),
+        readingDirection: styleConfig.pageEffect.readingDirection ?? 'ltr',
+        paperHardness: styleConfig.pageEffect.paperHardness ?? 'medium',
+        paperFinish: styleConfig.pageEffect.paperFinish ?? 'satin'
+      },
+      background: {
+        type: styleConfig.background.type,
+        color: styleConfig.background.color,
+        gradientFrom: styleConfig.background.gradientFrom,
+        gradientTo: styleConfig.background.gradientTo,
+        gradientAngle: styleConfig.background.gradientAngle,
+        imageAssetId: styleConfig.background.imageAssetId ?? null,
+        imageUrl: styleConfig.background.imageUrl ?? '',
+        imageFit: styleConfig.background.imageFit ?? 'cover',
+        blurPx: styleConfig.background.blurPx ?? 0,
+        overlayOpacity: styleConfig.background.overlayOpacity ?? 0
+      },
+      logo: {
+        enabled: Boolean(styleConfig.logo.enabled),
+        assetId: styleConfig.logo.assetId ?? null,
+        imageUrl: styleConfig.logo.imageUrl ?? '',
+        position: styleConfig.logo.position,
+        size: styleConfig.logo.size ?? 'md',
+        linkUrl: styleConfig.logo.linkUrl ?? ''
+      },
+      controls: {
+        showZoom: Boolean(styleConfig.controls.showZoom),
+        showThumbnails: Boolean(styleConfig.controls.showThumbnails),
+        showFullscreen: Boolean(styleConfig.controls.showFullscreen),
+        showToc: Boolean(styleConfig.controls.showToc ?? true),
+        showPageNumbers: Boolean(styleConfig.controls.showPageNumbers ?? styleConfig.controls.showPageCounter),
+        showDownload: Boolean(styleConfig.controls.showDownload),
+        showPrint: Boolean(styleConfig.controls.showPrint),
+        showShare: Boolean(styleConfig.controls.showShare),
+        showAudioToggle: Boolean(styleConfig.controls.showAudioToggle ?? styleConfig.controls.showSound),
+        autoHideToolbar: Boolean(styleConfig.controls.autoHideToolbar ?? false)
+      },
+      toc: styleConfig.toc || [],
+      backgroundAudio: {
+        enabled: Boolean(styleConfig.backgroundAudio.enabled),
+        assetId: styleConfig.backgroundAudio.assetId ?? null,
+        audioUrl: styleConfig.backgroundAudio.audioUrl ?? '',
+        filename: styleConfig.backgroundAudio.filename ?? '',
+        durationMs: styleConfig.backgroundAudio.durationMs ?? null,
+        volume: styleConfig.backgroundAudio.volume ?? 0.4,
+        loop: Boolean(styleConfig.backgroundAudio.loop),
+        autoplayOnInteraction: Boolean(styleConfig.backgroundAudio.autoplay)
+      }
+    };
+    return requestJson(`${API_BASE}/ebooks/${encodeURIComponent(ebookId)}/editor-config`, jsonBody('PATCH', payload));
+  },
+
+  async listMediaAssets(kind?: string): Promise<{ assets: import('../types').MediaAsset[] }> {
+    const qs = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    return requestJson(`${API_BASE}/media${qs}`);
+  },
+
+  async deleteMediaAsset(id: string): Promise<void> {
+    await requestJson(`${API_BASE}/media/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
+  async uploadMediaAsset(
+    file: File,
+    assetKind: 'logo' | 'background' | 'audio' | 'hotspot_image' | 'hotspot_video',
+    options?: {
+      durationMs?: number;
+      width?: number;
+      height?: number;
+      onProgress?: (pct: number) => void;
+      signal?: AbortSignal;
+    }
+  ): Promise<{ asset: import('../types').MediaAsset; url: string }> {
+    const presign = await requestJson<{
+      uploadUrl: string;
+      r2Key: string;
+      mimeType: string;
+      maxBytes: number;
+    }>(`${API_BASE}/media/presign`, jsonBody('POST', {
+      assetKind,
+      filename: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      sizeBytes: file.size
+    }));
+
+    if (presign.uploadUrl) {
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', presign.uploadUrl, true);
+        xhr.setRequestHeader('Content-Type', presign.mimeType);
+        if (options?.signal) {
+          if (options.signal.aborted) {
+            xhr.abort();
+            reject(new DOMException('Upload aborted', 'AbortError'));
+            return;
+          }
+          options.signal.addEventListener('abort', () => xhr.abort(), { once: true });
+        }
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable && options?.onProgress) {
+            options.onProgress(Math.round((evt.loaded / evt.total) * 100));
+          }
+        };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) resolve();
+          else reject(new Error(`Cloudflare R2 upload failed (${xhr.status})`));
+        };
+        xhr.onerror = () => reject(new Error('Network error during Cloudflare R2 upload'));
+        xhr.onabort = () => reject(new DOMException('Upload aborted', 'AbortError'));
+        xhr.send(file);
+      });
+    }
+
+    return requestJson(`${API_BASE}/media/complete`, jsonBody('POST', {
+      assetKind,
+      r2Key: presign.r2Key,
+      filename: file.name,
+      mimeType: presign.mimeType,
+      sizeBytes: file.size,
+      durationMs: options?.durationMs,
+      width: options?.width,
+      height: options?.height
+    }));
+  },
+
   async patchPublishSettings(
     ebookId: string,
     payload: {
