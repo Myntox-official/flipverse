@@ -15,6 +15,52 @@ import (
 
 type ctxKey struct{}
 type stageKey struct{}
+type errKey struct{}
+
+type requestErrorSlot struct {
+	mu  sync.Mutex
+	val string
+}
+
+// WithErrorRecorder attaches a per-request error slot for concise 4xx/5xx access logging.
+func WithErrorRecorder(ctx context.Context) context.Context {
+	return context.WithValue(ctx, errKey{}, &requestErrorSlot{})
+}
+
+// RecordRequestError records a concise CODE:"message" summary on ctx for access logging.
+func RecordRequestError(ctx context.Context, code, msg string) {
+	if ctx == nil {
+		return
+	}
+	slot, ok := ctx.Value(errKey{}).(*requestErrorSlot)
+	if !ok || slot == nil {
+		return
+	}
+	if len(msg) > 80 {
+		msg = msg[:77] + "..."
+	}
+	summary := fmt.Sprintf("%s:%q", code, msg)
+	if code == "" {
+		summary = fmt.Sprintf("%q", msg)
+	}
+	slot.mu.Lock()
+	slot.val = summary
+	slot.mu.Unlock()
+}
+
+// RequestError retrieves the recorded error summary from ctx, if any.
+func RequestError(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	slot, ok := ctx.Value(errKey{}).(*requestErrorSlot)
+	if !ok || slot == nil {
+		return ""
+	}
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	return slot.val
+}
 
 // StageRecorder collects per-stage durations in milliseconds for slow-request diagnosis.
 type StageRecorder struct {
@@ -90,6 +136,18 @@ func redactAttr(a slog.Attr) slog.Attr {
 	return a
 }
 
+// IsJSONLogger reports whether log writes structured JSON (production / LOG_FORMAT=json).
+func IsJSONLogger(log *slog.Logger) bool {
+	if log != nil {
+		if _, ok := log.Handler().(*slog.JSONHandler); ok {
+			return true
+		}
+	}
+	return strings.EqualFold(os.Getenv("NODE_ENV"), "production") ||
+		strings.EqualFold(os.Getenv("APP_ENV"), "production") ||
+		strings.EqualFold(os.Getenv("LOG_FORMAT"), "json")
+}
+
 // New creates a slog.Logger with automatic PII/secret attribute redaction.
 // In production it emits structured single-line JSON; in local/development it emits pretty, complete terminal blocks.
 func New(env string, w io.Writer) *slog.Logger {
@@ -101,7 +159,7 @@ func New(env string, w io.Writer) *slog.Logger {
 		level = slog.LevelDebug
 	}
 
-	if env == "production" {
+	if env == "production" || strings.EqualFold(os.Getenv("LOG_FORMAT"), "json") {
 		opts := &slog.HandlerOptions{
 			Level: level,
 			ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
@@ -115,6 +173,7 @@ func New(env string, w io.Writer) *slog.Logger {
 		w:       w,
 		level:   level,
 		noColor: os.Getenv("NO_COLOR") != "",
+		debug:   strings.EqualFold(os.Getenv("LOG_LEVEL"), "debug"),
 	})
 }
 
@@ -123,6 +182,7 @@ type prettyHandler struct {
 	w       io.Writer
 	level   slog.Level
 	noColor bool
+	debug   bool
 	attrs   []slog.Attr
 	groups  []string
 }
@@ -136,6 +196,7 @@ func (h *prettyHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		w:       h.w,
 		level:   h.level,
 		noColor: h.noColor,
+		debug:   h.debug,
 		attrs:   append(append([]slog.Attr(nil), h.attrs...), attrs...),
 		groups:  append([]string(nil), h.groups...),
 	}
@@ -150,6 +211,7 @@ func (h *prettyHandler) WithGroup(name string) slog.Handler {
 		w:       h.w,
 		level:   h.level,
 		noColor: h.noColor,
+		debug:   h.debug,
 		attrs:   append([]slog.Attr(nil), h.attrs...),
 		groups:  append(append([]string(nil), h.groups...), name),
 	}
@@ -157,6 +219,9 @@ func (h *prettyHandler) WithGroup(name string) slog.Handler {
 }
 
 func (h *prettyHandler) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == "http_request" {
+		return h.handleHTTPRequest(r)
+	}
 	var b strings.Builder
 
 	ts := r.Time.Format("15:04:05.000")
@@ -186,6 +251,108 @@ func (h *prettyHandler) Handle(_ context.Context, r slog.Record) error {
 		writeAttr(a)
 		return true
 	})
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, err := io.WriteString(h.w, b.String())
+	return err
+}
+
+func (h *prettyHandler) handleHTTPRequest(r slog.Record) error {
+	var (
+		reqID     string
+		method    string
+		path      string
+		status    int64
+		latencyMs float64
+		userID    string
+		errText   string
+		slow      bool
+		stages    []string
+	)
+	collect := func(a slog.Attr) {
+		a.Value = a.Value.Resolve()
+		if a.Equal(slog.Attr{}) {
+			return
+		}
+		a = redactAttr(a)
+		switch a.Key {
+		case "request_id":
+			reqID = a.Value.String()
+		case "method":
+			method = a.Value.String()
+		case "path":
+			path = a.Value.String()
+		case "status":
+			status = a.Value.Int64()
+		case "latency_ms":
+			if a.Value.Kind() == slog.KindFloat64 {
+				latencyMs = a.Value.Float64()
+			} else {
+				latencyMs = float64(a.Value.Int64())
+			}
+		case "user_id":
+			userID = a.Value.String()
+		case "err":
+			errText = a.Value.String()
+		case "slow":
+			slow = a.Value.Bool()
+		default:
+			if strings.HasPrefix(a.Key, "stage_") && strings.HasSuffix(a.Key, "_ms") {
+				name := strings.TrimSuffix(strings.TrimPrefix(a.Key, "stage_"), "_ms")
+				stages = append(stages, fmt.Sprintf("%s=%dms", name, a.Value.Int64()))
+			}
+		}
+	}
+	for _, a := range h.attrs {
+		collect(a)
+	}
+	r.Attrs(func(a slog.Attr) bool {
+		collect(a)
+		return true
+	})
+
+	shortReq := strings.TrimPrefix(reqID, "req_")
+	if len(shortReq) > 8 {
+		shortReq = shortReq[:8]
+	}
+
+	ts := r.Time.Format("15:04:05.000")
+	lvlLabel := levelBadge(r.Level, h.noColor)
+	statusStr := fmt.Sprintf("%d", status)
+	if !h.noColor {
+		switch {
+		case status >= 500:
+			statusStr = "\033[1;31m" + statusStr + "\033[0m"
+		case status >= 400:
+			statusStr = "\033[1;33m" + statusStr + "\033[0m"
+		default:
+			statusStr = "\033[32m" + statusStr + "\033[0m"
+		}
+	}
+
+	var b strings.Builder
+	b.WriteString(fmt.Sprintf("%s %s %-4s %-24s %s %6.1fms", dim(ts, h.noColor), lvlLabel, method, path, statusStr, latencyMs))
+	if userID != "" {
+		b.WriteString("  uid=" + userID)
+	}
+	if errText != "" {
+		b.WriteString("  err=" + errText)
+	}
+	if (slow || status >= 400 || h.debug) && len(stages) > 0 {
+		b.WriteString("  " + strings.Join(stages, " "))
+	}
+	if slow {
+		if h.noColor {
+			b.WriteString(" [SLOW]")
+		} else {
+			b.WriteString(" \033[1;33m[SLOW]\033[0m")
+		}
+	}
+	if shortReq != "" {
+		b.WriteString("  " + dim("req="+shortReq, h.noColor))
+	}
+	b.WriteByte('\n')
 
 	h.mu.Lock()
 	defer h.mu.Unlock()

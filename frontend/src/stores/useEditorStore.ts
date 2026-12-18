@@ -521,7 +521,8 @@ export const useEditorStore = create<EditorStoreState>((set, get) => ({
         logo: {
           ...styleRes.styleConfig.logo,
           imageUrl: styleConfig.logo.imageUrl,
-          linkUrl: styleConfig.logo.linkUrl
+          linkUrl: styleConfig.logo.linkUrl,
+          widthPx: styleRes.styleConfig?.logo?.widthPx ?? styleConfig.logo.widthPx ?? 112
         },
         backgroundAudio: {
           ...styleRes.styleConfig.backgroundAudio,

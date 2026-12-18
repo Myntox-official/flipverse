@@ -72,6 +72,9 @@ const PLANS_CACHE_KEY = 'fv:swr:plans:v1';
 let cachedFlipbooksScope = 'anon';
 let memFlipbooksCache: Flipbook[] | null = null;
 let memPlansCache: Record<PlanTier, PlanLimits> | null = null;
+let plansInFlight: Promise<Record<PlanTier, PlanLimits>> | null = null;
+let billingPlansCache: { data: DynamicPlanRecord[]; expiresAt: number } | null = null;
+let billingPlansInFlight: Promise<DynamicPlanRecord[]> | null = null;
 
 function flipbooksStorageKey(): string {
   return `${FLIPBOOKS_CACHE_KEY}:${cachedFlipbooksScope}`;
@@ -216,7 +219,18 @@ export const api = {
   },
 
   async getPlans(): Promise<Record<PlanTier, PlanLimits>> {
-    return requestJson<Record<PlanTier, PlanLimits>>(`${API_BASE}/plans`);
+    if (memPlansCache) return memPlansCache;
+    if (!plansInFlight) {
+      plansInFlight = requestJson<Record<PlanTier, PlanLimits>>(`${API_BASE}/plans`)
+        .then((plans) => {
+          setCachedPlans(plans);
+          return plans;
+        })
+        .finally(() => {
+          plansInFlight = null;
+        });
+    }
+    return plansInFlight;
   },
 
   async upgradePlan(tier: PlanTier, billingCycle: 'monthly' | 'annual', role?: AppRole): Promise<User> {
@@ -839,8 +853,21 @@ export const api = {
   },
 
   async getBillingPlans(): Promise<DynamicPlanRecord[]> {
-    const data = await requestJson<{ plans?: DynamicPlanRecord[] }>(`${API_BASE}/billing/plans`);
-    return data.plans || [];
+    if (billingPlansCache && Date.now() < billingPlansCache.expiresAt) {
+      return billingPlansCache.data;
+    }
+    if (!billingPlansInFlight) {
+      billingPlansInFlight = requestJson<{ plans?: DynamicPlanRecord[] }>(`${API_BASE}/billing/plans`)
+        .then((data) => {
+          const plans = data.plans || [];
+          billingPlansCache = { data: plans, expiresAt: Date.now() + 60_000 };
+          return plans;
+        })
+        .finally(() => {
+          billingPlansInFlight = null;
+        });
+    }
+    return billingPlansInFlight;
   },
 
   async getBillingOverview(): Promise<BillingOverviewResponse> {

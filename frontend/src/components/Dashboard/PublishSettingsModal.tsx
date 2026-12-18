@@ -91,7 +91,7 @@ export const PublishSettingsModal: React.FC<PublishSettingsModalProps> = ({
 
   const handleCopyReaderUrl = async () => {
     if (!flipbook) return;
-    await navigator.clipboard.writeText(`${origin}${readerPreviewPath}`).catch(() => {});
+    await navigator.clipboard.writeText(`${origin}${readerPreviewPath}`).catch(() => { });
     setCopiedSlugUrl(true);
     setTimeout(() => setCopiedSlugUrl(false), 2000);
   };
@@ -290,11 +290,10 @@ export const PublishSettingsModal: React.FC<PublishSettingsModalProps> = ({
                       type="button"
                       onClick={() => setAvailability(value)}
                       aria-pressed={availability === value}
-                      className={`p-2.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${
-                        availability === value
-                          ? 'bg-[#E0E8FF] border-[#0145F2] text-[#0145F2]'
-                          : 'bg-[#FFFFFF] border-[#DCE3EC] text-[#5A657D] hover:bg-[#EDF1F5]'
-                      }`}
+                      className={`p-2.5 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-[0.98] ${availability === value
+                        ? 'bg-[#E0E8FF] border-[#0145F2] text-[#0145F2]'
+                        : 'bg-[#FFFFFF] border-[#DCE3EC] text-[#5A657D] hover:bg-[#EDF1F5]'
+                        }`}
                     >
                       <Icon className="w-3.5 h-3.5 shrink-0" />
                       <span>{label}</span>

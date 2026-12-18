@@ -2,22 +2,25 @@ import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   BookOpen,
-  CheckCircle2,
   Clock,
   Download,
   ExternalLink,
   Folder,
+  Globe,
   Layers,
+  Link2,
   Lock,
   QrCode,
   ShieldCheck
 } from 'lucide-react';
 import { notify } from '../../feedback/notify';
+import { deriveAccessSummary, type VisibilityMode } from '../../../types/share';
 import type { ShareLinkDTO, ShareTarget } from '../types';
 
 interface ShareContextRailProps {
   target: ShareTarget;
   selectedLink: ShareLinkDTO | null;
+  activeLinkCount?: number;
   onOpenQrTab: () => void;
   onOpenReader?: () => void;
 }
@@ -25,6 +28,7 @@ interface ShareContextRailProps {
 export const ShareContextRail: React.FC<ShareContextRailProps> = ({
   target,
   selectedLink,
+  activeLinkCount,
   onOpenQrTab,
   onOpenReader
 }) => {
@@ -76,37 +80,36 @@ export const ShareContextRail: React.FC<ShareContextRailProps> = ({
     }
   };
 
-  const accessSummary = !selectedLink
-    ? 'Private — only visible to you'
-    : selectedLink.accessMode === 'passcode'
-      ? 'Passcode required to open'
-      : selectedLink.accessMode === 'invite_only'
-        ? `Invited emails only (${selectedLink.allowedEmails?.length ?? 0})`
-        : selectedLink.accessMode === 'org_only'
-          ? 'Organization members only'
-          : 'Anyone with link can open';
+  const visibility: VisibilityMode =
+    target.status === 'published'
+      ? 'public'
+      : target.status === 'unlisted'
+        ? 'unlisted'
+        : 'private';
 
-  const permissionSummary = !selectedLink
-    ? 'Publish to enable external access'
-    : selectedLink.allowDownload && selectedLink.allowPrint
-      ? 'Downloads & print allowed'
-      : selectedLink.allowDownload
-        ? 'Downloads allowed · Print off'
-        : selectedLink.allowPrint
-          ? 'Print allowed · Downloads off'
-          : 'View-only (downloads & print off)';
+  const summary = deriveAccessSummary({
+    visibility,
+    activeLinkCount: activeLinkCount ?? (selectedLink ? 1 : 0),
+    selectedAccessMode: selectedLink?.accessMode,
+    allowDownload: selectedLink?.allowDownload,
+    allowPrint: selectedLink?.allowPrint,
+    expiresAt: selectedLink?.expiresAt
+  });
 
-  const expirySummary = !selectedLink
-    ? 'No active share link yet'
-    : selectedLink.expiresAt
-      ? `Expires ${new Date(selectedLink.expiresAt).toLocaleDateString()}`
-      : 'Never expires';
-
-  const viewsSummary = selectedLink
-    ? selectedLink.maxViews
-      ? `${selectedLink.viewCount} / ${selectedLink.maxViews} views`
-      : `${selectedLink.viewCount} ${selectedLink.viewCount === 1 ? 'view' : 'views'}`
-    : null;
+  const renderSummaryIcon = (icon: 'shield' | 'globe' | 'lock' | 'link' | 'clock') => {
+    switch (icon) {
+      case 'globe':
+        return <Globe className="w-3.5 h-3.5 text-[#0145F2] shrink-0 mt-0.5" />;
+      case 'lock':
+        return <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />;
+      case 'link':
+        return <Link2 className="w-3.5 h-3.5 text-[#0145F2] shrink-0 mt-0.5" />;
+      case 'clock':
+        return <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />;
+      default:
+        return <ShieldCheck className="w-3.5 h-3.5 text-[#0145F2] shrink-0 mt-0.5" />;
+    }
+  };
 
   const TargetIcon =
     target.type === 'collection' ? Folder : target.type === 'chapter' ? Layers : BookOpen;
@@ -114,7 +117,7 @@ export const ShareContextRail: React.FC<ShareContextRailProps> = ({
   const readerHref = shareUrl || undefined;
 
   return (
-    <aside className="hidden md:flex flex-col justify-between bg-[#F8FAFC] border-l border-[#E2E8F0] p-5 gap-4">
+    <aside className="border-t md:border-t-0 md:border-l border-[#E2E8F0] bg-[#F8FAFC] p-5 flex flex-col justify-between gap-4">
       <div className="space-y-4">
         {selectedLink && target.status !== 'draft' ? (
           <div className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-3.5 text-center space-y-2.5 shadow-sm">
@@ -173,40 +176,37 @@ export const ShareContextRail: React.FC<ShareContextRailProps> = ({
             </div>
             <div className="space-y-1">
               <p className="text-xs font-bold text-[#0F172A] line-clamp-2">{target.title}</p>
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">
-                <Lock className="w-2.5 h-2.5" />
-                {target.status === 'draft' ? 'Private — only visible to you' : 'Ready to share'}
+              <span
+                className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                  summary.badgeTone === 'success'
+                    ? 'text-emerald-700 bg-emerald-50'
+                    : summary.badgeTone === 'warning'
+                      ? 'text-amber-700 bg-amber-50'
+                      : 'text-slate-700 bg-[#EDF1F5]'
+                }`}
+              >
+                {summary.badgeLabel}
               </span>
             </div>
           </div>
         )}
 
-        {/* Live Access Summary Checklist */}
         <div className="space-y-2 pt-1">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[#5A657D]">
             Access Summary
           </div>
           <ul className="space-y-2 text-[11px] text-[#475569]">
-            <li className="flex items-start gap-2">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#0145F2] shrink-0 mt-0.5" />
-              <span className="leading-snug">{accessSummary}</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#047857] shrink-0 mt-0.5" />
-              <span className="leading-snug">{permissionSummary}</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-              <span className="leading-snug tabular-nums">
-                {expirySummary}
-                {viewsSummary ? ` · ${viewsSummary}` : ''}
-              </span>
-            </li>
+            {summary.rules.map((rule) => (
+              <li key={rule.id} className="flex items-start gap-2">
+                {renderSummaryIcon(rule.icon)}
+                <span className="leading-snug">{rule.text}</span>
+              </li>
+            ))}
           </ul>
         </div>
       </div>
 
-      {(onOpenReader || readerHref) && (
+      {summary.canExternalOpen && (onOpenReader || readerHref) && (
         <button
           type="button"
           onClick={() => {

@@ -260,11 +260,17 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
     };
   }, [resetStore]);
 
+  const onFlipbookSyncRef = useRef(onFlipbookSync);
+  onFlipbookSyncRef.current = onFlipbookSync;
+  const lastSyncedAtRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!storeFlipbook || !onFlipbookSync || !saveStatus.lastSavedAt) return;
+    if (!storeFlipbook || !onFlipbookSyncRef.current || !saveStatus.lastSavedAt) return;
     if (storeFlipbook.id !== initialFlipbook.id) return;
-    onFlipbookSync(storeFlipbook);
-  }, [storeFlipbook, saveStatus.lastSavedAt, initialFlipbook.id, onFlipbookSync]);
+    if (lastSyncedAtRef.current === saveStatus.lastSavedAt) return;
+    lastSyncedAtRef.current = saveStatus.lastSavedAt;
+    onFlipbookSyncRef.current(storeFlipbook);
+  }, [storeFlipbook, saveStatus.lastSavedAt, initialFlipbook.id]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

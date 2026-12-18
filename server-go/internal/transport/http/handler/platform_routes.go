@@ -81,6 +81,7 @@ func NewPlatformHandler(cfg config.Config, txm *postgres.TxManager, repo *reposi
 }
 
 func (h *PlatformHandler) GetPlans(w http.ResponseWriter, _ *http.Request) error {
+	w.Header().Set("Cache-Control", "public, max-age=300, stale-while-revalidate=600")
 	zero, standardLimit := 0, domain.StandardDailyShareLimit
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"free":       map[string]any{"tier": "free", "name": "Free", "priceMonthly": 0, "priceAnnual": 0, "flipbookLimit": 3, "dailyShareLimit": &zero, "storageLimitMB": 1024, "removeWatermark": false, "customLogo": false, "passwordProtection": false, "analytics": false, "leadCapture": false, "customDomain": false},
@@ -708,14 +709,11 @@ func (h *PlatformHandler) ensureFlipbookOwner(r *http.Request, idOrSlug string) 
 	if err != nil {
 		return "", "", err
 	}
-	fb, err := h.repo.GetByIDOrSlug(r.Context(), idOrSlug)
+	bookID, err := h.repo.VerifyOwnerID(r.Context(), idOrSlug, id.ClerkUserID)
 	if err != nil {
 		return "", "", err
 	}
-	if fb.UserID != id.ClerkUserID {
-		return "", "", apperr.NotFound("Flipbook not found.")
-	}
-	return id.ClerkUserID, fb.ID, nil
+	return id.ClerkUserID, bookID, nil
 }
 
 func (h *PlatformHandler) ListGrants(w http.ResponseWriter, r *http.Request) error {
@@ -1032,7 +1030,7 @@ func (h *PlatformHandler) DeleteCustomDomain(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *PlatformHandler) GetBillingPlans(w http.ResponseWriter, _ *http.Request) error {
-	w.Header().Set("Cache-Control", "public, max-age=60")
+	w.Header().Set("Cache-Control", "public, max-age=300, stale-while-revalidate=600")
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"plans": []map[string]any{
 			{

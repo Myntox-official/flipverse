@@ -189,6 +189,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onGoHome
 }) => {
   const {
+    isLoaded,
+    isSignedIn,
     plan,
     role,
     scopeKey,
@@ -250,6 +252,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const collectionsQuery = useQuery<Collection[]>({
     queryKey: collectionsQueryKey,
+    enabled: Boolean(isLoaded && isSignedIn),
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,
     queryFn: async () => {
@@ -260,6 +263,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const categoriesQuery = useQuery<Category[]>({
     queryKey: categoriesQueryKey,
+    enabled: Boolean(isLoaded && isSignedIn),
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,
     queryFn: async () => {

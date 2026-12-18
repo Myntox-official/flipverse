@@ -27,7 +27,8 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
-  const pct = computeSliderPercentage(value, min, max);
+  const safeValue = Number.isFinite(value) ? value : min;
+  const pct = computeSliderPercentage(safeValue, min, max);
 
   return (
     <div
@@ -68,7 +69,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
         min={min}
         max={max}
         step={step}
-        value={value}
+        value={safeValue}
         disabled={disabled}
         onChange={(e) => onChange(Number(e.target.value))}
         onPointerDown={() => setIsDragging(true)}

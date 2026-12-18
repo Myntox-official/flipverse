@@ -113,7 +113,7 @@ func (r *CollectionRepo) List(ctx context.Context, userID, orgID string) (domain
 			COUNT(*) FILTER (WHERE collection_id IS NULL)::int
 		FROM public.flipbooks
 		WHERE deleted_at IS NULL AND (
-			($2 <> '' AND (workspace_id = $2::uuid OR org_id = $2::uuid))
+			($2 <> '' AND (workspace_id = NULLIF($2, '')::uuid OR org_id = NULLIF($2, '')::uuid))
 			OR ($2 = '' AND user_id = $1 AND org_id IS NULL)
 		)`, userID, orgID,
 		).Scan(&totalCount, &unfiledCount)
@@ -125,7 +125,7 @@ func (r *CollectionRepo) List(ctx context.Context, userID, orgID string) (domain
 			SELECT id, user_id, organization_id, parent_id, name, color, created_at, updated_at, 1 AS depth
 			FROM public.collections
 			WHERE parent_id IS NULL AND (
-				($2 <> '' AND organization_id = $2::uuid)
+				($2 <> '' AND organization_id = NULLIF($2, '')::uuid)
 				OR ($2 = '' AND user_id = $1 AND organization_id IS NULL)
 			)
 			UNION ALL
@@ -301,7 +301,7 @@ func (r *CollectionRepo) Create(ctx context.Context, userID, orgID string, paren
 				SELECT id, parent_id, 1 AS d
 				FROM public.collections
 				WHERE id = $1::uuid AND (
-					($3 <> '' AND organization_id = $3::uuid)
+					($3 <> '' AND organization_id = NULLIF($3, '')::uuid)
 					OR ($3 = '' AND user_id = $2 AND organization_id IS NULL)
 				)
 				UNION ALL
@@ -416,7 +416,7 @@ func (r *CollectionRepo) Update(ctx context.Context, userID, orgID, id string, n
 		SELECT name, color, parent_id::text
 		FROM public.collections
 		WHERE id = $1::uuid AND (
-			($3 <> '' AND organization_id = $3::uuid)
+			($3 <> '' AND organization_id = NULLIF($3, '')::uuid)
 			OR ($3 = '' AND user_id = $2 AND organization_id IS NULL)
 		)`, id, userID, orgID,
 	).Scan(&curName, &curColor, &curParent)
@@ -452,7 +452,7 @@ func (r *CollectionRepo) Update(ctx context.Context, userID, orgID, id string, n
 					SELECT id, parent_id, 1 AS d
 					FROM public.collections
 					WHERE id = $1::uuid AND (
-						($3 <> '' AND organization_id = $3::uuid)
+						($3 <> '' AND organization_id = NULLIF($3, '')::uuid)
 						OR ($3 = '' AND user_id = $2 AND organization_id IS NULL)
 					)
 					UNION ALL
@@ -538,7 +538,7 @@ func (r *CollectionRepo) Delete(ctx context.Context, userID, orgID, id string) e
 			SELECT parent_id::text
 			FROM public.collections
 			WHERE id = $1::uuid AND (
-				($3 <> '' AND organization_id = $3::uuid)
+				($3 <> '' AND organization_id = NULLIF($3, '')::uuid)
 				OR ($3 = '' AND user_id = $2 AND organization_id IS NULL)
 			)`, id, userID, orgID,
 		).Scan(&parentID)
@@ -604,7 +604,7 @@ func (r *CollectionRepo) MoveFlipbooks(ctx context.Context, userID, orgID string
 				SELECT EXISTS(
 					SELECT 1 FROM public.collections
 					WHERE id = $1::uuid AND (
-						($3 <> '' AND organization_id = $3::uuid)
+						($3 <> '' AND organization_id = NULLIF($3, '')::uuid)
 						OR ($3 = '' AND user_id = $2 AND organization_id IS NULL)
 					)
 				)`, *cleanTarget, userID, orgID,
@@ -617,7 +617,7 @@ func (r *CollectionRepo) MoveFlipbooks(ctx context.Context, userID, orgID string
 			UPDATE public.flipbooks
 			SET collection_id = $1::uuid, updated_at = now()
 			WHERE id = ANY($2::uuid[]) AND deleted_at IS NULL AND (
-				($4 <> '' AND (workspace_id = $4::uuid OR org_id = $4::uuid))
+				($4 <> '' AND (workspace_id = NULLIF($4, '')::uuid OR org_id = NULLIF($4, '')::uuid))
 				OR ($4 = '' AND user_id = $3 AND org_id IS NULL)
 			)`, cleanTarget, flipbookIDs, userID, orgID,
 		)

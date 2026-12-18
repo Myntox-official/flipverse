@@ -103,7 +103,7 @@ func (r *CategoryRepo) List(ctx context.Context, userID, orgID string) ([]domain
 		LEFT JOIN public.ebook_categories ec ON ec.category_id = c.id
 		LEFT JOIN public.flipbooks f ON f.id = ec.ebook_id AND f.deleted_at IS NULL
 		WHERE (
-			($2 <> '' AND c.organization_id = $2::uuid)
+			($2 <> '' AND c.organization_id = NULLIF($2, '')::uuid)
 			OR ($2 = '' AND c.user_id = $1 AND c.organization_id IS NULL)
 		)
 		GROUP BY c.id
@@ -259,7 +259,7 @@ func (r *CategoryRepo) Update(ctx context.Context, userID, orgID, id string, nam
 			slug = COALESCE(NULLIF($5, ''), slug),
 			color = COALESCE(NULLIF($6, ''), color)
 		WHERE id = $1::uuid AND (
-			($3 <> '' AND organization_id = $3::uuid)
+			($3 <> '' AND organization_id = NULLIF($3, '')::uuid)
 			OR ($3 = '' AND user_id = $2 AND organization_id IS NULL)
 		)
 		RETURNING id::text, user_id, organization_id::text, name, slug, color, created_at::text`,
@@ -312,7 +312,7 @@ func (r *CategoryRepo) Delete(ctx context.Context, userID, orgID, id string) err
 	tag, err := conn.Exec(qCtx, `
 		DELETE FROM public.categories
 		WHERE id = $1::uuid AND (
-			($3 <> '' AND organization_id = $3::uuid)
+			($3 <> '' AND organization_id = NULLIF($3, '')::uuid)
 			OR ($3 = '' AND user_id = $2 AND organization_id IS NULL)
 		)`,
 		id, userID, orgID,
@@ -387,7 +387,7 @@ func (r *CategoryRepo) SetEbookCategories(ctx context.Context, userID, orgID, eb
 				SELECT id::text, user_id, organization_id::text, name, slug, color, created_at::text
 				FROM public.categories
 				WHERE id = ANY($1::uuid[]) AND (
-					($3 <> '' AND organization_id = $3::uuid)
+					($3 <> '' AND organization_id = NULLIF($3, '')::uuid)
 					OR ($3 = '' AND user_id = $2 AND organization_id IS NULL)
 				)`,
 				dedup, userID, orgID,

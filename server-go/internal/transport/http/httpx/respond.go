@@ -52,8 +52,13 @@ type ErrorEnvelope struct {
 func WriteError(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
 	appErr := apperr.AsAppError(err)
 	reqID := logger.RequestIDFromContext(r.Context())
+	errMsg := appErr.Message
+	if appErr.Status >= 500 && appErr.Cause != nil {
+		errMsg = appErr.Cause.Error()
+	}
+	logger.RecordRequestError(r.Context(), string(appErr.Code), errMsg)
 
-	if appErr.Status >= 500 && log != nil {
+	if appErr.Status >= 500 && log != nil && logger.IsJSONLogger(log) {
 		causeMsg := "<none>"
 		errType := ""
 		if appErr.Cause != nil {

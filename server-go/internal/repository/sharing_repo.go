@@ -59,7 +59,7 @@ type UpdateShareInput struct {
 
 func normalizeEmailList(emails []string) []string {
 	if len(emails) == 0 {
-		return nil
+		return []string{}
 	}
 	seen := make(map[string]struct{}, len(emails))
 	out := make([]string, 0, len(emails))
@@ -79,7 +79,7 @@ func normalizeEmailList(emails []string) []string {
 
 func normalizeOriginList(origins []string) []string {
 	if len(origins) == 0 {
-		return nil
+		return []string{}
 	}
 	seen := make(map[string]struct{}, len(origins))
 	out := make([]string, 0, len(origins))
@@ -195,9 +195,9 @@ func (r *SharingRepo) verifyResourceOwnership(ctx context.Context, userID, orgID
 				SELECT 1 FROM public.flipbooks
 				WHERE id = $1::uuid AND deleted_at IS NULL AND (
 					user_id = $2
-					OR ($3 <> '' AND (workspace_id = $3::uuid OR org_id = $3::uuid) AND EXISTS (
+					OR ($3 <> '' AND (workspace_id = NULLIF($3, '')::uuid OR org_id = NULLIF($3, '')::uuid) AND EXISTS (
 						SELECT 1 FROM public.workspace_members m
-						WHERE m.workspace_id = $3::uuid AND m.user_id = $2 AND m.status = 'active'
+						WHERE m.workspace_id = NULLIF($3, '')::uuid AND m.user_id = $2 AND m.status = 'active'
 					))
 				)
 			)`, rID, userID, orgID,
@@ -211,9 +211,9 @@ func (r *SharingRepo) verifyResourceOwnership(ctx context.Context, userID, orgID
 			SELECT EXISTS(
 				SELECT 1 FROM public.collections
 				WHERE id = $1::uuid AND (
-					($3 <> '' AND organization_id = $3::uuid AND EXISTS (
+					($3 <> '' AND organization_id = NULLIF($3, '')::uuid AND EXISTS (
 						SELECT 1 FROM public.workspace_members m
-						WHERE m.workspace_id = $3::uuid AND m.user_id = $2 AND m.status = 'active'
+						WHERE m.workspace_id = NULLIF($3, '')::uuid AND m.user_id = $2 AND m.status = 'active'
 					))
 					OR ($3 = '' AND user_id = $2 AND organization_id IS NULL)
 				)
@@ -426,8 +426,8 @@ func (r *SharingRepo) Create(ctx context.Context, in CreateShareInput) (domain.S
 			) VALUES (
 				$1::uuid, $2, $3, $4, NULLIF($5, '')::uuid,
 				$6, $7, $8, NULLIF($9, ''), $10, $11,
-				$12, $13, $14, $15,
-				$16, $17, $18, $19
+				$12, COALESCE($13::text[], '{}'::text[]), $14, $15,
+				$16, COALESCE($17::text[], '{}'::text[]), $18, $19
 			)
 			RETURNING id::text, created_at, updated_at, expires_at`,
 			flipbookID, string(in.ResourceType), in.ResourceID, in.UserID, in.OrgID,
@@ -753,7 +753,7 @@ func (r *SharingRepo) Update(ctx context.Context, userID, orgID, linkID string, 
 		FROM public.share_links
 		WHERE id = $1::uuid AND revoked_at IS NULL AND (
 			created_by = $2
-			OR ($3 <> '' AND organization_id = $3::uuid)
+			OR ($3 <> '' AND organization_id = NULLIF($3, '')::uuid)
 		)`, linkID, userID, orgID,
 	).Scan(&curLabel, &curMode, &curPassHash, &curDL, &curPrint, &curEmbed, &curOrigins, &curSub, &curEmails, &curExp, &curMaxViews); err != nil {
 		return domain.ShareLink{}, postgres.MapError(err, "Share link not found.")
@@ -888,7 +888,7 @@ func (r *SharingRepo) Rotate(ctx context.Context, userID, orgID, linkID string) 
 		SET token = $2, updated_at = now()
 		WHERE id = $1::uuid AND revoked_at IS NULL AND (
 			created_by = $3
-			OR ($4 <> '' AND organization_id = $4::uuid)
+			OR ($4 <> '' AND organization_id = NULLIF($4, '')::uuid)
 		)
 		RETURNING id::text, token, resource_type, resource_id, organization_id::text, label,
 		          access_mode, (passcode_hash IS NOT NULL AND passcode_hash <> ''),
@@ -952,7 +952,7 @@ func (r *SharingRepo) Revoke(ctx context.Context, userID, orgID, linkID string) 
 		SET revoked_at = now(), updated_at = now()
 		WHERE id = $1::uuid AND revoked_at IS NULL AND (
 			created_by = $2
-			OR ($3 <> '' AND organization_id = $3::uuid)
+			OR ($3 <> '' AND organization_id = NULLIF($3, '')::uuid)
 		)`, linkID, userID, orgID,
 	)
 	if err != nil {
@@ -1346,9 +1346,9 @@ func (r *SharingRepo) listLinkByID(ctx context.Context, userID, orgID, linkID st
 		FROM public.share_links
 		WHERE id = $1::uuid AND revoked_at IS NULL AND (
 			created_by = $2
-			OR ($3 <> '' AND organization_id = $3::uuid AND EXISTS (
+			OR ($3 <> '' AND organization_id = NULLIF($3, '')::uuid AND EXISTS (
 				SELECT 1 FROM public.workspace_members m
-				WHERE m.workspace_id = $3::uuid AND m.user_id = $2 AND m.status = 'active'
+				WHERE m.workspace_id = NULLIF($3, '')::uuid AND m.user_id = $2 AND m.status = 'active'
 			))
 		)`, linkID, userID, orgID,
 	).Scan(&l.ID, &l.AllowedEmails)

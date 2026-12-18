@@ -291,3 +291,93 @@ func TestConcurrentPublishSettingsAndSharesRace(t *testing.T) {
 		t.Fatalf("expected Settings.navigation initialized after PatchPublishSettings, got %+v", finalBook.Settings)
 	}
 }
+
+func TestCreateShareLink_EmptyAllowedEmailsNonNil(t *testing.T) {
+	priv, _ := rsa.GenerateKey(rand.Reader, 2048)
+	jwks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"keys": []map[string]string{{
+				"kid": "k1", "kty": "RSA", "use": "sig", "alg": "RS256",
+				"n": base64.RawURLEncoding.EncodeToString(priv.N.Bytes()),
+				"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(priv.E)).Bytes()),
+			}},
+		})
+	}))
+	defer jwks.Close()
+
+	cfg := config.Config{
+		Env:            "test",
+		Port:           "3001",
+		ClerkIssuerURL: "https://example.clerk.accounts.dev",
+		ClerkJWKSURL:   jwks.URL,
+		MaxBodyBytes:   2 << 20,
+	}
+	log := logger.New("test", &bytes.Buffer{})
+	txm := postgres.NewTxManager(nil)
+	clerkClient := clerk.NewClient(cfg)
+	r2Client := r2.NewClient(cfg)
+
+	userRepo := repository.NewUserRepo(txm)
+	wsRepo := repository.NewWorkspaceRepo(txm)
+	fbRepo := repository.NewFlipbookRepo(txm)
+	colRepo := repository.NewCollectionRepo(txm, fbRepo)
+	sharingRepo := repository.NewSharingRepo(txm, fbRepo, colRepo)
+	authSvc := service.NewAuthService(cfg, txm, userRepo, wsRepo, clerkClient)
+
+	ownerID := "user_empty_emails"
+	if err := userRepo.UpsertFromWebhook(context.Background(), ownerID, "owner@example.com", "Owner", time.Now().UTC()); err != nil {
+		t.Fatalf("seed owner: %v", err)
+	}
+	book, err := fbRepo.Create(context.Background(), domain.Flipbook{
+		ID:            "22222222-2222-4222-8222-222222222222",
+		UserID:        ownerID,
+		Title:         "Public Share Test",
+		Visibility:    "unlisted",
+		PublishStatus: "published",
+	})
+	if err != nil {
+		t.Fatalf("seed book: %v", err)
+	}
+
+	router := transporthttp.NewRouter(cfg, log, clerkClient, transporthttp.Handlers{
+		Health:   handler.NewHealthHandler(cfg, nil, r2Client),
+		Auth:     handler.NewAuthHandler(authSvc),
+		Flipbook: handler.NewFlipbookHandler(cfg, r2Client, fbRepo, txm),
+		Platform: handler.NewPlatformHandler(cfg, txm, fbRepo),
+		Sharing:  handler.NewSharingHandler(cfg, sharingRepo),
+	})
+
+	tok := signListTestJWT(priv, ownerID, "", "")
+	req := httptest.NewRequest(http.MethodPost, "/api/shares", bytes.NewBufferString(`{"resourceType":"ebook","resourceId":"`+book.ID+`","accessMode":"public"}`))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		ShareLink domain.ShareLink `json:"shareLink"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(resp.ShareLink.AllowedEmails) != 0 {
+		t.Fatalf("expected 0 AllowedEmails, got %v", resp.ShareLink.AllowedEmails)
+	}
+	directLink, err := sharingRepo.Create(context.Background(), repository.CreateShareInput{
+		UserID:       ownerID,
+		ResourceType: domain.ShareResourceEbook,
+		ResourceID:   book.ID,
+		AccessMode:   domain.ShareAccessPublic,
+	})
+	if err != nil {
+		t.Fatalf("direct sharingRepo.Create: %v", err)
+	}
+	if directLink.AllowedEmails == nil {
+		t.Fatalf("expected sharingRepo.Create to normalize AllowedEmails to non-nil empty slice")
+	}
+	if directLink.AllowedEmbedOrigins == nil {
+		t.Fatalf("expected sharingRepo.Create to normalize AllowedEmbedOrigins to non-nil empty slice")
+	}
+}

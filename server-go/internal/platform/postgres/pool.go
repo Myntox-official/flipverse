@@ -29,8 +29,8 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	cfg.MaxConnIdleTime = 5 * time.Minute
 	cfg.HealthCheckPeriod = 1 * time.Minute
 	cfg.ConnConfig.ConnectTimeout = 10 * time.Second
-	// Avoid server-side prepared statement collisions across Neon PgBouncer transaction poolers.
-	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	// Use simple protocol to avoid extra Parse/Describe round-trips and prepared statement collisions on Neon PgBouncer.
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

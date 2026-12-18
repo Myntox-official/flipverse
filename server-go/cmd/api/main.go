@@ -25,7 +25,7 @@ import (
 )
 
 func main() {
-	config.LoadDotEnv(".env.local", ".env", "../.env.local", "../.env")
+	config.LoadDotEnv(".env.local", ".env", "../.env.local", "../.env", "../frontend/.env.local", "../frontend/.env")
 	cfg, err := config.Load()
 	if err != nil {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("config validation failed", slog.String("error", err.Error()))
@@ -33,6 +33,9 @@ func main() {
 	}
 
 	log := logger.New(cfg.Env, os.Stdout)
+	if cfg.ClerkSecretKey != "" && cfg.ClerkIssuerURL == "" && cfg.ClerkJWKSURL == "" {
+		log.Warn("clerk jwt verification disabled: set CLERK_ISSUER_URL or CLERK_JWKS_URL so authenticated requests are not rejected with 401")
+	}
 	rootCtx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
@@ -107,6 +110,10 @@ func main() {
 	sharingHandler := handler.NewSharingHandler(cfg, sharingRepo)
 	sharingHandler.SetMediaVault(mediaVaultHandler)
 	sharingHandler.SetR2Client(r2Client)
+	collectionHandler := handler.NewCollectionHandler(txm, collectionRepo)
+	collectionHandler.SetAuthService(authSvc)
+	categoryHandler := handler.NewCategoryHandler(txm, categoryRepo)
+	categoryHandler.SetAuthService(authSvc)
 	router := transporthttp.NewRouter(cfg, log, clerkClient, transporthttp.Handlers{
 		Health:      handler.NewHealthHandler(cfg, pool, r2Client),
 		Auth:        handler.NewAuthHandler(authSvc),
@@ -117,8 +124,8 @@ func main() {
 		Flipbook:    flipbookHandler,
 		Platform:    platformHandler,
 		Privacy:     handler.NewPrivacyHandler(privacySvc),
-		Collections: handler.NewCollectionHandler(txm, collectionRepo),
-		Categories:  handler.NewCategoryHandler(txm, categoryRepo),
+		Collections: collectionHandler,
+		Categories:  categoryHandler,
 		Sharing:     sharingHandler,
 	})
 	srv := transporthttp.NewServer(cfg, router)

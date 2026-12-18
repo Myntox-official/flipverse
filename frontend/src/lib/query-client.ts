@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
+import { AppError } from './errors/appError';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -7,7 +8,10 @@ export const queryClient = new QueryClient({
       gcTime: 15 * 60 * 1000,
       refetchOnWindowFocus: false,
       refetchOnReconnect: 'always',
-      retry: 1
+      retry: (failureCount, error) => {
+        if (error instanceof AppError && !error.retryable) return false;
+        return failureCount < 1;
+      }
     },
     mutations: {
       retry: 0

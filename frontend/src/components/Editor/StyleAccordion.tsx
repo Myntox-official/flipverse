@@ -904,13 +904,15 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
         <div>
           <div className="flex justify-between text-[11px] font-semibold text-[#475569] mb-1">
             <span>Logo width</span>
-            <span className="tabular-nums font-bold text-[#0145F2]">{styleConfig.logo.widthPx}px</span>
+            <span className="tabular-nums font-bold text-[#0145F2]">
+              {Number.isFinite(styleConfig.logo.widthPx) && styleConfig.logo.widthPx > 0 ? styleConfig.logo.widthPx : 112}px
+            </span>
           </div>
           <RangeSlider
             ariaLabel="Logo width"
             min={48}
             max={260}
-            value={styleConfig.logo.widthPx}
+            value={Number.isFinite(styleConfig.logo.widthPx) && styleConfig.logo.widthPx > 0 ? styleConfig.logo.widthPx : 112}
             onChange={(val) =>
               updateStyleConfig((prev) => ({
                 ...prev,

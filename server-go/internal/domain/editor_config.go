@@ -67,6 +67,7 @@ type EditorLogoConfig struct {
 	ImageURL string  `json:"imageUrl,omitempty"`
 	Position string  `json:"position"` // "top-left" | "top-right" | "bottom-left" | "bottom-right"
 	Size     string  `json:"size"`     // "sm" | "md" | "lg"
+	WidthPx  int     `json:"widthPx,omitempty"`
 	LinkURL  string  `json:"linkUrl,omitempty"`
 }
 
@@ -193,6 +194,19 @@ func (c *EditorConfig) ValidateAndNormalize(pageCount int) error {
 	case "sm", "md", "lg":
 	default:
 		c.Logo.Size = "md"
+	}
+	if c.Logo.WidthPx == 0 {
+		switch c.Logo.Size {
+		case "sm":
+			c.Logo.WidthPx = 84
+		case "lg":
+			c.Logo.WidthPx = 148
+		default:
+			c.Logo.WidthPx = 112
+		}
+	}
+	if c.Logo.WidthPx < 48 || c.Logo.WidthPx > 260 {
+		return apperr.Validation("logo.widthPx must be between 48 and 260.")
 	}
 	c.Logo.LinkURL = strings.TrimSpace(c.Logo.LinkURL)
 	if c.Logo.LinkURL != "" {

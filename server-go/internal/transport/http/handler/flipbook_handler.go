@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,15 +21,15 @@ import (
 	"flipbook/server-go/internal/config"
 	"flipbook/server-go/internal/domain"
 	"flipbook/server-go/internal/platform/clerk"
-	"flipbook/server-go/internal/platform/logger"
 	"flipbook/server-go/internal/platform/postgres"
 	"flipbook/server-go/internal/platform/r2"
 	"flipbook/server-go/internal/repository"
 	"flipbook/server-go/internal/transport/http/httpx"
 	"flipbook/server-go/internal/util"
+
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 )
 
 // FlipbookHandler serves /api/flipbooks, /api/ebooks, editor, uploads, and signed R2 assets.
@@ -42,12 +41,26 @@ type FlipbookHandler struct {
 	categories *repository.CategoryRepo
 	mediaVault *MediaVaultHandler
 
-	mu             sync.RWMutex
-	leads          map[string][]map[string]any
-	readerInputs   map[string][]map[string]any
-	interactions   map[string][]map[string]any
-	readerStates   map[string]map[string]any
-	pendingUploads map[string]string
+	mu              sync.RWMutex
+	leads           map[string][]map[string]any
+	readerInputs    map[string][]map[string]any
+	interactions    map[string][]map[string]any
+	readerStates    map[string]map[string]any
+	pendingUploads  map[string]string
+	publicListCache map[string]cachedPublicList
+	publicListSF    singleflight.Group
+}
+
+type cachedPublicList struct {
+	items     []domain.Flipbook
+	total     int
+	expiresAt time.Time
+}
+
+func (h *FlipbookHandler) invalidatePublicListCache() {
+	h.mu.Lock()
+	clear(h.publicListCache)
+	h.mu.Unlock()
 }
 
 // SetCategoryRepo attaches the optional CategoryRepo for category hydration and organize endpoints.
@@ -63,15 +76,16 @@ func (h *FlipbookHandler) SetMediaVault(mv *MediaVaultHandler) {
 // NewFlipbookHandler constructs a FlipbookHandler.
 func NewFlipbookHandler(cfg config.Config, r2Client *r2.Client, repo *repository.FlipbookRepo, txm *postgres.TxManager) *FlipbookHandler {
 	return &FlipbookHandler{
-		cfg:          cfg,
-		r2:           r2Client,
-		repo:         repo,
-		txm:          txm,
-		leads:          make(map[string][]map[string]any),
-		readerInputs:   make(map[string][]map[string]any),
-		interactions:   make(map[string][]map[string]any),
-		readerStates:   make(map[string]map[string]any),
-		pendingUploads: make(map[string]string),
+		cfg:             cfg,
+		r2:              r2Client,
+		repo:            repo,
+		txm:             txm,
+		leads:           make(map[string][]map[string]any),
+		readerInputs:    make(map[string][]map[string]any),
+		interactions:    make(map[string][]map[string]any),
+		readerStates:    make(map[string]map[string]any),
+		pendingUploads:  make(map[string]string),
+		publicListCache: make(map[string]cachedPublicList),
 	}
 }
 
@@ -95,59 +109,99 @@ func (h *FlipbookHandler) List(w http.ResponseWriter, r *http.Request) error {
 	if search == "" {
 		search = q.Get("q")
 	}
-	items, total, err := h.repo.List(r.Context(), repository.FlipbookListOptions{
-		UserID:       id.ClerkUserID,
-		Mine:         mine,
-		Search:       search,
-		Status:       status,
-		CollectionID: q.Get("collectionId"),
-		CategoryID:   q.Get("categoryId"),
-		Page:         page,
-		Limit:        limit,
-	})
-	if err != nil {
-		var pgErr *pgconn.PgError
-		pgCode := ""
-		pgDetail := ""
-		if errors.As(err, &pgErr) {
-			pgCode = pgErr.Code
-			pgDetail = pgErr.Detail
+
+	isGuest := id.ClerkUserID == ""
+	mineFlag := "0"
+	if mine {
+		mineFlag = "1"
+	}
+	cacheKey := strings.Join([]string{id.ClerkUserID, mineFlag, status, search, q.Get("collectionId"), q.Get("categoryId"), strconv.Itoa(page), strconv.Itoa(limit)}, "\x00")
+	h.mu.RLock()
+	cached, ok := h.publicListCache[cacheKey]
+	h.mu.RUnlock()
+	if ok && time.Now().Before(cached.expiresAt) {
+		if isGuest {
+			w.Header().Set("Cache-Control", "public, max-age=30, stale-while-revalidate=60")
 		}
-		slog.Default().Error("flipbook list query failed",
-			slog.String("request_id", logger.RequestIDFromContext(r.Context())),
-			slog.String("user_id", id.ClerkUserID),
-			slog.String("org_id", id.OrgID),
-			slog.String("pg_code", pgCode),
-			slog.String("pg_detail", pgDetail),
-			slog.String("error", err.Error()),
-		)
-		return err
+		w.Header().Set("X-Total-Count", strconv.Itoa(cached.total))
+		if q.Get("paginated") == "true" {
+			if page < 1 {
+				page = 1
+			}
+			if limit < 1 {
+				limit = len(cached.items)
+			}
+			httpx.WriteJSON(w, http.StatusOK, map[string]any{
+				"items": cached.items,
+				"total": cached.total,
+				"page":  page,
+				"limit": limit,
+			})
+			return nil
+		}
+		httpx.WriteJSON(w, http.StatusOK, cached.items)
+		return nil
 	}
 
-	if h.categories != nil {
-		h.categories.AttachCategoriesToFlipbooks(r.Context(), items)
+	val, sfErr, _ := h.publicListSF.Do(cacheKey, func() (any, error) {
+		sfCtx, sfCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
+		defer sfCancel()
+		items, total, listErr := h.repo.List(sfCtx, repository.FlipbookListOptions{
+			UserID:       id.ClerkUserID,
+			Mine:         mine,
+			Search:       search,
+			Status:       status,
+			CollectionID: q.Get("collectionId"),
+			CategoryID:   q.Get("categoryId"),
+			Page:         page,
+			Limit:        limit,
+		})
+		if listErr != nil {
+			return nil, listErr
+		}
+		if h.categories != nil && h.txm.Conn(sfCtx) == nil {
+			h.categories.AttachCategoriesToFlipbooks(sfCtx, items)
+		}
+		for i := range items {
+			h.resolveFlipbookAssetURLs(sfCtx, &items[i])
+		}
+		entry := cachedPublicList{
+			items:     items,
+			total:     total,
+			expiresAt: time.Now().Add(30 * time.Second),
+		}
+		h.mu.Lock()
+		h.publicListCache[cacheKey] = entry
+		h.mu.Unlock()
+		return entry, nil
+	})
+	if sfErr != nil {
+		return sfErr
 	}
-	for i := range items {
-		h.resolveFlipbookAssetURLs(r.Context(), &items[i])
+	if r.Context().Err() != nil {
+		return postgres.MapError(r.Context().Err(), "")
 	}
-
-	w.Header().Set("X-Total-Count", strconv.Itoa(total))
+	res := val.(cachedPublicList)
+	if isGuest {
+		w.Header().Set("Cache-Control", "public, max-age=30, stale-while-revalidate=60")
+	}
+	w.Header().Set("X-Total-Count", strconv.Itoa(res.total))
 	if q.Get("paginated") == "true" {
 		if page < 1 {
 			page = 1
 		}
 		if limit < 1 {
-			limit = len(items)
+			limit = len(res.items)
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"items": items,
-			"total": total,
+			"items": res.items,
+			"total": res.total,
 			"page":  page,
 			"limit": limit,
 		})
 		return nil
 	}
-	httpx.WriteJSON(w, http.StatusOK, items)
+	httpx.WriteJSON(w, http.StatusOK, res.items)
 	return nil
 }
 
@@ -429,6 +483,7 @@ func (h *FlipbookHandler) Create(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	h.invalidatePublicListCache()
 	w.Header().Set("ETag", fmt.Sprintf(`"v%d"`, max(1, created.Version)))
 	httpx.WriteJSON(w, http.StatusCreated, created)
 	return nil
@@ -532,6 +587,7 @@ func (h *FlipbookHandler) Update(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	h.invalidatePublicListCache()
 	w.Header().Set("ETag", fmt.Sprintf(`"v%d"`, max(1, updated.Version)))
 	httpx.WriteJSON(w, http.StatusOK, updated)
 	return nil
@@ -549,6 +605,7 @@ func (h *FlipbookHandler) Delete(w http.ResponseWriter, r *http.Request) error {
 	if err := h.repo.Delete(r.Context(), bookID, id.ClerkUserID); err != nil {
 		return err
 	}
+	h.invalidatePublicListCache()
 	h.purgeFlipbookR2Objects(r.Context(), bookID)
 	httpx.WriteNoContent(w)
 	return nil
@@ -890,6 +947,7 @@ func (h *FlipbookHandler) PatchPublishSettings(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		return err
 	}
+	h.invalidatePublicListCache()
 	w.Header().Set("ETag", fmt.Sprintf(`"v%d"`, max(1, updated.Version)))
 	httpx.WriteJSON(w, http.StatusOK, updated)
 	return nil
@@ -1838,6 +1896,7 @@ func (h *FlipbookHandler) PostEbookUploadComplete(w http.ResponseWriter, r *http
 	if err != nil {
 		return err
 	}
+	h.invalidatePublicListCache()
 	h.resolveFlipbookAssetURLs(r.Context(), &created)
 	jobID := util.NewUUIDv4()
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{
@@ -1988,6 +2047,7 @@ func (h *FlipbookHandler) PatchEbookOrganize(w http.ResponseWriter, r *http.Requ
 		updated = slice[0]
 	}
 	h.resolveFlipbookAssetURLs(r.Context(), &updated)
+	h.invalidatePublicListCache()
 	httpx.WriteJSON(w, http.StatusOK, updated)
 	return nil
 }

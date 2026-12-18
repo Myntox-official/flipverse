@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { queryClient, queryKeys } from '../lib/query-client';
-import { api } from '../services/api';
 import type { Flipbook } from '../types';
 import { resolvePageImageUrl } from '../utils/lazyPageWindow';
 
@@ -57,30 +55,6 @@ export async function prefetchFlipbook(
   if (!fb?.id) return;
   preloadStudioChunks(intent);
   predecodeFlipbookImages(fb);
-
-  const tasks: Promise<unknown>[] = [
-    queryClient.prefetchQuery({
-      queryKey: queryKeys.ebooks.detail(fb.id),
-      staleTime: 60 * 1000,
-      queryFn: () => api.getFlipbookById(fb.id)
-    })
-  ];
-
-  if (intent === 'editor' || intent === 'all') {
-    tasks.push(
-      queryClient.prefetchQuery({
-        queryKey: queryKeys.ebooks.editor(fb.id),
-        staleTime: 60 * 1000,
-        queryFn: () => api.getEditorPayload(fb.id)
-      })
-    );
-  }
-
-  await Promise.allSettled(tasks);
-  const full = queryClient.getQueryData<Flipbook>(queryKeys.ebooks.detail(fb.id));
-  if (full) {
-    predecodeFlipbookImages(full);
-  }
 }
 
 export function usePrefetchFlipbook() {
@@ -149,7 +123,7 @@ export function useIdlePrefetchFlipbooks(flipbooks: Flipbook[]) {
       if (cancelled) return;
       for (const fb of topCandidates) {
         warmedRef.current.add(fb.id);
-        void prefetchFlipbook(fb, 'all');
+        predecodeFlipbookImages(fb);
       }
     };
 

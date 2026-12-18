@@ -188,9 +188,11 @@ export function createResilientHttpClient(deps?: {
 
         if (res.status === 401 && !skipAuthRefresh && !refreshedOn401 && tokenGetter) {
           refreshedOn401 = true;
+          const prevAuth = headers.get('Authorization');
           const freshToken = await refreshTokenSingleFlight(true);
-          if (freshToken) {
+          if (freshToken && prevAuth !== `Bearer ${freshToken}`) {
             headers.set('Authorization', `Bearer ${freshToken}`);
+            headers.set('X-Request-ID', generateRequestId());
             const retryRes = await doFetch(resolvedInput, {
               ...init,
               headers,

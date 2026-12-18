@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"flipbook/server-go/internal/platform/logger"
 	"flipbook/server-go/internal/platform/postgres"
 	"flipbook/server-go/internal/util"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -40,6 +42,29 @@ func NewFlipbookRepo(txm *postgres.TxManager) *FlipbookRepo {
 	return &FlipbookRepo{
 		txm: txm,
 	}
+}
+
+func cloneMapShallow(src map[string]any) map[string]any {
+	if src == nil {
+		return nil
+	}
+	dst := make(map[string]any, len(src))
+	for k, v := range src {
+		if nested, ok := v.(map[string]any); ok {
+			dst[k] = cloneMapShallow(nested)
+		} else {
+			dst[k] = v
+		}
+	}
+	return dst
+}
+
+func cloneFlipbookMaps(fb domain.Flipbook) domain.Flipbook {
+	fb.Settings = cloneMapShallow(fb.Settings)
+	fb.StyleConfig = cloneMapShallow(fb.StyleConfig)
+	fb.LeadFormConfig = cloneMapShallow(fb.LeadFormConfig)
+	fb.ReaderInputConfig = cloneMapShallow(fb.ReaderInputConfig)
+	return fb
 }
 
 func getOrInitMap(parent map[string]any, key string) map[string]any {
@@ -203,6 +228,43 @@ func (r *FlipbookRepo) List(ctx context.Context, opts FlipbookListOptions) ([]do
 	return filtered, total, nil
 }
 
+func (r *FlipbookRepo) VerifyOwnerID(ctx context.Context, idOrSlug, userID string) (string, error) {
+	if conn := r.txm.Conn(ctx); conn != nil {
+		qCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		whereClause := "slug = $1"
+		if util.IsUUID(idOrSlug) {
+			whereClause = "id = $1::uuid"
+		}
+		var bookID, ownerID string
+		err := conn.QueryRow(qCtx, `
+			SELECT id::text, COALESCE(user_id,'')
+			FROM public.flipbooks
+			WHERE deleted_at IS NULL AND `+whereClause+`
+			LIMIT 1`, idOrSlug,
+		).Scan(&bookID, &ownerID)
+		if err != nil {
+			return "", postgres.MapError(err, "Flipbook not found.")
+		}
+		if ownerID != userID {
+			return "", apperr.NotFound("Flipbook not found.")
+		}
+		return bookID, nil
+	}
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, fb := range r.memBooks {
+		if fb.DeletedAt == nil && (fb.ID == idOrSlug || fb.Slug == idOrSlug) {
+			if fb.UserID != userID {
+				return "", apperr.NotFound("Flipbook not found.")
+			}
+			return fb.ID, nil
+		}
+	}
+	return "", apperr.NotFound("Flipbook not found.")
+}
+
 func (r *FlipbookRepo) GetByIDOrSlug(ctx context.Context, idOrSlug string) (domain.Flipbook, error) {
 	if r.txm.Conn(ctx) != nil {
 		return r.getPg(ctx, idOrSlug)
@@ -216,7 +278,7 @@ func (r *FlipbookRepo) GetByIDOrSlug(ctx context.Context, idOrSlug string) (doma
 			if fb.Version < 1 {
 				fb.Version = 1
 			}
-			return fb, nil
+			return cloneFlipbookMaps(fb), nil
 		}
 	}
 	return domain.Flipbook{}, apperr.NotFound("Flipbook not found.")
@@ -322,7 +384,7 @@ func (r *FlipbookRepo) UpdatePublishSettings(ctx context.Context, idOrSlug, user
 			if patch.AllowPrint != nil {
 				nav["allowPrint"] = fb.AllowPrint
 			}
-			return *fb, nil
+			return cloneFlipbookMaps(*fb), nil
 		}
 	}
 	return domain.Flipbook{}, apperr.NotFound("Flipbook not found.")
@@ -365,7 +427,7 @@ func (r *FlipbookRepo) UpdateVersioned(ctx context.Context, id, userID string, e
 			mutate(&r.memBooks[i])
 			r.memBooks[i].Version++
 			normalizeFlipbook(&r.memBooks[i])
-			return r.memBooks[i], nil
+			return cloneFlipbookMaps(r.memBooks[i]), nil
 		}
 	}
 	return domain.Flipbook{}, apperr.NotFound("Flipbook not found.")
@@ -564,44 +626,72 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 		page := max(opts.Page, 1)
 		offsetRows = (page - 1) * maxRows
 	}
-	args := []any{opts.Mine, opts.UserID, statusFilter, search, maxRows, offsetRows, colFilter}
-	categoryClause := ""
-	if catFilter != "" {
-		args = append(args, catFilter)
-		categoryClause = " AND EXISTS (SELECT 1 FROM public.ebook_categories ec WHERE ec.ebook_id = flipbooks.id AND ec.category_id::text = $8)"
+	args := make([]any, 0, 8)
+	addArg := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
 	}
+
+	conds := []string{"deleted_at IS NULL"}
+	switch {
+	case opts.Mine && opts.UserID != "":
+		u := addArg(opts.UserID) + "::text"
+		conds = append(conds, fmt.Sprintf("(user_id = %s OR workspace_id IN (SELECT workspace_id FROM public.workspace_members WHERE user_id = %s AND status = 'active'))", u, u))
+	case opts.UserID != "":
+		u := addArg(opts.UserID) + "::text"
+		conds = append(conds, fmt.Sprintf("(visibility = 'public' OR user_id = %s OR workspace_id IN (SELECT workspace_id FROM public.workspace_members WHERE user_id = %s AND status = 'active'))", u, u))
+	default:
+		conds = append(conds, "visibility = 'public'")
+	}
+
+	if statusFilter != "" {
+		s := addArg(statusFilter) + "::text"
+		conds = append(conds, fmt.Sprintf("(lower(visibility) = %s OR lower(publish_status) = %s)", s, s))
+	}
+	if search != "" {
+		q := addArg(search) + "::text"
+		conds = append(conds, fmt.Sprintf("(COALESCE(title,'') ILIKE '%%' || %s || '%%' OR COALESCE(description,'') ILIKE '%%' || %s || '%%')", q, q))
+	}
+	if colFilter == "unfiled" {
+		conds = append(conds, "collection_id IS NULL")
+	} else if colFilter != "" && util.IsUUID(colFilter) {
+		c := addArg(colFilter) + "::uuid"
+		conds = append(conds, fmt.Sprintf("collection_id = %s", c))
+	}
+	if catFilter != "" {
+		cat := addArg(catFilter) + "::uuid"
+		conds = append(conds, fmt.Sprintf("EXISTS (SELECT 1 FROM public.ebook_categories ec WHERE ec.ebook_id = flipbooks.id AND ec.category_id = %s)", cat))
+	}
+
+	limitParam := addArg(maxRows) + "::int"
+	offsetParam := addArg(offsetRows) + "::int"
+
 	rows, err := conn.Query(qCtx, `
 		SELECT id::text, COALESCE(user_id,''), COALESCE(workspace_id::text,''), org_id::text, collection_id::text, COALESCE(slug,''), COALESCE(title,'Untitled Flipbook'),
 		       COALESCE(subtitle,''), COALESCE(description,''), storage_path, thumbnail_url,
 		       manifest_url, r2_prefix, COALESCE(processing_status,'ready'),
-		       COALESCE((SELECT jsonb_agg(jsonb_build_object('pageNumber', COALESCE((p->>'pageNumber')::int, 1))) FROM jsonb_array_elements(COALESCE(pages,'[]'::jsonb)) AS p),'[]'::jsonb), '[]'::jsonb,
+		       CASE
+		           WHEN jsonb_typeof(page_manifest) = 'array' AND jsonb_array_length(page_manifest) > 0 THEN jsonb_array_length(page_manifest)
+		           WHEN pg_column_size(pages) < 65536 AND jsonb_typeof(pages) = 'array' THEN jsonb_array_length(pages)
+		           ELSE 0
+		       END,
 		       COALESCE(settings,'{}'::jsonb), COALESCE(style_config,'{}'::jsonb),
-		       COALESCE(lead_form_config,'{}'::jsonb), COALESCE(reader_input_config,'{}'::jsonb),
 		       COALESCE(visibility,'private'), COALESCE(publish_status,'draft'),
 		       COALESCE(access_mode,'public_link'), COALESCE(allowed_embed_origins,'{}'::text[]),
 		       COALESCE(password_protected,false), NOT COALESCE(disable_download,false),
 		       NOT COALESCE(disable_print,false), COALESCE(size_bytes,0),
 		       COALESCE(views_count,views,0), COALESCE(version,1), COALESCE(created_at, now()), COALESCE(updated_at, now()),
-		       COUNT(*) OVER()::int AS total_count
+		       COUNT(*) OVER()::int AS total_count,
+		       COALESCE((
+		           SELECT jsonb_agg(jsonb_build_object('id', c.id::text, 'name', c.name, 'slug', c.slug, 'color', c.color) ORDER BY lower(c.name) ASC)
+		           FROM public.ebook_categories ec
+		           JOIN public.categories c ON c.id = ec.category_id
+		           WHERE ec.ebook_id = flipbooks.id
+		       ), '[]'::jsonb) AS categories_json
 		FROM public.flipbooks
-		WHERE deleted_at IS NULL AND (
-			($1::boolean = true AND $2 <> '' AND (
-				user_id = $2
-				OR workspace_id IN (SELECT workspace_id FROM public.workspace_members WHERE user_id = $2 AND status = 'active')
-			))
-			OR ($1::boolean = false AND (
-				visibility = 'public'
-				OR ($2 <> '' AND (
-					user_id = $2
-					OR workspace_id IN (SELECT workspace_id FROM public.workspace_members WHERE user_id = $2 AND status = 'active')
-				))
-			))
-		)
-		AND ($3 = '' OR lower(visibility) = $3 OR lower(publish_status) = $3)
-		AND ($4 = '' OR COALESCE(title,'') ILIKE '%' || $4 || '%' OR COALESCE(description,'') ILIKE '%' || $4 || '%')
-		AND ($7 = '' OR ($7 = 'unfiled' AND collection_id IS NULL) OR ($7 <> 'unfiled' AND collection_id::text = $7))`+categoryClause+`
+		WHERE `+strings.Join(conds, " AND ")+`
 		ORDER BY created_at DESC
-		LIMIT $5 OFFSET $6`, args...)
+		LIMIT `+limitParam+` OFFSET `+offsetParam, args...)
 	if err != nil {
 		return nil, 0, postgres.MapError(err, "")
 	}
@@ -611,25 +701,30 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 	total := 0
 	for rows.Next() {
 		var fb domain.Flipbook
-		var pagesJSON, manifestJSON, settingsJSON, styleJSON, leadJSON, readerJSON []byte
+		var pageCount int
+		var settingsJSON, styleJSON, categoriesJSON []byte
 		var createdAt, updatedAt time.Time
 		if err := rows.Scan(
 			&fb.ID, &fb.UserID, &fb.WorkspaceID, &fb.OrgID, &fb.CollectionID, &fb.Slug, &fb.Title,
 			&fb.Subtitle, &fb.Description, &fb.StoragePath, &fb.ThumbnailURL,
 			&fb.ManifestURL, &fb.R2Prefix, &fb.ProcessingStatus,
-			&pagesJSON, &manifestJSON, &settingsJSON, &styleJSON, &leadJSON, &readerJSON,
+			&pageCount, &settingsJSON, &styleJSON,
 			&fb.Visibility, &fb.PublishStatus, &fb.AccessMode, &fb.AllowedEmbedOrigins,
 			&fb.PasswordProtected, &fb.AllowDownload, &fb.AllowPrint, &fb.SizeBytes,
-			&fb.ViewsCount, &fb.Version, &createdAt, &updatedAt, &total,
+			&fb.ViewsCount, &fb.Version, &createdAt, &updatedAt, &total, &categoriesJSON,
 		); err != nil {
 			return nil, 0, postgres.MapError(err, "")
 		}
-		_ = json.Unmarshal(pagesJSON, &fb.Pages)
-		_ = json.Unmarshal(manifestJSON, &fb.PageManifest)
+		fb.Pages = make([]any, pageCount)
+		for i := range pageCount {
+			fb.Pages[i] = map[string]any{"pageNumber": i + 1}
+		}
+		fb.PageManifest = []any{}
 		_ = json.Unmarshal(settingsJSON, &fb.Settings)
 		_ = json.Unmarshal(styleJSON, &fb.StyleConfig)
-		_ = json.Unmarshal(leadJSON, &fb.LeadFormConfig)
-		_ = json.Unmarshal(readerJSON, &fb.ReaderInputConfig)
+		_ = json.Unmarshal(categoriesJSON, &fb.Categories)
+		fb.LeadFormConfig = map[string]any{}
+		fb.ReaderInputConfig = map[string]any{}
 		EnsureFlipbookSettingsDefaults(&fb)
 		fb.Views = fb.ViewsCount
 		fb.AllowAIAssistant = true

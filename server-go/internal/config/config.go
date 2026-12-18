@@ -2,6 +2,7 @@ package config
 
 import (
 	"bufio"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -125,6 +126,16 @@ func Load() (Config, error) {
 		azp = []string{appOrigin}
 	}
 
+	clerkIssuer := strings.TrimRight(readEnv("CLERK_ISSUER_URL"), "/")
+	clerkJWKS := readEnv("CLERK_JWKS_URL")
+	if clerkIssuer == "" && clerkJWKS == "" {
+		clerkIssuer = deriveClerkIssuerFromPublishableKey(readEnv(
+			"CLERK_PUBLISHABLE_KEY",
+			"VITE_CLERK_PUBLISHABLE_KEY",
+			"NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
+		))
+	}
+
 	cfg := Config{
 		Env:                       envName,
 		Port:                      port,
@@ -133,8 +144,8 @@ func Load() (Config, error) {
 		CORSAllowedOrigins:        splitCSV(readEnv("CORS_ALLOWED_ORIGINS")),
 		AppOrigin:                 appOrigin,
 		ClerkSecretKey:            readEnv("CLERK_SECRET_KEY"),
-		ClerkIssuerURL:            strings.TrimRight(readEnv("CLERK_ISSUER_URL"), "/"),
-		ClerkJWKSURL:              readEnv("CLERK_JWKS_URL"),
+		ClerkIssuerURL:            clerkIssuer,
+		ClerkJWKSURL:              clerkJWKS,
 		ClerkWebhookSigningSecret: readEnv("CLERK_WEBHOOK_SIGNING_SECRET", "CLERK_WEBHOOK_SECRET"),
 		ClerkAuthorizedParties:    azp,
 		AdminUserIDs:              splitCSV(readEnv("ADMIN_USER_IDS")),
@@ -207,4 +218,32 @@ func (c Config) Validate() error {
 // IsR2Configured reports whether all required Cloudflare R2 credentials are set.
 func (c Config) IsR2Configured() bool {
 	return c.R2AccountID != "" && c.R2AccessKeyID != "" && c.R2SecretAccessKey != "" && c.R2BucketName != ""
+}
+
+func deriveClerkIssuerFromPublishableKey(pk string) string {
+	pk = strings.TrimSpace(pk)
+	var encoded string
+	switch {
+	case strings.HasPrefix(pk, "pk_test_"):
+		encoded = strings.TrimPrefix(pk, "pk_test_")
+	case strings.HasPrefix(pk, "pk_live_"):
+		encoded = strings.TrimPrefix(pk, "pk_live_")
+	default:
+		return ""
+	}
+	if encoded == "" {
+		return ""
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(encoded)
+		if err != nil {
+			return ""
+		}
+	}
+	domain := strings.TrimSuffix(strings.TrimSpace(string(raw)), "$")
+	if domain == "" || !strings.Contains(domain, ".") {
+		return ""
+	}
+	return "https://" + domain
 }

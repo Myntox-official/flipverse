@@ -2,24 +2,25 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { POPOVER_SPRING } from '../../lib/motion';
-import { BookOpen, Code2, Folder, Layers, Link2, QrCode, Share2, X } from 'lucide-react';
+import { BookOpen, Code2, Folder, Layers, Link2, QrCode, Share2, Shield, X } from 'lucide-react';
 import { notify } from '../feedback/notify';
 import { useConfirm } from '../feedback/ConfirmDialogProvider';
 import { useAccessControl } from '../../hooks/useAccessControl';
 import { api } from '../../services/api';
+import type { ShareTabId } from '../../types/share';
 import { useResourceSharing } from './useResourceSharing';
 import { LinksAccessTab } from './tabs/LinksAccessTab';
 import { QrStudioTab } from './tabs/QrStudioTab';
+import { AccessMembersTab } from './tabs/AccessMembersTab';
 import { EmbedTab } from './tabs/EmbedTab';
 import { DistributionTab } from './tabs/DistributionTab';
 import { ShareContextRail } from './components/ShareContextRail';
 import type { CreateShareInput, ShareLinkDTO, ShareTarget } from './types';
 
-type TabId = 'links' | 'qr' | 'embed' | 'social';
-
-const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'links', label: 'Share & Access', icon: Link2 },
+const BASE_TABS: Array<{ id: ShareTabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'links', label: 'Share Links', icon: Link2 },
   { id: 'qr', label: 'QR Code', icon: QrCode },
+  { id: 'access', label: 'Access & Members', icon: Shield },
   { id: 'embed', label: 'Embed', icon: Code2 },
   { id: 'social', label: 'Social', icon: Share2 }
 ];
@@ -63,7 +64,7 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
   const dailyLimit = effectiveQuota?.dailyLimit ?? quotas?.dailyShareLimit ?? null;
   const atQuotaLimit = plan === 'standard' && dailyLimit !== null && usedToday >= dailyLimit;
 
-  const [activeTab, setActiveTab] = useState<TabId>('links');
+  const [activeTab, setActiveTab] = useState<ShareTabId>('links');
   const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
   const [quickCreating, setQuickCreating] = useState(false);
   const [publishingDraft, setPublishingDraft] = useState(false);
@@ -93,6 +94,11 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
     ...target,
     status: localStatus ?? target.status
   };
+
+  const tabs =
+    effectiveTarget.type === 'ebook'
+      ? BASE_TABS
+      : BASE_TABS.filter((t) => t.id !== 'access');
 
   const selectedLink: ShareLinkDTO | null =
     links.find((l) => l.id === selectedLinkId) ?? links[0] ?? null;
@@ -249,7 +255,7 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
                 ? { duration: 0.1 }
                 : POPOVER_SPRING
             }
-            className="w-full max-w-[780px] max-h-[88vh] flex flex-col rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] shadow-modal overflow-hidden"
+            className="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] shadow-modal overflow-hidden"
           >
             {/* Refined 2-Line Header */}
             <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4">
@@ -332,7 +338,7 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
             {/* Animated Segmented Pill Navigation Bar */}
             <div className="shrink-0 px-6 py-2.5 bg-[#F8FAFC]/70 border-b border-slate-100">
               <div className="inline-flex rounded-lg bg-[#EDF1F5] p-1 gap-1 overflow-x-auto max-w-full">
-                {TABS.map((tab) => {
+                {tabs.map((tab) => {
                   const Icon = tab.icon;
                   const active = activeTab === tab.id;
                   return (
@@ -361,7 +367,7 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
             </div>
 
             {/* Split 2-Column Body */}
-            <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-[1fr_256px]">
+            <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_300px]">
               {/* Left Primary Stage */}
               <div className="p-5 sm:p-6 min-w-0">
                 <AnimatePresence mode="wait" initial={false}>
@@ -418,6 +424,18 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
                       />
                     )}
 
+                    {activeTab === 'access' && effectiveTarget.type === 'ebook' && (
+                      <AccessMembersTab
+                        target={effectiveTarget}
+                        isEnterprise={isEnterprise}
+                        onVisibilityChanged={(nextStatus) => {
+                          setLocalStatus(nextStatus);
+                          onPublished?.();
+                        }}
+                        onOpenPricing={onOpenPricing}
+                      />
+                    )}
+
                     {activeTab === 'embed' && (
                       <EmbedTab
                         target={effectiveTarget}
@@ -446,6 +464,7 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
               <ShareContextRail
                 target={effectiveTarget}
                 selectedLink={selectedLink}
+                activeLinkCount={links.length}
                 onOpenQrTab={() => setActiveTab('qr')}
                 onOpenReader={onOpenReader}
               />

@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	authAccessCacheTTL        = 20 * time.Second
+	authAccessCacheTTL        = 3 * time.Minute
 	authAccessCacheMaxEntries = 2048
 )
 
@@ -174,6 +174,32 @@ type AccessSnapshot struct {
 	ShareQuota      map[string]any `json:"shareQuota"`
 	Permissions     []string       `json:"permissions"`
 	Quotas          map[string]any `json:"quotas"`
+}
+
+// AuthorizeScope verifies account status, optional org membership, and edit role using the cached access snapshot.
+func (s *AuthService) AuthorizeScope(ctx context.Context, id domain.AuthIdentity, orgID string, requireEdit bool) error {
+	orgID = strings.TrimSpace(orgID)
+	if orgID != "" && !util.IsUUID(orgID) {
+		return apperr.BadRequest("Invalid organization ID.")
+	}
+	snap, err := s.GetAccessSnapshot(ctx, id, orgID)
+	if err != nil {
+		return err
+	}
+	if suspended, _ := snap.User["isSuspended"].(bool); suspended {
+		return apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
+	}
+	if orgID != "" && snap.Organization == nil {
+		return apperr.Forbidden(apperr.CodeForbiddenWorkspace, "You are not a member of this organization.")
+	}
+	roleStr, _ := snap.User["role"].(string)
+	if requireEdit && domain.Role(roleStr) == domain.RoleViewer {
+		if orgID != "" {
+			return apperr.Forbidden(apperr.CodeForbidden, "Viewers have read-only access in this organization.")
+		}
+		return apperr.Forbidden(apperr.CodeForbidden, "Viewers have read-only access.")
+	}
+	return nil
 }
 
 // GetAccessSnapshot hydrates the authenticated user's profile, workspaces, and effective permissions,

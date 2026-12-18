@@ -4,26 +4,54 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/domain"
 	"flipbook/server-go/internal/platform/clerk"
 	"flipbook/server-go/internal/platform/postgres"
 	"flipbook/server-go/internal/repository"
+	"flipbook/server-go/internal/service"
 	"flipbook/server-go/internal/transport/http/httpx"
 	"flipbook/server-go/internal/util"
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/sync/singleflight"
 )
 
 // CollectionHandler serves /api/collections CRUD and bulk ebook move endpoints with strict RBAC.
 type CollectionHandler struct {
-	txm  *postgres.TxManager
-	repo *repository.CollectionRepo
+	txm       *postgres.TxManager
+	repo      *repository.CollectionRepo
+	auth      *service.AuthService
+	mu        sync.RWMutex
+	listCache map[string]cachedCollectionList
+	listSF    singleflight.Group
+}
+
+type cachedCollectionList struct {
+	res       domain.CollectionListResponse
+	expiresAt time.Time
 }
 
 // NewCollectionHandler constructs a CollectionHandler.
 func NewCollectionHandler(txm *postgres.TxManager, repo *repository.CollectionRepo) *CollectionHandler {
-	return &CollectionHandler{txm: txm, repo: repo}
+	return &CollectionHandler{
+		txm:       txm,
+		repo:      repo,
+		listCache: make(map[string]cachedCollectionList),
+	}
+}
+
+// SetAuthService attaches the shared AuthService for cached scope authorization.
+func (h *CollectionHandler) SetAuthService(auth *service.AuthService) {
+	h.auth = auth
+}
+
+func (h *CollectionHandler) invalidateScopeCache(userID, orgID string) {
+	h.mu.Lock()
+	delete(h.listCache, userID+"\x00"+orgID)
+	h.mu.Unlock()
 }
 
 func (h *CollectionHandler) authorizeScope(ctx context.Context, userID, orgID string, requireEdit bool) error {
@@ -66,20 +94,44 @@ func (h *CollectionHandler) authorizeScope(ctx context.Context, userID, orgID st
 	return nil
 }
 
+func (h *CollectionHandler) checkScope(ctx context.Context, id domain.AuthIdentity, orgID string, requireEdit bool) error {
+	if h.auth != nil {
+		return h.auth.AuthorizeScope(ctx, id, orgID, requireEdit)
+	}
+	return h.authorizeScope(ctx, id.ClerkUserID, orgID, requireEdit)
+}
+
 func (h *CollectionHandler) List(w http.ResponseWriter, r *http.Request) error {
 	id, err := clerk.RequireIdentity(r)
 	if err != nil {
 		return err
 	}
 	orgID := strings.TrimSpace(r.Header.Get("x-org-id"))
-	if err := h.authorizeScope(r.Context(), id.ClerkUserID, orgID, false); err != nil {
+	if err := h.checkScope(r.Context(), id, orgID, false); err != nil {
 		return err
 	}
-	res, err := h.repo.List(r.Context(), id.ClerkUserID, orgID)
-	if err != nil {
-		return err
+	cacheKey := id.ClerkUserID + "\x00" + orgID
+	h.mu.RLock()
+	cached, ok := h.listCache[cacheKey]
+	h.mu.RUnlock()
+	if ok && time.Now().Before(cached.expiresAt) {
+		httpx.WriteJSON(w, http.StatusOK, cached.res)
+		return nil
 	}
-	httpx.WriteJSON(w, http.StatusOK, res)
+	val, sfErr, _ := h.listSF.Do(cacheKey, func() (any, error) {
+		res, listErr := h.repo.List(r.Context(), id.ClerkUserID, orgID)
+		if listErr != nil {
+			return nil, listErr
+		}
+		h.mu.Lock()
+		h.listCache[cacheKey] = cachedCollectionList{res: res, expiresAt: time.Now().Add(30 * time.Second)}
+		h.mu.Unlock()
+		return res, nil
+	})
+	if sfErr != nil {
+		return sfErr
+	}
+	httpx.WriteJSON(w, http.StatusOK, val.(domain.CollectionListResponse))
 	return nil
 }
 
@@ -89,7 +141,7 @@ func (h *CollectionHandler) Create(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	orgID := strings.TrimSpace(r.Header.Get("x-org-id"))
-	if err := h.authorizeScope(r.Context(), id.ClerkUserID, orgID, true); err != nil {
+	if err := h.checkScope(r.Context(), id, orgID, true); err != nil {
 		return err
 	}
 	body, err := httpx.DecodeJSON[struct {
@@ -104,6 +156,7 @@ func (h *CollectionHandler) Create(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
+	h.invalidateScopeCache(id.ClerkUserID, orgID)
 	httpx.WriteJSON(w, http.StatusCreated, created)
 	return nil
 }
@@ -114,7 +167,7 @@ func (h *CollectionHandler) Update(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	orgID := strings.TrimSpace(r.Header.Get("x-org-id"))
-	if err := h.authorizeScope(r.Context(), id.ClerkUserID, orgID, true); err != nil {
+	if err := h.checkScope(r.Context(), id, orgID, true); err != nil {
 		return err
 	}
 	colID := chi.URLParam(r, "id")
@@ -140,6 +193,7 @@ func (h *CollectionHandler) Update(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
+	h.invalidateScopeCache(id.ClerkUserID, orgID)
 	httpx.WriteJSON(w, http.StatusOK, updated)
 	return nil
 }
@@ -150,7 +204,7 @@ func (h *CollectionHandler) Delete(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	orgID := strings.TrimSpace(r.Header.Get("x-org-id"))
-	if err := h.authorizeScope(r.Context(), id.ClerkUserID, orgID, true); err != nil {
+	if err := h.checkScope(r.Context(), id, orgID, true); err != nil {
 		return err
 	}
 	colID := chi.URLParam(r, "id")
@@ -160,6 +214,7 @@ func (h *CollectionHandler) Delete(w http.ResponseWriter, r *http.Request) error
 	if err := h.repo.Delete(r.Context(), id.ClerkUserID, orgID, colID); err != nil {
 		return err
 	}
+	h.invalidateScopeCache(id.ClerkUserID, orgID)
 	httpx.WriteNoContent(w)
 	return nil
 }
@@ -170,7 +225,7 @@ func (h *CollectionHandler) MoveEbooks(w http.ResponseWriter, r *http.Request) e
 		return err
 	}
 	orgID := strings.TrimSpace(r.Header.Get("x-org-id"))
-	if err := h.authorizeScope(r.Context(), id.ClerkUserID, orgID, true); err != nil {
+	if err := h.checkScope(r.Context(), id, orgID, true); err != nil {
 		return err
 	}
 	body, err := httpx.DecodeJSON[struct {
@@ -184,6 +239,7 @@ func (h *CollectionHandler) MoveEbooks(w http.ResponseWriter, r *http.Request) e
 	if err != nil {
 		return err
 	}
+	h.invalidateScopeCache(id.ClerkUserID, orgID)
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"movedCount": moved})
 	return nil
 }
