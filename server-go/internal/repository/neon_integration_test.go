@@ -136,6 +136,34 @@ func TestNeonEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected GetOwned result: err=%v payloadLen=%d", err, len(full.Payload))
 	}
 
+	shares := repository.NewSharingRepo(txm, fbRepo, nil)
+	// Upgrade test user to standard & publish book to unlisted so CreateShareLink runs full INSERT INTO share_links.
+	if err := txm.WithTx(ctx, func(c context.Context) error {
+		_, e := txm.Conn(c).Exec(c, `UPDATE public.profiles SET plan_tier = 'standard', role = 'editor' WHERE id = $1`, userID)
+		return e
+	}); err != nil {
+		t.Fatalf("upgrade test user: %v", err)
+	}
+	if _, err := fbRepo.UpdateVersioned(ctx, created.ID, userID, 2, func(fb *domain.Flipbook) {
+		fb.Visibility = "unlisted"
+		fb.PublishStatus = "unlisted"
+	}); err != nil {
+		t.Fatalf("publish unlisted: %v", err)
+	}
+	shareLink, err := shares.Create(ctx, repository.CreateShareInput{
+		UserID:       userID,
+		ResourceType: domain.ShareResourceEbook,
+		ResourceID:   created.ID,
+		Label:        "Neon Share Test",
+		AccessMode:   domain.ShareAccessPublic,
+	})
+	if err != nil {
+		t.Fatalf("shares.Create: %v", err)
+	}
+	if shareLink.ID == "" || shareLink.Token == "" {
+		t.Fatalf("expected valid shareLink, got %+v", shareLink)
+	}
+
 	// BulkDelete uses UUID array cleanly.
 	deleted, err := fbRepo.BulkDelete(ctx, []string{created.ID, "not-a-uuid"}, userID)
 	if err != nil || len(deleted) != 1 || deleted[0] != created.ID {
