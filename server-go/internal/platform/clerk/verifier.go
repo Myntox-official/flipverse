@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -16,8 +15,6 @@ import (
 )
 
 type identityCtxKey struct{}
-
-var clerkDevIssuerRe = regexp.MustCompile(`^https://[a-zA-Z0-9.-]+\.clerk\.accounts\.dev$`)
 
 type customClaims struct {
 	Email         string `json:"email"`
@@ -68,9 +65,6 @@ func (c *Client) isTrustedIssuer(iss string) bool {
 	if c.issuerURL != "" {
 		return iss == c.issuerURL
 	}
-	if !c.isLiveKey {
-		return clerkDevIssuerRe.MatchString(iss)
-	}
 	return false
 }
 
@@ -116,6 +110,9 @@ func (c *Client) VerifyTokenDetailed(ctx context.Context, token string) (domain.
 	}
 
 	jwksURL := c.jwksURL
+	if c.issuerURL != "" && iss != c.issuerURL {
+		return domain.AuthIdentity{}, "invalid", false
+	}
 	if jwksURL == "" && c.isTrustedIssuer(iss) {
 		jwksURL = iss + "/.well-known/jwks.json"
 	}

@@ -20,7 +20,7 @@ type Flipbook struct {
 	ProcessingStatus    string         `json:"processingStatus,omitempty"`
 	Pages               []any          `json:"pages"`
 	PageManifest        []any          `json:"pageManifest,omitempty"`
-	Settings            map[string]any `json:"settings,omitempty"`
+	Settings            map[string]any `json:"settings"`
 	StyleConfig         map[string]any `json:"styleConfig,omitempty"`
 	LeadFormConfig      map[string]any `json:"leadFormConfig,omitempty"`
 	ReaderInputConfig   map[string]any `json:"readerInputConfig,omitempty"`
@@ -31,6 +31,7 @@ type Flipbook struct {
 	AllowedEmbedOrigins []string       `json:"allowedEmbedOrigins,omitempty"`
 	Status              string         `json:"status,omitempty"`
 	PasswordProtected   bool           `json:"passwordProtected"`
+	PasswordHash        string         `json:"-"`
 	AllowDownload       bool           `json:"allowDownload"`
 	AllowPrint          bool           `json:"allowPrint"`
 	AllowAIAssistant    bool           `json:"allowAiAssistant"`

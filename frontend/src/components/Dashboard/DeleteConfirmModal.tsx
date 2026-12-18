@@ -31,12 +31,12 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="delete-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1128]/30 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1128]/30 backdrop-blur-sm p-4"
     >
       <div className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg max-w-md w-full p-6 shadow-card space-y-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-lg bg-[#FFF1F2] text-[#BE123C] flex items-center justify-center shrink-0">
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
@@ -57,7 +57,7 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
           </button>
         </div>
 
-        <div className="p-3.5 rounded-lg bg-[#FEF2F2] border border-[#DC2626]/20 text-xs text-[#0A1128] leading-relaxed">
+        <div className="p-3.5 rounded-lg bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#0A1128] leading-relaxed">
           Deleting <strong className="font-bold">{flipbook.title}</strong> removes the publication and its rendered assets permanently. All active QR codes and share links for this flipbook will stop working immediately.
         </div>
 
@@ -74,7 +74,7 @@ export const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({
             type="button"
             disabled={deleting}
             onClick={() => void handleConfirm()}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-[#FFFFFF] text-xs font-bold transition disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-[#FFFFFF] text-xs font-bold transition disabled:opacity-50"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>{deleting ? 'Deleting...' : 'Delete Permanently'}</span>

@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion } from 'motion/react';
 import { ArrowRight, BookOpen } from 'lucide-react';
 import { cn } from '../../utils/cn';
 
@@ -141,7 +141,7 @@ export const PagePeelCorner: React.FC<PagePeelCornerProps> = ({
             <defs>
               <linearGradient id={`peel-under-${gradId}`} x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stopColor="#FFFFFF" />
-                <stop offset="58%" stopColor="#F3F7FF" />
+                <stop offset="58%" stopColor="#EEF3FF" />
                 <stop offset="100%" stopColor="#E0E8FF" />
               </linearGradient>
               <linearGradient id={`peel-sheen-${gradId}`} x1="0%" y1="100%" x2="100%" y2="0%">

@@ -8,6 +8,7 @@ import { Button } from '../../../components/ui/Button';
 import { StaggerReveal } from '../../../components/motion/StaggerReveal';
 import { PlanCard } from '../../../components/SaaS/PlanCard';
 import { PlanComparisonMatrix } from '../../../components/SaaS/PlanComparisonMatrix';
+import { PricingSkeleton } from '../../../components/ui/Skeletons';
 import { useAccessControl } from '../../../hooks/useAccessControl';
 import { api } from '../../../services/api';
 import { useBillingToggle } from '../hooks/useBillingToggle';
@@ -84,11 +85,7 @@ export const PricingSection: React.FC<PricingSectionProps> = ({
         </div>
 
         {showSkeleton ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
-            {[1, 2, 3].map((n) => (
-              <div key={n} className="h-80 rounded-lg bg-[#EDF1F5] border border-[#DCE3EC] animate-pulse" />
-            ))}
-          </div>
+          <PricingSkeleton />
         ) : error && plans.length === 0 ? (
           <div className="rounded-lg bg-[#EDF1F5] border border-[#DCE3EC] p-8 text-center space-y-3">
             <p className="text-sm font-bold text-[#0A1128]">Unable to load live pricing plans</p>

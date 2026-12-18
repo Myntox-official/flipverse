@@ -20,6 +20,15 @@ const QR_COLORS = [
   { id: 'slate', label: 'Neutral Slate', hex: '#334155' }
 ] as const;
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export const QrStudioTab: React.FC<QrStudioTabProps> = ({
   target,
   links,
@@ -79,7 +88,7 @@ export const QrStudioTab: React.FC<QrStudioTabProps> = ({
           type="button"
           onClick={() => void onQuickCreate()}
           disabled={creating}
-          className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] disabled:opacity-50 text-[#FFFFFF] text-xs font-bold shadow-sm transition"
+          className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] disabled:opacity-50 text-[#FFFFFF] text-xs font-bold shadow-sm transition"
         >
           {creating ? 'Generating…' : 'Create Link & QR Code'}
         </button>
@@ -129,8 +138,13 @@ export const QrStudioTab: React.FC<QrStudioTabProps> = ({
     if (!pngUrl) return;
     const win = window.open('', '_blank', 'width=640,height=760');
     if (!win) return;
+    win.opener = null;
+    const safeTitle = escapeHtml(target.title);
+    const safeCaption = escapeHtml(caption);
+    const safeShareUrl = escapeHtml(shareUrl);
+    const safePngUrl = escapeHtml(pngUrl);
     win.document.write(
-      `<!doctype html><html><head><title>${target.title} QR</title><style>body{font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;color:#0F172A}img{width:280px;height:280px;border:1px solid #E2E8F0;border-radius:12px;padding:12px}p{margin-top:14px;font-weight:700;font-size:15px}small{color:#64748B;font-size:12px;margin-top:4px}</style></head><body><img src="${pngUrl}" alt="QR Code"/><p>${caption}</p><small>${shareUrl}</small><script>window.onload=function(){window.print()}</script></body></html>`
+      `<!doctype html><html><head><title>${safeTitle} QR</title><style>body{font-family:'DM Sans',system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;color:#0F172A}img{width:280px;height:280px;border:1px solid #E2E8F0;border-radius:6px;padding:12px}p{margin-top:14px;font-weight:700;font-size:15px}small{color:#5A657D;font-size:12px;margin-top:4px}</style></head><body><img src="${safePngUrl}" alt="QR Code"/><p>${safeCaption}</p><small>${safeShareUrl}</small><script>window.onload=function(){window.print()}</script></body></html>`
     );
     win.document.close();
   };
@@ -159,11 +173,11 @@ export const QrStudioTab: React.FC<QrStudioTabProps> = ({
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-[210px_1fr] gap-4 items-center p-4 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]">
-        <div className="relative mx-auto w-48 h-48 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] p-2.5 flex items-center justify-center shadow-xs">
+        <div className="relative mx-auto w-48 h-48 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] p-2.5 flex items-center justify-center shadow-sm">
           {pngUrl ? (
             <img src={pngUrl} alt="Scannable Share QR Code" className="w-full h-full object-contain" />
           ) : (
-            <div className="w-full h-full bg-slate-100 rounded animate-pulse" />
+            <div className="w-full h-full rounded fv-shimmer" />
           )}
           {showBadge && pngUrl && (
             <div
@@ -231,7 +245,7 @@ export const QrStudioTab: React.FC<QrStudioTabProps> = ({
         <button
           type="button"
           onClick={handleDownloadPng}
-          className="px-3 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
+          className="px-3 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition"
         >
           <Download className="w-3.5 h-3.5" />
           <span>PNG (1024px)</span>

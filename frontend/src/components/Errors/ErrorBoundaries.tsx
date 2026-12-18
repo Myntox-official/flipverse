@@ -45,7 +45,7 @@ export class RootErrorBoundary extends React.Component<BoundaryProps, BoundarySt
         aria-live="assertive"
         className="min-h-screen bg-[#EDF1F5] text-[#0A1128] flex items-center justify-center p-4"
       >
-        <div className="max-w-lg w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl shadow-sm p-8 text-center space-y-5">
+        <div className="max-w-lg w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg shadow-sm p-8 text-center space-y-5">
           <div className="w-14 h-14 mx-auto rounded-lg bg-[#E0E8FF] border border-[#0145F2]/20 text-[#0145F2] flex items-center justify-center">
             <ShieldAlert className="w-7 h-7" />
           </div>
@@ -122,7 +122,7 @@ export class FeatureErrorBoundary extends React.Component<BoundaryProps, Boundar
     const err = this.state.error;
     return (
       <div role="alert" aria-live="polite" className="max-w-2xl mx-auto my-10 px-4">
-        <div className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl p-6 sm:p-8 space-y-4 shadow-sm">
+        <div className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-6 sm:p-8 space-y-4 shadow-sm">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
               <AlertTriangle className="w-5 h-5" />

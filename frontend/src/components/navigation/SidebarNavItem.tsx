@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
+import { POPOVER_SPRING } from '../../lib/motion';
 import {
   useAnimatedIcon,
   type AnimatedIconHandle,
@@ -54,7 +55,7 @@ export const SidebarNavItem = React.memo(function SidebarNavItem({
           transition={
             prefersReduced
               ? { duration: 0 }
-              : { type: 'spring', stiffness: 420, damping: 32 }
+              : POPOVER_SPRING
           }
           className="absolute inset-0 rounded-lg bg-[#0145F2]/[0.09] ring-1 ring-[#0145F2]/20"
           aria-hidden="true"
@@ -67,7 +68,7 @@ export const SidebarNavItem = React.memo(function SidebarNavItem({
           transition={
             prefersReduced
               ? { duration: 0 }
-              : { type: 'spring', stiffness: 420, damping: 32 }
+              : POPOVER_SPRING
           }
           className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#0145F2]"
           aria-hidden="true"
@@ -89,7 +90,7 @@ export const SidebarNavItem = React.memo(function SidebarNavItem({
 
       {!collapsed && typeof badge === 'number' && (
         <span
-          className={`relative z-10 rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+          className={`relative z-10 rounded-md px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
             active
               ? 'bg-[#0145F2] text-[#FFFFFF]'
               : 'bg-slate-100 text-slate-600 group-hover:bg-slate-200/70'
@@ -101,7 +102,7 @@ export const SidebarNavItem = React.memo(function SidebarNavItem({
 
       {collapsed && typeof badge === 'number' && badge > 0 && (
         <span
-          className={`absolute -top-1 -right-1 z-20 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-extrabold tabular-nums flex items-center justify-center border border-[#FFFFFF] ${
+          className={`absolute -top-1 -right-1 z-20 min-w-[16px] h-4 px-1 rounded-md text-[9px] font-extrabold tabular-nums flex items-center justify-center border border-[#FFFFFF] ${
             active ? 'bg-[#0F172A] text-[#FFFFFF]' : 'bg-[#0145F2] text-[#FFFFFF]'
           }`}
         >

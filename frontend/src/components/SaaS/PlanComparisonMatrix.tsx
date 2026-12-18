@@ -25,14 +25,14 @@ const CellContent: React.FC<{ value: ComparisonCellValue; highlighted?: boolean 
         )}
         aria-label="Included"
       >
-        <Check className="w-3.5 h-3.5" strokeWidth={2.25} />
+        <Check className="w-3.5 h-3.5" strokeWidth={1.75} />
       </span>
     ) : (
       <span
         className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#F8FAFC] text-[#94A3B8]"
         aria-label="Not included"
       >
-        <Minus className="w-3 h-3" strokeWidth={2} />
+        <Minus className="w-3 h-3" strokeWidth={1.75} />
       </span>
     );
   }

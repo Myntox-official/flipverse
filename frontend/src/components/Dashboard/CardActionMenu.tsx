@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { POPOVER_SPRING } from '../../lib/motion';
 import { Lock } from 'lucide-react';
 import {
   AnimatedBookOpenIcon,
@@ -152,7 +153,7 @@ const DockTile: React.FC<DockTileProps> = ({
       title={tooltip}
       whileHover={reducedMotion || locked ? undefined : { y: -1.5 }}
       whileTap={reducedMotion ? undefined : { scale: 0.97 }}
-      transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+      transition={POPOVER_SPRING}
       onMouseEnter={bindParent.onMouseEnter}
       onMouseLeave={bindParent.onMouseLeave}
       onFocus={bindParent.onFocus}
@@ -173,7 +174,7 @@ const DockTile: React.FC<DockTileProps> = ({
           className="absolute top-1.5 right-1.5 inline-flex items-center justify-center text-[#94A3B8]"
           aria-hidden="true"
         >
-          <Lock className="w-2.5 h-2.5" strokeWidth={2} />
+          <Lock className="w-2.5 h-2.5" strokeWidth={1.75} />
         </span>
       )}
       <span className="shrink-0">{renderIcon(iconRef)}</span>
@@ -255,7 +256,7 @@ const SecondaryRow: React.FC<SecondaryRowProps> = ({
           transition={
             reducedMotion
               ? { duration: 0.08 }
-              : { type: 'spring', stiffness: 460, damping: 32 }
+              : POPOVER_SPRING
           }
           className={cn(
             'absolute inset-0 -z-10 rounded-md',
@@ -320,7 +321,7 @@ const FooterButton: React.FC<FooterButtonProps> = ({
         'h-8 px-2.5 rounded-md flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] focus-visible:ring-inset',
         danger
-          ? 'text-[#E11D48] hover:bg-rose-50 hover:text-rose-700 focus-visible:bg-rose-50'
+          ? 'text-[#BE123C] hover:bg-[#FFF1F2] hover:text-[#9F1239] focus-visible:bg-[#FFF1F2]'
           : active
             ? 'bg-[#0145F2]/[0.08] text-[#0145F2]'
             : 'text-[#475569] hover:bg-[#0145F2]/[0.07] hover:text-[#0145F2]'
@@ -545,7 +546,7 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
         <span
           className={cn(
             'px-1.5 py-0.5 rounded text-[10px] font-semibold tabular-nums',
-            atLimit ? 'bg-rose-50 text-rose-700' : 'bg-[#0145F2]/10 text-[#0145F2]'
+            atLimit ? 'bg-[#FFF1F2] text-[#BE123C]' : 'bg-[#0145F2]/10 text-[#0145F2]'
           )}
         >
           {dailyShareUsageText}
@@ -593,7 +594,7 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
           transition={
             prefersReduced
               ? { duration: 0.1 }
-              : { type: 'spring', stiffness: 420, damping: 28, mass: 0.7 }
+              : POPOVER_SPRING
           }
           style={{
             position: 'fixed',
@@ -604,7 +605,7 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
           }}
           className={cn(
             'z-50 overflow-y-auto rounded-lg border border-[#E2E8F0] bg-[#FFFFFF]',
-            'shadow-[0_12px_32px_-6px_rgba(15,23,42,0.12),0_4px_12px_-4px_rgba(15,23,42,0.06)]',
+            'shadow-popover',
             coords.placement === 'top' ? 'origin-bottom-right' : 'origin-top-right'
           )}
         >
@@ -620,7 +621,7 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
               {statusMeta && (
                 <span
                   className={cn(
-                    'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10px] font-semibold shrink-0',
+                    'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] font-semibold shrink-0',
                     statusMeta.pillClass
                   )}
                 >
@@ -713,7 +714,7 @@ export const CardActionMenu: React.FC<CardActionMenuProps> = ({
                   onHoverChange={setHoveredRowId}
                   buttonRef={nextRef()}
                   badge={
-                    <span className="max-w-[82px] truncate px-1.5 py-0.5 rounded bg-slate-100/90 text-[11px] font-medium text-slate-400">
+                    <span className="max-w-[82px] truncate px-1.5 py-0.5 rounded bg-slate-100/90 text-[11px] font-medium text-[#5A657D]">
                       {folderName || 'Unfiled'}
                     </span>
                   }

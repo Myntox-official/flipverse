@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { AnimatePresence, m } from 'motion/react';
 import {
   Sparkles, MessageSquare, FileText, Clock, BookOpen,
   Lightbulb, Copy, Check, Send, X, RefreshCw,
@@ -7,6 +8,7 @@ import {
 } from 'lucide-react';
 import { Flipbook } from '../../types';
 import { authFetch } from '../../services/rbacApi';
+import { DRAWER_SPRING } from '../../lib/motion';
 
 export interface AiDrawerProps {
   isOpen: boolean;
@@ -168,24 +170,31 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
     setMessages([]);
   };
 
-  if (!isOpen) {
-    return null;
-  }
-
   return (
-    <>
+    <AnimatePresence>
+      {isOpen && (
+        <>
+          <m.div
+            key="ai-drawer-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 bg-[#0A1128]/20 backdrop-blur-sm z-50 no-print"
+            onClick={onClose}
+            aria-hidden="true"
+          />
 
-      <div
-        className="fixed inset-0 bg-[#0A1128]/20 backdrop-blur-sm z-50 transition-opacity duration-300 no-print"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      <aside
-        className="fixed top-0 right-0 bottom-0 w-full sm:w-[440px] max-w-full z-50 bg-[#FFFFFF] border-l border-[#DCE3EC] shadow-card flex flex-col text-[#0A1128] transition-transform duration-300 ease-in-out animate-in slide-in-from-right no-print"
-        role="dialog"
-        aria-label="AI Publication Assistant"
-      >
+          <m.aside
+            key="ai-drawer-panel"
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={DRAWER_SPRING}
+            className="fixed top-0 right-0 bottom-0 w-full sm:w-[440px] max-w-full z-50 bg-[#FFFFFF] border-l border-[#DCE3EC] shadow-card flex flex-col text-[#0A1128] no-print"
+            role="dialog"
+            aria-label="AI Publication Assistant"
+          >
 
         <div className="flex items-center justify-between p-4 border-b border-[#DCE3EC] bg-[#EDF1F5]">
           <div className="flex items-center gap-3">
@@ -207,6 +216,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={onClose}
             className="text-[#5A657D] hover:text-[#0A1128] bg-[#FFFFFF] hover:bg-[#E0E8FF] border border-[#DCE3EC] p-2 rounded-lg transition"
             aria-label="Close AI Drawer"
@@ -218,6 +228,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
         <div className="px-4 pt-3 pb-2 bg-[#EDF1F5]">
           <div className="grid grid-cols-2 p-1 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg">
             <button
+              type="button"
               onClick={() => setActiveTab('summary')}
               className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition ${
                 activeTab === 'summary'
@@ -229,6 +240,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
               Summary & Takeaways
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab('qa')}
               className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition ${
                 activeTab === 'qa'
@@ -303,6 +315,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                       Executive Summary
                     </span>
                     <button
+                      type="button"
                       onClick={handleCopySummary}
                       className="text-xs text-[#5A657D] hover:text-[#0145F2] flex items-center gap-1 bg-[#FFFFFF] hover:bg-[#E0E8FF] border border-[#DCE3EC] px-2 py-1 rounded-lg transition"
                       title="Copy summary to clipboard"
@@ -347,6 +360,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
 
                 <div className="pt-2 flex justify-end">
                   <button
+                    type="button"
                     onClick={generateSummary}
                     className="text-xs text-[#0A1128] hover:text-[#0145F2] flex items-center gap-1.5 bg-[#EDF1F5] hover:bg-[#E0E8FF] border border-[#DCE3EC] px-3 py-1.5 rounded-lg transition"
                   >
@@ -357,9 +371,10 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
               </>
             ) : summaryError ? (
               <div className="text-center py-10 space-y-3">
-                <AlertCircle className="w-8 h-8 text-red-700 mx-auto" />
-                <p className="text-xs font-medium text-red-700">{summaryError}</p>
+                <AlertCircle className="w-8 h-8 text-[#BE123C] mx-auto" />
+                <p className="text-xs font-medium text-[#BE123C]">{summaryError}</p>
                 <button
+                  type="button"
                   onClick={generateSummary}
                   className="px-4 py-2 bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] rounded-lg text-xs font-semibold shadow-card transition"
                 >
@@ -371,6 +386,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                 <AlertCircle className="w-8 h-8 text-[#5A657D] mx-auto" />
                 <p className="text-xs text-[#5A657D]">No summary generated yet.</p>
                 <button
+                  type="button"
                   onClick={generateSummary}
                   className="px-4 py-2 bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] rounded-lg text-xs font-semibold shadow-card transition"
                 >
@@ -404,6 +420,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                     <div className="space-y-1.5">
                       {suggestedPrompts.map((prompt, idx) => (
                         <button
+                          type="button"
                           key={idx}
                           onClick={() => handleSendMessage(prompt)}
                           className="w-full text-left p-2.5 rounded-lg bg-[#EDF1F5] hover:bg-[#E0E8FF] border border-[#DCE3EC] hover:border-[#0145F2]/40 text-xs text-[#0A1128] transition flex items-center justify-between group"
@@ -450,6 +467,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                           <span className="text-[10px] text-[#5A657D] font-medium mr-1">Cited Pages:</span>
                           {msg.relevantPages.map(pageNum => (
                             <button
+                              type="button"
                               key={pageNum}
                               onClick={() => onNavigateToPage?.(pageNum)}
                               className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-[#E0E8FF] text-[#0145F2] hover:bg-[#0145F2] hover:text-[#FFFFFF] transition flex items-center gap-1"
@@ -474,7 +492,7 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
               )}
 
               {chatError && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
+                <div className="p-3 rounded-lg bg-[#FFF1F2] border border-[#FECDD3] text-xs text-[#BE123C] font-medium">
                   {chatError}
                 </div>
               )}
@@ -489,8 +507,9 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
                     Press Enter to send
                   </span>
                   <button
+                    type="button"
                     onClick={handleClearChat}
-                    className="text-[10px] text-[#5A657D] hover:text-red-700 flex items-center gap-1 transition"
+                    className="text-[10px] text-[#5A657D] hover:text-[#BE123C] flex items-center gap-1 transition"
                   >
                     <Trash2 className="w-3 h-3" />
                     Clear chat
@@ -526,8 +545,10 @@ export const AiDrawer: React.FC<AiDrawerProps> = ({
             </div>
           </div>
         )}
-      </aside>
-    </>
+          </m.aside>
+        </>
+      )}
+    </AnimatePresence>
   );
 };
 

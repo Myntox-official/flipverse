@@ -231,8 +231,8 @@ export const NaturalPageTurnCanvas = forwardRef<NaturalPageTurnHandle, NaturalPa
           if (pageUrls.length > 0 && pageIndex >= pageUrls.length) {
             ctx.fillStyle = '#EDF1F5';
             ctx.fillRect(x, y, w, h);
-            ctx.fillStyle = '#64748B';
-            ctx.font = '600 12px Inter, system-ui, sans-serif';
+            ctx.fillStyle = '#5A657D';
+            ctx.font = '600 12px "DM Sans", system-ui, sans-serif';
             ctx.textAlign = 'center';
             ctx.fillText('End of Publication', x + w / 2, y + h / 2);
           }
@@ -243,8 +243,8 @@ export const NaturalPageTurnCanvas = forwardRef<NaturalPageTurnHandle, NaturalPa
         if (meta?.isBlank) {
           ctx.fillStyle = '#FFFFFF';
           ctx.fillRect(x, y, w, h);
-          ctx.fillStyle = '#64748B';
-          ctx.font = '600 12px Inter, system-ui, sans-serif';
+          ctx.fillStyle = '#5A657D';
+          ctx.font = '600 12px "DM Sans", system-ui, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText(meta.label || `Page ${pageIndex + 1}`, x + w / 2, y + h / 2);
           return;
@@ -877,7 +877,7 @@ export const NaturalPageTurnCanvas = forwardRef<NaturalPageTurnHandle, NaturalPa
           onPointerDown={handlePointerDown}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
-          className="h-full w-full block rounded-[6px] touch-none cursor-grab active:cursor-grabbing"
+          className="h-full w-full block rounded-[4px] touch-none cursor-grab active:cursor-grabbing"
         />
       </div>
     );

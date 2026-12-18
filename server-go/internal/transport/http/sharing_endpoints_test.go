@@ -286,4 +286,8 @@ func TestConcurrentPublishSettingsAndSharesRace(t *testing.T) {
 	if len(finalBook.Pages) != 1 {
 		t.Fatalf("expected Pages preserved after PatchPublishSettings, got %+v", finalBook.Pages)
 	}
+	nav, ok := finalBook.Settings["navigation"].(map[string]any)
+	if !ok || nav == nil {
+		t.Fatalf("expected Settings.navigation initialized after PatchPublishSettings, got %+v", finalBook.Settings)
+	}
 }

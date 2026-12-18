@@ -16,9 +16,9 @@ export const flipverseClerkAppearance: ClerkAppearance = {
     colorBorder: '#DCE3EC',
     colorRing: 'rgba(1, 69, 242, 0.14)',
     colorShadow: 'rgba(10, 17, 40, 0.04)',
-    colorDanger: '#B91C1C',
-    borderRadius: '0.5rem',
-    fontFamily: 'Inter, system-ui, -apple-system, sans-serif'
+    colorDanger: '#BE123C',
+    borderRadius: '0.375rem',
+    fontFamily: "'DM Sans', system-ui, -apple-system, sans-serif"
   },
   options: {
     elevation: 'flush',
@@ -57,9 +57,9 @@ export const flipverseClerkAppearance: ClerkAppearance = {
     formButtonPrimaryIcon: 'hidden',
     formButtonReset: 'text-xs font-semibold text-[#0145F2] hover:text-[#0035C0]',
     formFieldErrorText:
-      'mt-1.5 text-xs font-medium bg-red-50 text-red-700 border border-red-200 rounded-lg px-2.5 py-1.5',
-    alert: 'bg-red-50 text-red-700 border border-red-200 rounded-lg px-3.5 py-2.5 text-xs font-medium',
-    alertText: 'text-red-700 text-xs font-medium',
+      'mt-1.5 text-xs font-medium bg-[#FFF1F2] text-[#BE123C] border border-[#FECDD3] rounded-lg px-2.5 py-1.5',
+    alert: 'bg-[#FFF1F2] text-[#BE123C] border border-[#FECDD3] rounded-lg px-3.5 py-2.5 text-xs font-medium',
+    alertText: 'text-[#BE123C] text-xs font-medium',
     identityPreview: '!rounded-lg !border !border-[#DCE3EC] !bg-[#EDF1F5] px-3.5 py-2.5 !shadow-none',
     identityPreviewText: 'text-sm font-medium text-[#0A1128]',
     identityPreviewEditButton: 'text-xs font-semibold text-[#0145F2] hover:text-[#0035C0]',

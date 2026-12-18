@@ -27,9 +27,9 @@ export const BillingDunningBanner: React.FC<BillingDunningBannerProps> = ({
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 text-amber-900 text-xs sm:text-sm font-medium">
           {isPending ? (
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0" />
           ) : (
-            <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+            <Lock className="w-4 h-4 text-[#B45309] shrink-0" />
           )}
           <span>
             {isPending

@@ -325,6 +325,82 @@ func TestSecurityHardeningControls(t *testing.T) {
 	}
 	_ = fbRepo
 
+	// Non-admin cannot self-provision Enterprise or flush global analytics
+	provReq := httptest.NewRequest(http.MethodPost, "/api/workspaces/provision-billing", bytes.NewBufferString(`{"plan":"enterprise","organizationName":"Free Upgrade"}`))
+	provReq.Header.Set("Authorization", "Bearer "+tokA)
+	provReq.Header.Set("Content-Type", "application/json")
+	provRec := httptest.NewRecorder()
+	router.ServeHTTP(provRec, provReq)
+	if provRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-admin provision-billing, got %d: %s", provRec.Code, provRec.Body.String())
+	}
+
+	flushNonAdmin := httptest.NewRequest(http.MethodPost, "/api/analytics/flush", nil)
+	flushNonAdmin.Header.Set("Authorization", "Bearer "+tokA)
+	flushNonAdminRec := httptest.NewRecorder()
+	router.ServeHTTP(flushNonAdminRec, flushNonAdmin)
+	if flushNonAdminRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-admin analytics flush, got %d", flushNonAdminRec.Code)
+	}
+	flushAdmin := httptest.NewRequest(http.MethodPost, "/api/analytics/flush", nil)
+	flushAdmin.Header.Set("Authorization", "Bearer "+tokAdmin)
+	flushAdminRec := httptest.NewRecorder()
+	router.ServeHTTP(flushAdminRec, flushAdmin)
+	if flushAdminRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for admin analytics flush, got %d", flushAdminRec.Code)
+	}
+
+	// Cross-tenant objectKey / coverKey rejected on upload complete and organize
+	badComplete := httptest.NewRequest(http.MethodPost, "/api/ebooks/uploads/complete", bytes.NewBufferString(`{"ebookId":"`+created.ID+`","objectKey":"tenants/user_alpha/uploads/secret.pdf","filename":"steal.pdf","sizeBytes":1024}`))
+	badComplete.Header.Set("Authorization", "Bearer "+tokB)
+	badCompleteRec := httptest.NewRecorder()
+	router.ServeHTTP(badCompleteRec, badComplete)
+	if badCompleteRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-tenant objectKey complete, got %d: %s", badCompleteRec.Code, badCompleteRec.Body.String())
+	}
+
+	badOrg := httptest.NewRequest(http.MethodPatch, "/api/ebooks/"+created.ID+"/organize", bytes.NewBufferString(`{"coverKey":"tenants/user_beta/media/evil.png"}`))
+	badOrg.Header.Set("Authorization", "Bearer "+tokA)
+	badOrgRec := httptest.NewRecorder()
+	router.ServeHTTP(badOrgRec, badOrg)
+	if badOrgRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-tenant coverKey organize, got %d: %s", badOrgRec.Code, badOrgRec.Body.String())
+	}
+
+	// Non-live Clerk client without ClerkIssuerURL also rejects wildcard *.clerk.accounts.dev
+	devClient := clerk.NewClient(config.Config{
+		Env:            "development",
+		ClerkSecretKey: "sk_test_devkey",
+	})
+	if _, ok := devClient.VerifyToken(t.Context(), tokA); ok {
+		t.Fatalf("expected sk_test_ client without ClerkIssuerURL to reject wildcard clerk.accounts.dev token")
+	}
+
+	// Origin sanitizer strips CSP directive injection payloads and CGNAT IP is rejected
+	if _, ok := util.NormalizeOrigin("https://docs.flipverse.app; script-src 'unsafe-inline'"); ok {
+		t.Fatalf("expected CSP injection origin to be rejected")
+	}
+	if err := util.ValidateOutboundURL("https://100.64.0.1/hook", true); err == nil {
+		t.Fatalf("expected CGNAT SSRF target to be rejected")
+	}
+
+	// Untrusted public peer cannot spoof CF-Connecting-IP / X-Forwarded-For
+	spoofReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	spoofReq.RemoteAddr = "198.51.100.42:5555"
+	spoofReq.Header.Set("CF-Connecting-IP", "1.2.3.4")
+	spoofReq.Header.Set("X-Forwarded-For", "5.6.7.8")
+	if got := util.ClientIP(spoofReq); got != "198.51.100.42" {
+		t.Fatalf("expected public peer IP 198.51.100.42 instead of spoofed header, got %q", got)
+	}
+
+	// Private flipbook rejects unauthenticated reader-input submissions
+	badReaderIn := httptest.NewRequest(http.MethodPost, "/api/flipbooks/"+created.ID+"/reader-inputs", bytes.NewBufferString(`{"note":"spam"}`))
+	badReaderInRec := httptest.NewRecorder()
+	router.ServeHTTP(badReaderInRec, badReaderIn)
+	if badReaderInRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unauthenticated reader-input on private book, got %d", badReaderInRec.Code)
+	}
+
 	// Goroutine leak check after concurrent request burst
 	runtime.GC()
 	before := runtime.NumGoroutine()

@@ -22,15 +22,21 @@ import {
   NotFoundPage,
   SystemBanners
 } from '@/components/Errors/ErrorPages';
-import {
-  useProfile,
-  useRbacContext,
-  AuthModal,
-  ProtectedRoute,
-  AccountPrivacyPanel,
-  SignInPage,
-  SignUpPage
-} from '@/features/auth';
+import { useRbacContext } from '@/features/auth/hooks/useRbacContext';
+import { ProtectedRoute } from '@/features/auth/components/ProtectedRoute';
+
+const AuthModal = lazy(() =>
+  import('@/features/auth/components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const AccountPrivacyPanel = lazy(() =>
+  import('@/features/auth/components/AccountPrivacyPanel').then((m) => ({ default: m.AccountPrivacyPanel }))
+);
+const SignInPage = lazy(() =>
+  import('@/features/auth/pages/SignInPage').then((m) => ({ default: m.SignInPage }))
+);
+const SignUpPage = lazy(() =>
+  import('@/features/auth/pages/SignUpPage').then((m) => ({ default: m.SignUpPage }))
+);
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { FeedbackProvider } from '@/components/feedback/FeedbackProvider';
 import { EditorSkeleton, ViewerSkeleton } from '@/components/ui/Skeletons';
@@ -192,6 +198,7 @@ export function App() {
     embedded?: boolean;
   } | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
+  const [authModalMounted, setAuthModalMounted] = useState<boolean>(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
 
   const initialCachedBooks = useMemo(() => getCachedFlipbooks(), []);
@@ -209,9 +216,29 @@ export function App() {
     currentVersion?: number;
   } | null>(null);
 
+  const initialPathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const isInitialDeepLink =
+    initialPathname.startsWith('/view/') ||
+    initialPathname.startsWith('/embed/') ||
+    initialPathname.startsWith('/editor/') ||
+    initialPathname === APP_ROUTES.INVITE_ACCEPT;
+
+  const viewNeedsEbooksList =
+    (currentView === 'landing' && !isInitialDeepLink) ||
+    currentView === 'dashboard' ||
+    currentView === 'analytics' ||
+    currentView === '3d-book';
+
+  const viewNeedsPlans =
+    currentView === 'landing' ||
+    currentView === 'dashboard' ||
+    currentView === 'pricing' ||
+    currentView === 'billing' ||
+    currentView === 'account';
+
   const ebooksQuery = useQuery({
     queryKey: queryKeys.ebooks.list(scopeKey),
-    enabled: authLoaded,
+    enabled: authLoaded && viewNeedsEbooksList,
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,
     placeholderData: () => {
@@ -225,6 +252,7 @@ export function App() {
 
   const plansQuery = useQuery<Record<PlanTier, PlanLimits>>({
     queryKey: queryKeys.plans.all,
+    enabled: viewNeedsPlans,
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
     placeholderData: () => getCachedPlans() ?? undefined,
@@ -236,6 +264,17 @@ export function App() {
   });
 
   const flipbooks = useMemo(() => ebooksQuery.data ?? [], [ebooksQuery.data]);
+  const flipbooksRef = useRef<Flipbook[]>(flipbooks);
+  const currentViewRef = useRef<AppView>(currentView);
+  const recordedViewKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    flipbooksRef.current = flipbooks;
+  }, [flipbooks]);
+
+  useEffect(() => {
+    currentViewRef.current = currentView;
+  }, [currentView]);
   const plans = plansQuery.data ?? null;
   const isLoading = ebooksQuery.isPending && !ebooksQuery.data;
   const flipbooksError = ebooksQuery.isError
@@ -292,6 +331,7 @@ export function App() {
 
   const openAuthModal = (mode: AuthModalMode = 'signin') => {
     setAuthModalMode(mode);
+    setAuthModalMounted(true);
     setAuthModalOpen(true);
   };
 
@@ -313,20 +353,115 @@ export function App() {
     }
   };
 
+  const syncRouteForLocation = useCallback(async (path: string, search: string) => {
+    if (path.startsWith('/view/')) {
+      const id = decodeURIComponent(path.replace('/view/', ''));
+      let match: Flipbook | null = flipbooksRef.current.find((f) => f.id === id || f.slug === id) || null;
+      if (!match) {
+        try {
+          match = await queryClient.fetchQuery({
+            queryKey: queryKeys.ebooks.detail(id),
+            staleTime: 60 * 1000,
+            queryFn: () => api.getFlipbookById(id)
+          });
+        } catch (err: unknown) {
+          const apiErr = err instanceof ApiRequestError ? err : null;
+          setDirectAccessError({
+            status: apiErr?.status,
+            code: apiErr?.code,
+            message: err instanceof Error ? err.message : 'Unable to access this publication.',
+            returnToPath: path,
+            embedded: false
+          });
+          setCurrentView('viewer');
+        }
+      }
+      if (match) {
+        setDirectAccessError(null);
+        setActiveFlipbook(match);
+        setCurrentView('viewer');
+        const viewKey = `${path}:${match.id}`;
+        if (recordedViewKeyRef.current !== viewKey) {
+          recordedViewKeyRef.current = viewKey;
+          api.recordAnalytics({ flipbookId: match.id, event: 'view' }).catch(() => {});
+        }
+      }
+    } else if (path.startsWith('/embed/')) {
+      const id = decodeURIComponent(path.replace('/embed/', ''));
+      let match: Flipbook | null = flipbooksRef.current.find((f) => f.id === id || f.slug === id) || null;
+      if (!match) {
+        try {
+          match = await queryClient.fetchQuery({
+            queryKey: queryKeys.ebooks.detail(id),
+            staleTime: 60 * 1000,
+            queryFn: () => api.getFlipbookById(id)
+          });
+        } catch (err: unknown) {
+          const apiErr = err instanceof ApiRequestError ? err : null;
+          setDirectAccessError({
+            status: apiErr?.status,
+            code: apiErr?.code,
+            message: err instanceof Error ? err.message : 'Unable to embed this publication.',
+            returnToPath: path + search,
+            embedded: true
+          });
+          setCurrentView('embed');
+        }
+      }
+      if (match) {
+        setDirectAccessError(null);
+        setActiveFlipbook(match);
+        setCurrentView('embed');
+        const viewKey = `${path}:${match.id}`;
+        if (recordedViewKeyRef.current !== viewKey) {
+          recordedViewKeyRef.current = viewKey;
+          api.recordAnalytics({ flipbookId: match.id, event: 'view' }).catch(() => {});
+        }
+      }
+    } else if (path.startsWith('/editor/')) {
+      const id = path.replace('/editor/', '');
+      let match: Flipbook | null = flipbooksRef.current.find((f) => f.id === id || f.slug === id) || null;
+      if (!match) {
+        match = await queryClient
+          .fetchQuery({
+            queryKey: queryKeys.ebooks.detail(id),
+            staleTime: 60 * 1000,
+            queryFn: () => api.getFlipbookById(id)
+          })
+          .catch(() => null);
+      }
+      if (match) {
+        setActiveFlipbook(match);
+        setCurrentView('editor');
+      }
+    } else if (path.startsWith('/3d-book') || path.startsWith('/interactive-book')) {
+      setCurrentView('3d-book');
+    } else if (path.startsWith('/sign-in')) {
+      setCurrentView('signin');
+    } else if (path.startsWith('/sign-up')) {
+      setCurrentView('signup');
+    } else {
+      const classified = classifyPathToView(path);
+      if (classified !== 'landing') {
+        setCurrentView(classified);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     if (authLoaded && !isSignedIn) {
       setActiveAnalyticsId(null);
       setPublishingFlipbook(null);
-      if (['dashboard', 'editor', 'analytics', 'account'].includes(currentView)) {
+      if (['dashboard', 'editor', 'analytics', 'account'].includes(currentViewRef.current)) {
         setActiveFlipbook(null);
         setCurrentView('landing');
       }
       return;
     }
-    if (isSignedIn && authModalOpen) {
+    if (isSignedIn) {
       setAuthModalOpen(false);
     }
-    if (isSignedIn && (currentView === 'signin' || currentView === 'signup')) {
+    if (isSignedIn && (currentViewRef.current === 'signin' || currentViewRef.current === 'signup')) {
       const params = new URLSearchParams(window.location.search);
       const returnTo = params.get('returnTo');
       const shareMatch = returnTo ? parseShareTokenFromPath(returnTo.split('?')[0], returnTo.includes('?') ? `?${returnTo.split('?')[1]}` : '') : null;
@@ -339,7 +474,8 @@ export function App() {
       } else if (returnTo && (returnTo.startsWith('/view/') || returnTo.startsWith('/embed/'))) {
         setDirectAccessError(null);
         window.history.replaceState(null, '', returnTo);
-        void ebooksQuery.refetch();
+        const [rtPath, rtQuery] = returnTo.split('?');
+        void syncRouteForLocation(rtPath, rtQuery ? `?${rtQuery}` : '');
       } else if (returnTo && returnTo.startsWith(APP_ROUTES.PRICING)) {
         setCurrentView('pricing');
         window.history.replaceState(null, '', returnTo);
@@ -348,7 +484,7 @@ export function App() {
         window.history.replaceState(null, '', APP_ROUTES.DASHBOARD);
       }
     }
-  }, [authLoaded, isSignedIn, authModalOpen, currentView]);
+  }, [authLoaded, isSignedIn, syncRouteForLocation]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -361,7 +497,7 @@ export function App() {
         setCurrentView('read');
       } else if (path.startsWith('/view/')) {
         const id = path.slice('/view/'.length);
-        const match = flipbooks.find(f => f.id === id || f.slug === id);
+        const match = flipbooksRef.current.find(f => f.id === id || f.slug === id);
         if (match) {
           setDirectAccessError(null);
           setActiveFlipbook(match);
@@ -369,7 +505,7 @@ export function App() {
         }
       } else if (path.startsWith('/embed/')) {
         const id = path.slice('/embed/'.length);
-        const match = flipbooks.find(f => f.id === id || f.slug === id);
+        const match = flipbooksRef.current.find(f => f.id === id || f.slug === id);
         if (match) {
           setDirectAccessError(null);
           setActiveFlipbook(match);
@@ -377,7 +513,7 @@ export function App() {
         }
       } else if (path.startsWith('/editor/')) {
         const id = path.slice('/editor/'.length);
-        const match = flipbooks.find(f => f.id === id || f.slug === id);
+        const match = flipbooksRef.current.find(f => f.id === id || f.slug === id);
         if (match) {
           setActiveFlipbook(match);
           setCurrentView('editor');
@@ -408,7 +544,7 @@ export function App() {
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [isSignedIn, flipbooks]);
+  }, [isSignedIn]);
 
   const authenticatedUser: User | null = useMemo(() => {
     if (!isSignedIn || !profile) return null;
@@ -427,6 +563,16 @@ export function App() {
   }, [isSignedIn, profile, flipbooks.length]);
 
   useEffect(() => {
+    const path = window.location.pathname;
+    const shareMatch = parseShareTokenFromPath(path, window.location.search);
+    if (shareMatch) {
+      setActiveShareToken(shareMatch.token);
+      setIsShareEmbedded(shareMatch.embedded);
+      setDirectAccessError(null);
+      setCurrentView('read');
+      return;
+    }
+
     if (!authLoaded) return;
     if (prevOrgIdRef.current !== activeOrgId) {
       prevOrgIdRef.current = activeOrgId;
@@ -435,102 +581,8 @@ export function App() {
       setPublishingFlipbook(null);
     }
 
-    const syncDeepRoute = async () => {
-      const path = window.location.pathname;
-      const shareMatch = parseShareTokenFromPath(path, window.location.search);
-      if (shareMatch) {
-        setActiveShareToken(shareMatch.token);
-        setIsShareEmbedded(shareMatch.embedded);
-        setDirectAccessError(null);
-        setCurrentView('read');
-      } else if (path.startsWith('/view/')) {
-        const id = decodeURIComponent(path.replace('/view/', ''));
-        let match: Flipbook | null = flipbooks.find((f) => f.id === id || f.slug === id) || null;
-        if (!match) {
-          try {
-            match = await queryClient.fetchQuery({
-              queryKey: queryKeys.ebooks.detail(id),
-              staleTime: 60 * 1000,
-              queryFn: () => api.getFlipbookById(id)
-            });
-          } catch (err: unknown) {
-            const apiErr = err instanceof ApiRequestError ? err : null;
-            setDirectAccessError({
-              status: apiErr?.status,
-              code: apiErr?.code,
-              message: err instanceof Error ? err.message : 'Unable to access this publication.',
-              returnToPath: path,
-              embedded: false
-            });
-            setCurrentView('viewer');
-          }
-        }
-        if (match) {
-          setDirectAccessError(null);
-          setActiveFlipbook(match);
-          setCurrentView('viewer');
-          api.recordAnalytics({ flipbookId: match.id, event: 'view' }).catch(() => {});
-        }
-      } else if (path.startsWith('/embed/')) {
-        const id = decodeURIComponent(path.replace('/embed/', ''));
-        let match: Flipbook | null = flipbooks.find((f) => f.id === id || f.slug === id) || null;
-        if (!match) {
-          try {
-            match = await queryClient.fetchQuery({
-              queryKey: queryKeys.ebooks.detail(id),
-              staleTime: 60 * 1000,
-              queryFn: () => api.getFlipbookById(id)
-            });
-          } catch (err: unknown) {
-            const apiErr = err instanceof ApiRequestError ? err : null;
-            setDirectAccessError({
-              status: apiErr?.status,
-              code: apiErr?.code,
-              message: err instanceof Error ? err.message : 'Unable to embed this publication.',
-              returnToPath: path + window.location.search,
-              embedded: true
-            });
-            setCurrentView('embed');
-          }
-        }
-        if (match) {
-          setDirectAccessError(null);
-          setActiveFlipbook(match);
-          setCurrentView('embed');
-          api.recordAnalytics({ flipbookId: match.id, event: 'view' }).catch(() => {});
-        }
-      } else if (path.startsWith('/editor/')) {
-        const id = path.replace('/editor/', '');
-        let match: Flipbook | null = flipbooks.find((f) => f.id === id || f.slug === id) || null;
-        if (!match) {
-          match = await queryClient
-            .fetchQuery({
-              queryKey: queryKeys.ebooks.detail(id),
-              staleTime: 60 * 1000,
-              queryFn: () => api.getFlipbookById(id)
-            })
-            .catch(() => null);
-        }
-        if (match) {
-          setActiveFlipbook(match);
-          setCurrentView('editor');
-        }
-      } else if (path.startsWith('/3d-book') || path.startsWith('/interactive-book')) {
-        setCurrentView('3d-book');
-      } else if (path.startsWith('/sign-in')) {
-        setCurrentView('signin');
-      } else if (path.startsWith('/sign-up')) {
-        setCurrentView('signup');
-      } else {
-        const classified = classifyPathToView(path);
-        if (classified !== 'landing') {
-          setCurrentView(classified);
-        }
-      }
-    };
-
-    void syncDeepRoute();
-  }, [authLoaded, isSignedIn, activeOrgId, flipbooks]);
+    void syncRouteForLocation(path, window.location.search);
+  }, [authLoaded, isSignedIn, activeOrgId, syncRouteForLocation]);
 
   const handleCreateFlipbook = async (data: Partial<Flipbook>) => {
     if (!isSignedIn) {
@@ -772,12 +824,16 @@ export function App() {
         }}
       />
 
-      <AuthModal
-          isOpen={authModalOpen}
-          mode={authModalMode}
-          onClose={() => setAuthModalOpen(false)}
-          onSwitchMode={setAuthModalMode}
-        />
+      {authModalMounted && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={authModalOpen}
+            mode={authModalMode}
+            onClose={() => setAuthModalOpen(false)}
+            onSwitchMode={setAuthModalMode}
+          />
+        </Suspense>
+      )}
       </Suspense>
     );
   }
@@ -802,19 +858,23 @@ export function App() {
 
   if (currentView === 'signin') {
     return (
-      <SignInPage
-        onBackHome={navigateHome}
-        onSwitchToSignUp={() => navigateToAuthPage('signup')}
-      />
+      <Suspense fallback={<RouteFallback />}>
+        <SignInPage
+          onBackHome={navigateHome}
+          onSwitchToSignUp={() => navigateToAuthPage('signup')}
+        />
+      </Suspense>
     );
   }
 
   if (currentView === 'signup') {
     return (
-      <SignUpPage
-        onBackHome={navigateHome}
-        onSwitchToSignIn={() => navigateToAuthPage('signin')}
-      />
+      <Suspense fallback={<RouteFallback />}>
+        <SignUpPage
+          onBackHome={navigateHome}
+          onSwitchToSignIn={() => navigateToAuthPage('signin')}
+        />
+      </Suspense>
     );
   }
 
@@ -1101,20 +1161,22 @@ export function App() {
         {currentView === 'account' && (
           <ProtectedRoute onOpenAuth={openAuthModal}>
             <FeatureErrorBoundary featureName="Account & Privacy" onGoHome={navigateHome}>
-              <AccountPrivacyPanel
-                onBack={() => {
-                  window.history.pushState(null, '', APP_ROUTES.DASHBOARD);
-                  setCurrentView('dashboard');
-                }}
-                onOpenBilling={() => {
-                  window.history.pushState(null, '', APP_ROUTES.BILLING);
-                  setCurrentView('billing');
-                }}
-                onOpenPricing={() => {
-                  window.history.pushState(null, '', APP_ROUTES.PRICING);
-                  setCurrentView('pricing');
-                }}
-              />
+              <Suspense fallback={<RouteFallback />}>
+                <AccountPrivacyPanel
+                  onBack={() => {
+                    window.history.pushState(null, '', APP_ROUTES.DASHBOARD);
+                    setCurrentView('dashboard');
+                  }}
+                  onOpenBilling={() => {
+                    window.history.pushState(null, '', APP_ROUTES.BILLING);
+                    setCurrentView('billing');
+                  }}
+                  onOpenPricing={() => {
+                    window.history.pushState(null, '', APP_ROUTES.PRICING);
+                    setCurrentView('pricing');
+                  }}
+                />
+              </Suspense>
             </FeatureErrorBoundary>
           </ProtectedRoute>
         )}
@@ -1165,12 +1227,16 @@ export function App() {
         }}
       />
 
-      <AuthModal
-        isOpen={authModalOpen}
-        mode={authModalMode}
-        onClose={() => setAuthModalOpen(false)}
-        onSwitchMode={setAuthModalMode}
-      />
+      {authModalMounted && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={authModalOpen}
+            mode={authModalMode}
+            onClose={() => setAuthModalOpen(false)}
+            onSwitchMode={setAuthModalMode}
+          />
+        </Suspense>
+      )}
 
       {publishingFlipbook && (
         <Suspense fallback={null}>

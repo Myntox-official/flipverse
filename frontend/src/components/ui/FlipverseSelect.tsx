@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ChevronDown, Search } from 'lucide-react';
+import { POPOVER_SPRING } from '../../lib/motion';
 
 export interface FlipverseSelectOption<T extends string = string> {
   value: T;
@@ -15,6 +16,7 @@ export interface FlipverseSelectOption<T extends string = string> {
 }
 
 export interface FlipverseSelectProps<T extends string = string> {
+  id?: string;
   value: T;
   onChange: (value: T) => void;
   options: FlipverseSelectOption<T>[];
@@ -25,11 +27,15 @@ export interface FlipverseSelectProps<T extends string = string> {
   searchPlaceholder?: string;
   disabled?: boolean;
   size?: 'sm' | 'md';
+  align?: 'left' | 'right';
+  fullWidth?: boolean;
+  minMenuWidth?: number;
   ariaLabel?: string;
   className?: string;
 }
 
 export function FlipverseSelect<T extends string = string>({
+  id,
   value,
   onChange,
   options,
@@ -40,11 +46,14 @@ export function FlipverseSelect<T extends string = string>({
   searchPlaceholder = 'Filter options...',
   disabled = false,
   size = 'md',
+  align = 'left',
+  fullWidth = true,
+  minMenuWidth = 200,
   ariaLabel,
   className = ''
 }: FlipverseSelectProps<T>) {
   const instanceId = useId();
-  const listboxId = `${instanceId}-listbox`;
+  const listboxId = `${id || instanceId}-listbox`;
   const hoverPillId = `${instanceId}-hover-pill`;
 
   const prefersReduced = Boolean(useReducedMotion());
@@ -87,14 +96,15 @@ export function FlipverseSelect<T extends string = string>({
     const estimatedHeight = Math.min(300, filteredOptions.length * 44 + (searchable ? 52 : 14));
     const spaceBelow = window.innerHeight - rect.bottom;
     const flipTop = spaceBelow < Math.min(240, estimatedHeight + 16) && rect.top > estimatedHeight;
-    const width = Math.min(Math.max(rect.width, 200), window.innerWidth - 24);
-    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+    const width = Math.min(Math.max(rect.width, minMenuWidth), window.innerWidth - 24);
+    const desiredLeft = align === 'right' ? rect.right - width : rect.left;
+    const left = Math.max(12, Math.min(desiredLeft, window.innerWidth - width - 12));
     const top = flipTop
       ? Math.max(12, rect.top - estimatedHeight - gap)
       : rect.bottom + gap;
 
     setCoords({ top, left, width, placement: flipTop ? 'top' : 'bottom' });
-  }, [filteredOptions.length, searchable]);
+  }, [align, filteredOptions.length, minMenuWidth, searchable]);
 
   const closeMenu = useCallback((restoreFocus = false) => {
     setOpen(false);
@@ -257,6 +267,7 @@ export function FlipverseSelect<T extends string = string>({
     <>
       <button
         ref={triggerRef}
+        id={id}
         type="button"
         role="combobox"
         aria-haspopup="listbox"
@@ -267,9 +278,9 @@ export function FlipverseSelect<T extends string = string>({
         disabled={disabled}
         onClick={() => (open ? closeMenu(false) : openMenu())}
         onKeyDown={handleKeyDown}
-        className={`inline-flex w-full items-center justify-between gap-2 rounded-lg border bg-[#FFFFFF] text-left transition-all duration-150 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 ${heightClass} ${
+        className={`inline-flex ${fullWidth ? 'w-full' : 'w-auto'} items-center justify-between gap-2 rounded-lg border bg-[#FFFFFF] text-left transition-all duration-150 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 ${heightClass} ${
           open
-            ? 'border-[#0145F2] ring-2 ring-[#0145F2]/15 shadow-xs'
+            ? 'border-[#0145F2] ring-2 ring-[#0145F2]/15 shadow-sm'
             : 'border-[#E2E8F0] hover:border-slate-300 focus:border-[#0145F2] focus:ring-2 focus:ring-[#0145F2]/15'
         } ${className}`}
       >
@@ -284,7 +295,7 @@ export function FlipverseSelect<T extends string = string>({
           )}
           <span
             className={`truncate font-medium ${
-              selectedOption ? 'text-[#0F172A]' : 'text-slate-400'
+              selectedOption ? 'text-[#0F172A]' : 'text-[#5A657D]'
             }`}
           >
             {selectedOption?.label ?? placeholder}
@@ -301,7 +312,7 @@ export function FlipverseSelect<T extends string = string>({
           }
           className="shrink-0 text-slate-400"
         >
-          <ChevronDown className="h-4 w-4" strokeWidth={1.85} />
+          <ChevronDown className="h-4 w-4" strokeWidth={1.75} />
         </motion.span>
       </button>
 
@@ -343,9 +354,9 @@ export function FlipverseSelect<T extends string = string>({
                 transition={
                   prefersReduced
                     ? { duration: 0.1 }
-                    : { type: 'spring', stiffness: 420, damping: 28, mass: 0.7 }
+                    : POPOVER_SPRING
                 }
-                className={`fixed z-[120] rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] shadow-[0_14px_34px_-8px_rgba(15,23,42,0.14),0_4px_12px_-4px_rgba(15,23,42,0.06)] overflow-hidden ${
+                className={`fixed z-[120] rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] shadow-popover overflow-hidden ${
                   coords.placement === 'top' ? 'origin-bottom' : 'origin-top'
                 }`}
               >
@@ -362,7 +373,7 @@ export function FlipverseSelect<T extends string = string>({
                           setActiveIndex(0);
                         }}
                         placeholder={searchPlaceholder}
-                        className="h-8 w-full rounded-md border border-[#E2E8F0] bg-[#FFFFFF] pl-8 pr-2.5 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#0145F2] focus:outline-none focus:ring-2 focus:ring-[#0145F2]/15"
+                        className="h-8 w-full rounded-md border border-[#E2E8F0] bg-[#FFFFFF] pl-8 pr-2.5 text-xs text-[#0F172A] placeholder:text-[#5A657D] focus:border-[#0145F2] focus:outline-none focus:ring-2 focus:ring-[#0145F2]/15"
                       />
                     </div>
                   </div>
@@ -384,7 +395,7 @@ export function FlipverseSelect<T extends string = string>({
                         <React.Fragment key={opt.value}>
                           {showGroupHeader && (
                             <div
-                              className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 ${
+                              className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#5A657D] ${
                                 idx > 0 ? 'mt-1 border-t border-slate-100 pt-2' : ''
                               }`}
                             >
@@ -417,7 +428,7 @@ export function FlipverseSelect<T extends string = string>({
                                 transition={
                                   prefersReduced
                                     ? { duration: 0 }
-                                    : { type: 'spring', stiffness: 460, damping: 32 }
+                                    : POPOVER_SPRING
                                 }
                                 className="absolute inset-0 rounded-md bg-[#0145F2]/[0.07]"
                                 aria-hidden="true"
@@ -450,7 +461,7 @@ export function FlipverseSelect<T extends string = string>({
 
                             <span className="relative z-10 flex items-center gap-1.5 shrink-0">
                               {opt.badge && (
-                                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
                                   {opt.badge}
                                 </span>
                               )}

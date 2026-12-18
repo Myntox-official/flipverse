@@ -64,9 +64,19 @@ type completeMediaVaultReq struct {
 	Height     *int   `json:"height,omitempty"`
 }
 
-func (h *MediaVaultHandler) authorizeScope(ctx context.Context, id domain.AuthIdentity, requireEdit bool) (string, error) {
+func resolveEffectiveMediaOrgID(r *http.Request, id domain.AuthIdentity) string {
+	if hdr := strings.TrimSpace(r.Header.Get("x-org-id")); hdr != "" {
+		return hdr
+	}
+	if util.IsUUID(id.OrgID) {
+		return id.OrgID
+	}
+	return ""
+}
+
+func (h *MediaVaultHandler) authorizeScope(ctx context.Context, id domain.AuthIdentity, orgID string, requireEdit bool) (string, error) {
 	if h.authSvc != nil {
-		snap, err := h.authSvc.GetAccessSnapshot(ctx, id)
+		snap, err := h.authSvc.GetAccessSnapshot(ctx, id, orgID)
 		if err != nil {
 			return "", err
 		}
@@ -79,23 +89,27 @@ func (h *MediaVaultHandler) authorizeScope(ctx context.Context, id domain.AuthId
 		}
 	}
 
-	if id.OrgID != "" && util.IsUUID(id.OrgID) {
+	if orgID != "" {
+		if !util.IsUUID(orgID) {
+			return "", apperr.BadRequest("Invalid organization ID.")
+		}
 		conn := h.txm.Conn(ctx)
 		if conn != nil {
 			var memberRole, memberStatus string
 			if err := conn.QueryRow(ctx,
 				`SELECT role, status FROM public.workspace_members WHERE workspace_id = $1::uuid AND user_id = $2 LIMIT 1`,
-				id.OrgID, id.ClerkUserID,
-			).Scan(&memberRole, &memberStatus); err == nil {
-				if memberStatus != "active" {
-					return "", apperr.Forbidden(apperr.CodeForbidden, "Workspace membership is not active.")
-				}
-				if requireEdit && domain.Role(memberRole) == domain.RoleViewer {
-					return "", apperr.Forbidden(apperr.CodeForbidden, "Viewers have read-only access.")
-				}
+				orgID, id.ClerkUserID,
+			).Scan(&memberRole, &memberStatus); err != nil {
+				return "", apperr.Forbidden(apperr.CodeForbiddenWorkspace, "You are not a member of this organization.")
+			}
+			if memberStatus != "active" {
+				return "", apperr.Forbidden(apperr.CodeForbidden, "Workspace membership is not active.")
+			}
+			if requireEdit && domain.Role(memberRole) == domain.RoleViewer {
+				return "", apperr.Forbidden(apperr.CodeForbidden, "Viewers have read-only access.")
 			}
 		}
-		return id.OrgID, nil
+		return orgID, nil
 	}
 	return id.ClerkUserID, nil
 }
@@ -136,7 +150,8 @@ func (h *MediaVaultHandler) Presign(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	scopeID, err := h.authorizeScope(r.Context(), id, true)
+	orgID := resolveEffectiveMediaOrgID(r, id)
+	scopeID, err := h.authorizeScope(r.Context(), id, orgID, true)
 	if err != nil {
 		return err
 	}
@@ -178,7 +193,8 @@ func (h *MediaVaultHandler) Complete(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	scopeID, err := h.authorizeScope(r.Context(), id, true)
+	orgID := resolveEffectiveMediaOrgID(r, id)
+	scopeID, err := h.authorizeScope(r.Context(), id, orgID, true)
 	if err != nil {
 		return err
 	}
@@ -230,8 +246,8 @@ func (h *MediaVaultHandler) Complete(w http.ResponseWriter, r *http.Request) err
 	}
 
 	var orgPtr *string
-	if id.OrgID != "" && util.IsUUID(id.OrgID) {
-		org := id.OrgID
+	if orgID != "" && util.IsUUID(orgID) {
+		org := orgID
 		orgPtr = &org
 	}
 
@@ -265,7 +281,8 @@ func (h *MediaVaultHandler) List(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if _, err := h.authorizeScope(r.Context(), id, false); err != nil {
+	orgID := resolveEffectiveMediaOrgID(r, id)
+	if _, err := h.authorizeScope(r.Context(), id, orgID, false); err != nil {
 		return err
 	}
 
@@ -274,10 +291,6 @@ func (h *MediaVaultHandler) List(w http.ResponseWriter, r *http.Request) error {
 		if _, ok := media.Specs[kind]; !ok {
 			return apperr.BadRequest("Invalid media asset kind filter.")
 		}
-	}
-	orgID := ""
-	if id.OrgID != "" && util.IsUUID(id.OrgID) {
-		orgID = id.OrgID
 	}
 
 	assets, err := h.repo.ListByScope(r.Context(), id.ClerkUserID, orgID, kind)
@@ -300,17 +313,14 @@ func (h *MediaVaultHandler) Delete(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	if _, err := h.authorizeScope(r.Context(), id, true); err != nil {
+	orgID := resolveEffectiveMediaOrgID(r, id)
+	if _, err := h.authorizeScope(r.Context(), id, orgID, true); err != nil {
 		return err
 	}
 
 	assetID := strings.TrimSpace(chi.URLParam(r, "id"))
 	if !util.IsUUID(assetID) {
 		return apperr.BadRequest("Invalid media asset ID.")
-	}
-	orgID := ""
-	if id.OrgID != "" && util.IsUUID(id.OrgID) {
-		orgID = id.OrgID
 	}
 
 	deleted, err := h.repo.DeleteScoped(r.Context(), assetID, id.ClerkUserID, orgID)

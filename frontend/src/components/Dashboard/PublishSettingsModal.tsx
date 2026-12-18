@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'motion/react';
 import { Check, Copy, ExternalLink, Globe, Link2, Lock, Share2, Shield, X } from 'lucide-react';
 import type { Flipbook, PublishStatus, VisibilityMode } from '../../types';
 import { api } from '../../services/api';
@@ -147,7 +147,7 @@ export const PublishSettingsModal: React.FC<PublishSettingsModalProps> = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={onClose}
-            className="fixed inset-0 bg-[#0A1128]/30 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#0A1128]/30 backdrop-blur-sm"
           />
 
           <motion.div
@@ -155,7 +155,7 @@ export const PublishSettingsModal: React.FC<PublishSettingsModalProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 10 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full max-w-lg bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg shadow-[0_24px_60px_rgba(15,23,42,0.18)] overflow-hidden"
+            className="relative z-10 w-full max-w-lg bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg shadow-modal overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-[#DCE3EC] flex items-center justify-between">
               <div>
@@ -176,7 +176,7 @@ export const PublishSettingsModal: React.FC<PublishSettingsModalProps> = ({
 
             <form onSubmit={(e) => void handleSubmit(e)} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
               {error && (
-                <div className="p-3 rounded-lg bg-[#FEF2F2] border border-[#DC2626]/25 text-xs font-semibold text-[#DC2626]">
+                <div className="p-3 rounded-lg bg-[#FFF1F2] border border-[#FECDD3] text-xs font-semibold text-[#BE123C]">
                   {error}
                 </div>
               )}
@@ -266,7 +266,7 @@ export const PublishSettingsModal: React.FC<PublishSettingsModalProps> = ({
                   />
                 </div>
                 {availability !== 'published' && (
-                  <p className="text-[11px] text-[#64748B]">
+                  <p className="text-[11px] text-[#5A657D]">
                     {availability === 'draft'
                       ? 'Drafts are private to you until published.'
                       : availability === 'restricted'

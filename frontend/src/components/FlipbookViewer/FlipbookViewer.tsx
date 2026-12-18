@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { flushSync } from 'react-dom';
+import { AnimatePresence, m } from 'motion/react';
 import {
   ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Maximize2, Minimize2,
   Volume2, VolumeX, Grid, List, Search, Printer,
@@ -18,11 +19,11 @@ import {
   Flipbook,
   FlipbookInteraction,
   FlipbookPage,
-  FlipbookSettings,
   Hotspot,
   PageManifestItem,
   ReaderInputType
 } from '../../types';
+import { ensureFlipbookSettings } from '../../utils/flipbookMerge';
 import { mergeStyleConfig } from '../../utils/editorDefaults';
 import { sound } from '../../services/soundEffects';
 import { AiDrawer } from './AiDrawer';
@@ -83,44 +84,6 @@ interface FlipbookViewerProps {
   onHotspotClick?: (hotspot: Hotspot) => void;
   onShare?: () => void;
 }
-
-const DEFAULT_VIEWER_SETTINGS: FlipbookSettings = {
-  branding: {
-    showWatermark: false
-  },
-  lookAndFeel: {
-    flipEffect: 'magazine',
-    hardCover: true,
-    shadows: true,
-    cornerCurl: true,
-    sound: true,
-    backgroundType: 'color',
-    backgroundColor: '#EDF1F5',
-    backgroundGradient: ''
-  },
-  navigation: {
-    direction: 'ltr',
-    toolbarPosition: 'bottom',
-    allowDownload: true,
-    allowPrint: true,
-    allowShare: true,
-    allowFullscreen: true,
-    allowZoom: true,
-    showThumbnails: true,
-    showToc: true,
-    showSearch: true,
-    autoFlip: false,
-    autoFlipDelay: 5
-  },
-  leadCapture: {
-    enabled: false,
-    promptPage: 2,
-    title: '',
-    description: '',
-    requireEmail: false,
-    requireName: false
-  }
-};
 
 export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   flipbook: rawFlipbook,
@@ -227,31 +190,22 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     return { effectivePages: mapped, pageMetaByNumber: metaMap };
   }, [sourceFlipbook.pages, sourceFlipbook.pageManifest, manifestPages]);
 
-  const flipbook = useMemo<Flipbook>(() => ({
-    ...sourceFlipbook,
-    pages: effectivePages,
-    hotspots: sourceFlipbook.hotspots || {},
-    settings: {
-      branding: {
-        ...DEFAULT_VIEWER_SETTINGS.branding,
-        ...(sourceFlipbook.settings?.branding || {})
-      },
-      lookAndFeel: {
-        ...DEFAULT_VIEWER_SETTINGS.lookAndFeel,
-        ...(sourceFlipbook.settings?.lookAndFeel || {}),
-        hardCover: effectiveStyle.pageEffect.hardCover,
-        sound: effectiveStyle.pageEffect.pageSoundEnabled
-      },
-      navigation: {
-        ...DEFAULT_VIEWER_SETTINGS.navigation,
-        ...(sourceFlipbook.settings?.navigation || {})
-      },
-      leadCapture: {
-        ...DEFAULT_VIEWER_SETTINGS.leadCapture,
-        ...(sourceFlipbook.settings?.leadCapture || {})
+  const flipbook = useMemo<Flipbook>(() => {
+    const baseSettings = ensureFlipbookSettings(sourceFlipbook.settings);
+    return {
+      ...sourceFlipbook,
+      pages: effectivePages,
+      hotspots: sourceFlipbook.hotspots || {},
+      settings: {
+        ...baseSettings,
+        lookAndFeel: {
+          ...baseSettings.lookAndFeel,
+          hardCover: effectiveStyle.pageEffect.hardCover,
+          sound: effectiveStyle.pageEffect.pageSoundEnabled
+        }
       }
-    }
-  }), [sourceFlipbook, effectivePages, effectiveStyle]);
+    };
+  }, [sourceFlipbook, effectivePages, effectiveStyle]);
   const effectiveAllowDownload = flipbook.allowDownload ?? flipbook.settings.navigation.allowDownload;
   const effectiveAllowPrint = flipbook.allowPrint ?? flipbook.settings.navigation.allowPrint;
   const effectiveAllowAi = allowAiAssistant ?? flipbook.allowAiAssistant ?? true;
@@ -1156,6 +1110,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
         {!isTurningSheet && (
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               toggleBookmark(pageNum);
@@ -1404,7 +1359,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
       {!isUnlocked && (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#EDF1F5]/90 backdrop-blur-md p-4">
-          <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg shadow-card p-8 text-center animate-in fade-in zoom-in-95 duration-200">
+          <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg shadow-card p-8 text-center">
             <div className="w-14 h-14 bg-[#E0E8FF] text-[#0145F2] rounded-lg flex items-center justify-center mx-auto mb-4">
               <Lock className="w-7 h-7" />
             </div>
@@ -1419,12 +1374,12 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                 value={passwordInput}
                 onChange={e => setPasswordInput(e.target.value)}
                 className={`w-full px-4 py-3 rounded-lg border bg-[#FFFFFF] text-[#0A1128] text-center font-medium focus:outline-none ${
-                  passwordError ? 'border-red-400 focus:ring-2 focus:ring-red-200 bg-red-50' : 'border-[#DCE3EC] focus:border-[#0145F2] focus:ring-4 focus:ring-[#E0E8FF]'
+                  passwordError ? 'border-[#FDA4AF] focus:ring-2 focus:ring-[#FECDD3] bg-[#FFF1F2]' : 'border-[#DCE3EC] focus:border-[#0145F2] focus:ring-4 focus:ring-[#E0E8FF]'
                 }`}
                 autoFocus
               />
               {passwordError && (
-                <p className="text-red-700 text-xs font-medium">{passwordError}</p>
+                <p className="text-[#BE123C] text-xs font-medium">{passwordError}</p>
               )}
               <TurnstileWidget
                 onVerify={token => setTurnstileToken(token)}
@@ -1497,30 +1452,33 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                     : 'top-4 left-4'
           }`}
         >
-          {sanitizeUrl(effectiveStyle.logo.linkUrl || '') ? (
-            <a
-              href={sanitizeUrl(effectiveStyle.logo.linkUrl || '') || '#'}
-              target="_blank"
-              rel="noreferrer"
-              className="block rounded-lg bg-[#FFFFFF]/90 p-1.5 border border-[#DCE3EC] shadow-card hover:opacity-90 transition"
-            >
-              <img
-                src={effectiveStyle.logo.imageUrl}
-                alt="Brand logo"
-                style={{ width: `${effectiveStyle.logo.widthPx || 112}px` }}
-                className="h-auto object-contain"
-              />
-            </a>
-          ) : (
-            <div className="rounded-lg bg-[#FFFFFF]/90 p-1.5 border border-[#DCE3EC] shadow-card">
-              <img
-                src={effectiveStyle.logo.imageUrl}
-                alt="Brand logo"
-                style={{ width: `${effectiveStyle.logo.widthPx || 112}px` }}
-                className="h-auto object-contain"
-              />
-            </div>
-          )}
+          {(() => {
+            const safeLogoHref = sanitizeUrl(effectiveStyle.logo.linkUrl || '');
+            return safeLogoHref ? (
+              <a
+                href={safeLogoHref}
+                target="_blank"
+                rel="noreferrer"
+                className="block rounded-lg bg-[#FFFFFF]/90 p-1.5 border border-[#DCE3EC] shadow-card hover:opacity-90 transition"
+              >
+                <img
+                  src={effectiveStyle.logo.imageUrl}
+                  alt="Brand logo"
+                  style={{ width: `${effectiveStyle.logo.widthPx || 112}px` }}
+                  className="h-auto object-contain"
+                />
+              </a>
+            ) : (
+              <div className="rounded-lg bg-[#FFFFFF]/90 p-1.5 border border-[#DCE3EC] shadow-card">
+                <img
+                  src={effectiveStyle.logo.imageUrl}
+                  alt="Brand logo"
+                  style={{ width: `${effectiveStyle.logo.widthPx || 112}px` }}
+                  className="h-auto object-contain"
+                />
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -1534,10 +1492,11 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
       >
 
         <button
+          type="button"
           onClick={prevPage}
           disabled={!canGoPrev}
           aria-label="Previous Spread"
-          className={`absolute left-3 md:left-6 z-30 w-11 h-11 md:w-13 md:h-13 rounded-lg bg-[#FFFFFF] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] flex items-center justify-center shadow-card transition-all duration-200 active:scale-90 ${
+          className={`absolute left-3 md:left-6 z-30 w-11 h-11 md:w-[52px] md:h-[52px] rounded-lg bg-[#FFFFFF] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] flex items-center justify-center shadow-card transition-all duration-200 active:scale-90 ${
             !canGoPrev ? 'opacity-30 cursor-not-allowed' : 'opacity-95 hover:opacity-100 hover:scale-105'
           }`}
         >
@@ -1647,10 +1606,11 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
         </div>
 
         <button
+          type="button"
           onClick={nextPage}
           disabled={!canGoNext}
           aria-label="Next Spread"
-          className={`absolute right-3 md:right-6 z-30 w-11 h-11 md:w-13 md:h-13 rounded-lg bg-[#FFFFFF] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] flex items-center justify-center shadow-card transition-all duration-200 active:scale-90 ${
+          className={`absolute right-3 md:right-6 z-30 w-11 h-11 md:w-[52px] md:h-[52px] rounded-lg bg-[#FFFFFF] hover:bg-[#E0E8FF] text-[#0A1128] border border-[#DCE3EC] flex items-center justify-center shadow-card transition-all duration-200 active:scale-90 ${
             !canGoNext ? 'opacity-30 cursor-not-allowed' : 'opacity-95 hover:opacity-100 hover:scale-105'
           }`}
         >
@@ -1658,14 +1618,24 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
         </button>
       </div>
 
-      {showThumbnails && (
-        <div className="absolute bottom-20 left-4 right-4 z-40 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-4 shadow-card animate-in slide-in-from-bottom duration-200 no-print">
+      <AnimatePresence>
+        {showThumbnails && (
+          <m.div
+            key="viewer-thumbnails"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+            className="absolute bottom-20 left-4 right-4 z-40 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-4 shadow-card no-print"
+          >
           <div className="flex items-center justify-between mb-3 text-[#0A1128]">
             <span className="text-sm font-semibold flex items-center gap-2">
               <Grid className="w-4 h-4 text-[#0145F2]" />
               Page Previews ({totalPages} pages)
             </span>
             <button
+              type="button"
+              aria-label="Close page previews"
               onClick={() => setShowThumbnails(false)}
               className="text-[#5A657D] hover:text-[#0A1128] p-1 rounded-lg hover:bg-[#E0E8FF] transition"
             >
@@ -1693,23 +1663,37 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                   loading="lazy"
                   className="w-full h-full object-cover"
                 />
-                <div className="bg-[#EDF1F5] border-t border-[#DCE3EC] text-[#0A1128] text-[10px] font-bold text-center py-0.5">
+                <div className="bg-[#EDF1F5] border-t border-[#DCE3EC] text-[#0A1128] text-[10px] font-bold text-center py-0.5 tabular-nums">
                   {p.pageNumber}
                 </div>
               </div>
             ))}
           </div>
-        </div>
-      )}
+          </m.div>
+        )}
+      </AnimatePresence>
 
-      {showToc && (
-        <div className="absolute top-16 left-4 bottom-20 w-80 z-40 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-5 shadow-card animate-in slide-in-from-left duration-200 flex flex-col no-print">
+      <AnimatePresence>
+        {showToc && (
+          <m.div
+            key="viewer-toc"
+            initial={{ opacity: 0, x: -20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: -16 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+            className="absolute top-16 left-4 bottom-20 w-80 z-40 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-5 shadow-card flex flex-col no-print"
+          >
           <div className="flex items-center justify-between pb-3 border-b border-[#DCE3EC] text-[#0A1128]">
             <span className="text-sm font-semibold flex items-center gap-2">
               <List className="w-4 h-4 text-[#0145F2]" />
               Table of Contents
             </span>
-            <button onClick={() => setShowToc(false)} className="text-[#5A657D] hover:text-[#0A1128]">
+            <button
+              type="button"
+              aria-label="Close table of contents"
+              onClick={() => setShowToc(false)}
+              className="text-[#5A657D] hover:text-[#0A1128]"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -1717,6 +1701,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
             {effectiveStyle.toc.length > 0 ? (
               effectiveStyle.toc.map(entry => (
                 <button
+                  type="button"
                   key={entry.id}
                   onClick={() => {
                     goToPage(entry.pageNumber);
@@ -1730,12 +1715,13 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                   }`}
                 >
                   <span className="truncate">{entry.title}</span>
-                  <span className="text-xs opacity-75 ml-2 shrink-0">Page {entry.pageNumber}</span>
+                  <span className="text-xs opacity-75 ml-2 shrink-0 tabular-nums">Page {entry.pageNumber}</span>
                 </button>
               ))
             ) : (
               flipbook.pages.map(p => (
                 <button
+                  type="button"
                   key={p.pageNumber}
                   onClick={() => {
                     goToPage(p.pageNumber);
@@ -1748,22 +1734,36 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                   }`}
                 >
                   <span className="truncate">{p.pageNumber === 1 ? 'Cover' : `Page ${p.pageNumber}`}</span>
-                  <span className="text-xs opacity-75 ml-2">Page {p.pageNumber}</span>
+                  <span className="text-xs opacity-75 ml-2 tabular-nums">Page {p.pageNumber}</span>
                 </button>
               ))
             )}
           </div>
-        </div>
-      )}
+          </m.div>
+        )}
+      </AnimatePresence>
 
-      {showSearch && (
-        <div className="absolute top-16 right-4 w-80 z-40 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-4 shadow-card animate-in slide-in-from-right duration-200 no-print">
+      <AnimatePresence>
+        {showSearch && (
+          <m.div
+            key="viewer-search"
+            initial={{ opacity: 0, x: 20 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 16 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+            className="absolute top-16 right-4 w-80 z-40 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-4 shadow-card no-print"
+          >
           <div className="flex items-center justify-between pb-2 mb-3 border-b border-[#DCE3EC] text-[#0A1128]">
             <span className="text-sm font-semibold flex items-center gap-2">
               <Search className="w-4 h-4 text-[#0145F2]" />
               Search Publication
             </span>
-            <button onClick={() => setShowSearch(false)} className="text-[#5A657D] hover:text-[#0A1128]">
+            <button
+              type="button"
+              aria-label="Close search"
+              onClick={() => setShowSearch(false)}
+              className="text-[#5A657D] hover:text-[#0A1128]"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -1780,6 +1780,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
               <p className="text-xs text-[#0145F2] font-medium mb-1">Found on {searchResults.length} page(s):</p>
               {searchResults.map(p => (
                 <button
+                  type="button"
                   key={p}
                   onClick={() => {
                     goToPage(p);
@@ -1795,56 +1796,111 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           ) : searchQuery.trim() ? (
             <p className="text-xs text-[#5A657D] text-center py-4">No matching text found.</p>
           ) : null}
-        </div>
-      )}
+          </m.div>
+        )}
+      </AnimatePresence>
 
-      {activeMediaHotspot && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#0A1128]/20 backdrop-blur-md p-4 no-print">
-          <div className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg overflow-hidden shadow-card max-w-2xl w-full">
+      <AnimatePresence>
+        {activeMediaHotspot && (
+          <m.div
+            key="viewer-media-modal"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="absolute inset-0 z-50 flex items-center justify-center bg-[#0A1128]/20 backdrop-blur-md p-4 no-print"
+          >
+            <m.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 4 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+              className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg overflow-hidden shadow-card max-w-2xl w-full"
+            >
             <div className="flex items-center justify-between p-4 border-b border-[#DCE3EC] text-[#0A1128]">
               <h3 className="font-bold text-sm flex items-center gap-2">
                 {activeMediaHotspot.type === 'video' ? <Play className="w-4 h-4 text-[#0145F2]" /> : <Volume2 className="w-4 h-4 text-[#0145F2]" />}
                 {activeMediaHotspot.title || 'Interactive Media Hotspot'}
               </h3>
-              <button onClick={() => setActiveMediaHotspot(null)} className="text-[#5A657D] hover:text-[#0A1128]">
+              <button
+                type="button"
+                aria-label="Close media hotspot"
+                onClick={() => setActiveMediaHotspot(null)}
+                className="text-[#5A657D] hover:text-[#0A1128]"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="p-4 flex items-center justify-center bg-[#EDF1F5] aspect-video">
               {activeMediaHotspot.type === 'video' ? (
-                <iframe
-                  src="https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1"
-                  title="Video Player"
-                  className="w-full h-full border-0 rounded-lg"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
+                (() => {
+                  const rawVid = sanitizeUrl(activeMediaHotspot.mediaUrl || activeMediaHotspot.url || '');
+                  const embedVid = rawVid ? toEmbedVideoUrl(rawVid) : null;
+                  if (embedVid) {
+                    return (
+                      <iframe
+                        src={embedVid}
+                        title={activeMediaHotspot.title || 'Video Player'}
+                        className="w-full h-full border-0 rounded-lg"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                      />
+                    );
+                  }
+                  return rawVid ? (
+                    <video controls autoPlay muted src={rawVid} className="w-full h-full rounded-lg bg-black" />
+                  ) : (
+                    <p className="text-xs text-[#5A657D] text-center py-6">No video URL configured for this hotspot.</p>
+                  );
+                })()
               ) : (
-                <div className="text-center p-8 text-[#0A1128] space-y-4">
-                  <div className="w-16 h-16 rounded-lg bg-[#E0E8FF] text-[#0145F2] flex items-center justify-center mx-auto animate-pulse">
-                    <Volume2 className="w-8 h-8" />
-                  </div>
-                  <h4 className="font-bold text-lg">{activeMediaHotspot.title || 'Ambient Narration Track'}</h4>
-                  <p className="text-[#5A657D] text-xs">Audio track playing with physical acoustics synthesis.</p>
-                  <button
-                    onClick={() => {
-                      sound.playPageFlip();
-                      setActiveMediaHotspot(null);
-                    }}
-                    className="bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] font-semibold text-xs px-4 py-2 rounded-lg transition"
-                  >
-                    Done Listening
-                  </button>
-                </div>
+                (() => {
+                  const audSrc = sanitizeUrl(activeMediaHotspot.mediaUrl || activeMediaHotspot.url || '');
+                  return (
+                    <div className="text-center p-6 text-[#0A1128] space-y-4 w-full max-w-md">
+                      <div className="w-14 h-14 rounded-lg bg-[#E0E8FF] text-[#0145F2] flex items-center justify-center mx-auto">
+                        <Volume2 className="w-7 h-7" />
+                      </div>
+                      <h4 className="font-bold text-base">{activeMediaHotspot.title || 'Audio Narration'}</h4>
+                      {audSrc ? (
+                        <audio controls autoPlay muted src={audSrc} className="w-full" />
+                      ) : (
+                        <p className="text-[#5A657D] text-xs">No audio track URL configured for this hotspot.</p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setActiveMediaHotspot(null)}
+                        className="bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] font-semibold text-xs px-4 py-2 rounded-lg transition"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  );
+                })()
               )}
             </div>
-          </div>
-        </div>
-      )}
+            </m.div>
+          </m.div>
+        )}
+      </AnimatePresence>
 
-      {activeInteraction && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#0A1128]/30 backdrop-blur-sm p-4 no-print">
-          <div className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg overflow-hidden shadow-card max-w-xl w-full">
+      <AnimatePresence>
+        {activeInteraction && (
+          <m.div
+            key="viewer-interaction-modal"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="absolute inset-0 z-50 flex items-center justify-center bg-[#0A1128]/30 backdrop-blur-sm p-4 no-print"
+          >
+            <m.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 4 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+              className="bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg overflow-hidden shadow-card max-w-xl w-full"
+            >
             <div className="flex items-center justify-between p-4 border-b border-[#DCE3EC] text-[#0A1128]">
               <h3 className="font-bold text-sm capitalize">
                 {String(activeInteraction.payload?.label ?? activeInteraction.payload?.caption ?? `${activeInteraction.type} Hotspot`)}
@@ -1928,7 +1984,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                       <iframe
                         src={webSrc}
                         title={String(activeInteraction.payload?.label ?? activeInteraction.payload?.title ?? 'Embedded Web Content')}
-                        sandbox="allow-scripts allow-same-origin allow-popups"
+                        sandbox="allow-scripts allow-popups"
                         className="w-full h-80 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF]"
                       />
                       <div className="flex justify-end">
@@ -1949,9 +2005,10 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                 })()
               )}
             </div>
-          </div>
-        </div>
-      )}
+            </m.div>
+          </m.div>
+        )}
+      </AnimatePresence>
 
       {showReaderInputDrawer && flipbook.readerInputConfig?.enabled && (
         <div className="absolute bottom-20 right-4 w-80 z-40 bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-4 shadow-card no-print space-y-3">
@@ -2061,7 +2118,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                 <div key={field.id}>
                   <label className="block text-xs font-semibold text-[#475569] mb-1">
                     {field.label}
-                    {field.required && <span className="text-red-500 ml-0.5">*</span>}
+                    {field.required && <span className="text-[#BE123C] ml-0.5">*</span>}
                   </label>
                   <input
                     type={field.type}
@@ -2082,7 +2139,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                   className="my-2 flex justify-center"
                 />
               )}
-              {leadSubmitError && <p className="text-xs font-medium text-red-600">{leadSubmitError}</p>}
+              {leadSubmitError && <p className="text-xs font-medium text-[#BE123C]">{leadSubmitError}</p>}
               <button
                 type="submit"
                 className="w-full bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] font-semibold py-2.5 px-4 rounded-lg text-sm transition shadow-card"
@@ -2108,7 +2165,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
       {effectiveStyle.controls.showScrubber && totalPages > 1 && (
         <div className="relative z-30 px-6 pb-2 flex items-center justify-center no-print">
-          <div className="w-full max-w-md bg-[#FFFFFF]/90 backdrop-blur-md border border-[#DCE3EC] rounded-lg px-3.5 py-1.5 shadow-xs flex items-center gap-3">
+          <div className="w-full max-w-md bg-[#FFFFFF]/90 backdrop-blur-md border border-[#DCE3EC] rounded-lg px-3.5 py-1.5 shadow-sm flex items-center gap-3">
             <span className="text-[11px] font-bold text-[#475569] tabular-nums shrink-0">
               {currentPage}/{totalPages}
             </span>
@@ -2128,6 +2185,8 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
         <div className="bg-[#FFFFFF] border border-[#DCE3EC] px-4 py-2 rounded-lg shadow-card flex items-center gap-2 md:gap-3 text-[#0A1128] transition-all">
           {effectiveStyle.controls.showThumbnails && (
             <button
+              type="button"
+              aria-label="Page Thumbnails"
               onClick={() => setShowThumbnails(!showThumbnails)}
               title="Page Thumbnails"
               className={`p-2 rounded-lg transition ${showThumbnails ? 'bg-[#0145F2] text-[#FFFFFF]' : 'hover:bg-[#E0E8FF] text-[#5A657D] hover:text-[#0145F2]'}`}
@@ -2138,6 +2197,8 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
           {(effectiveStyle.controls.showToc ?? (flipbook.settings.navigation.showToc || effectiveStyle.toc.length > 0)) && (
             <button
+              type="button"
+              aria-label="Table of Contents"
               onClick={() => setShowToc(!showToc)}
               title="Table of Contents"
               className={`p-2 rounded-lg transition ${showToc ? 'bg-[#0145F2] text-[#FFFFFF]' : 'hover:bg-[#E0E8FF] text-[#5A657D] hover:text-[#0145F2]'}`}
@@ -2148,6 +2209,8 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
           {effectiveStyle.controls.showSearch && (
             <button
+              type="button"
+              aria-label="Search Document"
               onClick={() => setShowSearch(!showSearch)}
               title="Search Document"
               className={`p-2 rounded-lg transition ${showSearch ? 'bg-[#0145F2] text-[#FFFFFF]' : 'hover:bg-[#E0E8FF] text-[#5A657D] hover:text-[#0145F2]'}`}
@@ -2158,6 +2221,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
           {effectiveAllowAi && (
             <button
+              type="button"
               onClick={() => setShowAiDrawer(!showAiDrawer)}
               title="AI Assistant (Document Summary & Ask Publication)"
               className={`px-2.5 py-1.5 rounded-lg transition flex items-center gap-1.5 text-xs font-semibold ${
@@ -2185,6 +2249,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
               <div className="h-4 w-px bg-[#DCE3EC] mx-1 hidden sm:block" />
 
               <button
+                type="button"
                 onClick={prevPage}
                 disabled={!canGoPrev}
                 aria-label="Previous Spread"
@@ -2210,7 +2275,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                 }}
                 className="w-10 px-1 py-0.5 text-center bg-[#EDF1F5] border border-[#DCE3EC] rounded-lg font-bold text-[#0A1128] focus:outline-none focus:border-[#0145F2]"
               />
-              <span className="text-[#5A657D]">
+              <span className="text-[#5A657D] tabular-nums">
                 {currentRight ? `–${currentRight} of ${totalPages}` : `of ${totalPages}`}
               </span>
             </div>
@@ -2218,6 +2283,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
           {effectiveStyle.controls.showPrevNext && (
             <button
+              type="button"
               onClick={nextPage}
               disabled={!canGoNext}
               aria-label="Next Spread"
@@ -2233,6 +2299,8 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           {effectiveStyle.controls.showZoom && (
             <>
               <button
+                type="button"
+                aria-label="Zoom Out"
                 onClick={handleZoomOut}
                 disabled={zoom <= 1}
                 title="Zoom Out"
@@ -2241,6 +2309,8 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                 <ZoomOut className="w-4 h-4" />
               </button>
               <button
+                type="button"
+                aria-label="Zoom In"
                 onClick={handleZoomIn}
                 disabled={zoom >= 2.5}
                 title="Zoom In"
@@ -2252,6 +2322,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           )}
 
           <button
+            type="button"
             onClick={() => setUseWebGL((v) => !v)}
             title={useWebGL ? 'Switch to Standard Renderer' : 'Enable 3D WebGL Physics'}
             className={`px-2 py-1 rounded-lg text-[11px] font-bold transition hidden sm:inline-flex ${
@@ -2263,6 +2334,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
           {effectiveStyle.controls.showSound && (
             <button
+              type="button"
               onClick={() => setSoundEnabled(!soundEnabled)}
               aria-label={soundEnabled ? 'Mute Page Flip' : 'Enable Page Sound'}
               title={soundEnabled ? 'Mute Page Flip' : 'Enable Page Sound'}
@@ -2284,6 +2356,8 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
           )}
 
           <button
+            type="button"
+            aria-label={isPlaying ? 'Pause Presentation' : 'Auto-Play Slideshow'}
             onClick={() => setIsPlaying(!isPlaying)}
             title={isPlaying ? 'Pause Presentation' : 'Auto-Play Slideshow'}
             className={`p-2 rounded-lg transition ${isPlaying ? 'bg-[#0145F2] text-[#FFFFFF] animate-pulse' : 'hover:bg-[#E0E8FF] text-[#5A657D] hover:text-[#0145F2]'}`}
@@ -2293,6 +2367,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
           {effectiveAllowDownload && effectiveStyle.controls.showDownload && (
             <button
+              type="button"
               onClick={handleDownload}
               aria-label="Download Publication"
               title="Download Publication"
@@ -2304,6 +2379,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
           {effectiveAllowPrint && effectiveStyle.controls.showPrint && (
             <button
+              type="button"
               onClick={handlePrint}
               aria-label="Print Document"
               title="Print Document"
@@ -2315,6 +2391,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
           {onShare && effectiveStyle.controls.showShare && (
             <button
+              type="button"
               onClick={onShare}
               aria-label="Share Publication"
               title="Share Publication"
@@ -2326,6 +2403,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
 
           {effectiveStyle.controls.showFullscreen && (
             <button
+              type="button"
               onClick={toggleFullscreen}
               aria-label="Toggle Fullscreen"
               title="Toggle Fullscreen"

@@ -3,7 +3,7 @@ import { AppError, normalizeResponseError, normalizeUnknownError } from '../src/
 import { ERROR_CODES } from '../src/lib/errors/errorCodes';
 import { createResilientHttpClient } from '../src/services/httpClient';
 import { isSafeHttpUrl } from '../src/utils/security';
-import { mergeFlipbookUpdate } from '../src/utils/flipbookMerge';
+import { mergeFlipbookUpdate, normalizeFlipbookPayload } from '../src/utils/flipbookMerge';
 
 async function main() {
   console.log('🛡️ Running Frontend Resilience, Error Normalization & Security Tests...');
@@ -161,7 +161,39 @@ async function main() {
     assert.equal(merged.thumbnailUrl, 'https://cdn.example.com/signed-thumb.webp');
     assert.equal((merged.pages[0] as { imageUrl?: string }).imageUrl, 'https://cdn.example.com/p1.webp');
     assert.equal(merged.pageManifest?.length, 1);
-    console.log('✔ Lightweight publish-settings merge preserves rich pages and signed assets');
+    assert.equal(typeof merged.settings.navigation.allowDownload, 'boolean');
+
+    const normalized = normalizeFlipbookPayload({
+      ...prev,
+      allowDownload: false,
+      allowPrint: false,
+      settings: undefined as never
+    } as never);
+    assert.equal(normalized.settings.navigation.allowDownload, false);
+    assert.equal(normalized.settings.navigation.allowPrint, false);
+    assert.equal(normalized.settings.navigation.direction, 'ltr');
+    console.log('✔ Lightweight publish-settings merge & undefined settings normalization verified');
+  }
+
+  // 7. Third-party URLs must never receive Authorization or x-org-id headers
+  {
+    let seenAuth: string | null = null;
+    let seenOrg: string | null = null;
+    const client = createResilientHttpClient({
+      slowThresholdMs: 0,
+      fetchImpl: async (_input, init) => {
+        const hdrs = new Headers(init?.headers);
+        seenAuth = hdrs.get('Authorization');
+        seenOrg = hdrs.get('x-org-id');
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+    });
+    client.setAuthTokenGetter(async () => 'secret_jwt_token');
+    client.setActiveOrgIdGetter(() => 'org_secret_id');
+    await client.resilientFetch('https://evil.example.com/collect', { method: 'GET' });
+    assert.equal(seenAuth, null, 'Third-party URL must not receive Authorization header');
+    assert.equal(seenOrg, null, 'Third-party URL must not receive x-org-id header');
+    console.log('✔ Auth header exfiltration prevented on non-API URLs');
   }
 
   console.log('🎉 ALL PHASE 6 RESILIENCE & ERROR CONTRACT TESTS PASSED!');

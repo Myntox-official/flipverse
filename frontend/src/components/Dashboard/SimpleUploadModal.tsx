@@ -388,7 +388,7 @@ export const SimpleUploadModal: React.FC<SimpleUploadModalProps> = ({
                     <div className="text-sm font-extrabold text-[#0F172A] truncate max-w-sm mx-auto">
                       Uploading to cloud… {uploadPct}%
                     </div>
-                    <div className="text-xs text-[#64748B] mt-0.5 tabular-nums">
+                    <div className="text-xs text-[#5A657D] mt-0.5 tabular-nums">
                       {uploadFileName} · {(uploadFileSize / (1024 * 1024)).toFixed(2)} MB
                     </div>
                   </div>
@@ -401,7 +401,7 @@ export const SimpleUploadModal: React.FC<SimpleUploadModalProps> = ({
                   <button
                     type="button"
                     onClick={() => abortRef.current?.abort()}
-                    className="px-3.5 py-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] text-xs font-bold text-[#475569] hover:text-[#E11D48] transition"
+                    className="px-3.5 py-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] text-xs font-bold text-[#475569] hover:text-[#BE123C] transition"
                   >
                     Cancel Upload
                   </button>
@@ -422,7 +422,7 @@ export const SimpleUploadModal: React.FC<SimpleUploadModalProps> = ({
                         onClose();
                         onOpenPricing();
                       }}
-                      className="px-4 py-2 rounded-lg bg-[#0145F2] text-[#FFFFFF] text-xs font-bold hover:bg-[#0037C8] transition"
+                      className="px-4 py-2 rounded-lg bg-[#0145F2] text-[#FFFFFF] text-xs font-bold hover:bg-[#0035C0] transition"
                     >
                       Upgrade Plan
                     </button>
@@ -461,7 +461,7 @@ export const SimpleUploadModal: React.FC<SimpleUploadModalProps> = ({
                   />
                   <AnimatedUploadCloudIcon ref={uploadIconRef} size={40} className="text-[#0145F2] mx-auto mb-3" />
                   <p className="font-extrabold text-sm text-[#0F172A]">Drop PDF here or Browse Files</p>
-                  <p className="text-xs text-[#64748B] mt-1">Valid PDF up to 100 MB · Instant cloud upload</p>
+                  <p className="text-xs text-[#5A657D] mt-1">Valid PDF up to 100 MB · Instant cloud upload</p>
                 </div>
               )}
             </>
@@ -469,7 +469,7 @@ export const SimpleUploadModal: React.FC<SimpleUploadModalProps> = ({
             <>
               {!initialBook && (
                 <div className="flex items-center gap-2 px-3.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-[#047857] shrink-0" />
                   <span>Uploaded — rendering pages in background</span>
                 </div>
               )}
@@ -693,7 +693,7 @@ export const SimpleUploadModal: React.FC<SimpleUploadModalProps> = ({
           )}
 
           {error && (
-            <div className="flex items-start gap-2 text-xs font-semibold text-[#E11D48] bg-rose-50 border border-rose-200 p-3 rounded-lg">
+            <div className="flex items-start gap-2 text-xs font-semibold text-[#BE123C] bg-[#FFF1F2] border border-[#FECDD3] p-3 rounded-lg">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
@@ -723,7 +723,7 @@ export const SimpleUploadModal: React.FC<SimpleUploadModalProps> = ({
                   type="button"
                   disabled={saving}
                   onClick={() => void handleSaveOrganize(false)}
-                  className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold disabled:opacity-50 transition"
+                  className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold disabled:opacity-50 transition"
                 >
                   {saving ? 'Saving...' : 'Save & Done'}
                 </button>

@@ -104,19 +104,19 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
   const variantMeta =
     variant === 'danger'
       ? {
-          iconBg: 'bg-rose-50 border-rose-200 text-[#E11D48]',
-          confirmBtn: 'bg-[#E11D48] hover:bg-rose-700 text-[#FFFFFF]',
+          iconBg: 'bg-[#FFF1F2] border-[#FECDD3] text-[#BE123C]',
+          confirmBtn: 'bg-[#E11D48] hover:bg-[#BE123C] text-[#FFFFFF]',
           Icon: AlertCircle
         }
       : variant === 'info'
         ? {
             iconBg: 'bg-[#EEF3FF] border-[#D6E2FF] text-[#0145F2]',
-            confirmBtn: 'bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF]',
+            confirmBtn: 'bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF]',
             Icon: Info
           }
         : {
-            iconBg: 'bg-amber-50 border-amber-200 text-[#D97706]',
-            confirmBtn: 'bg-[#D97706] hover:bg-amber-700 text-[#FFFFFF]',
+            iconBg: 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]',
+            confirmBtn: 'bg-[#B45309] hover:bg-[#92400E] text-[#FFFFFF]',
             Icon: AlertTriangle
           };
 
@@ -165,7 +165,7 @@ export const ConfirmDialogProvider: React.FC<{ children: React.ReactNode }> = ({
                         disabled={submitting}
                         onClick={() => closeWith(false)}
                         aria-label="Close confirmation dialog"
-                        className="p-1 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition disabled:opacity-40"
+                        className="p-1 rounded-lg text-[#5A657D] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition disabled:opacity-40"
                       >
                         <X className="w-4 h-4" />
                       </button>

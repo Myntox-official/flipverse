@@ -31,7 +31,7 @@ export const NotFoundPage: React.FC<NotFoundPageProps> = ({
     aria-labelledby="not-found-heading"
     className="min-h-[70vh] flex items-center justify-center px-4 py-12 bg-[#EDF1F5]"
   >
-    <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl p-8 text-center space-y-5 shadow-sm">
+    <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-8 text-center space-y-5 shadow-sm">
       <div className="w-14 h-14 rounded-lg bg-[#E0E8FF] border border-[#0145F2]/15 text-[#0145F2] flex items-center justify-center mx-auto">
         <Compass className="w-7 h-7" />
       </div>
@@ -93,7 +93,7 @@ export const ForbiddenPlanPage: React.FC<ForbiddenPlanPageProps> = ({
     aria-labelledby="forbidden-heading"
     className="min-h-[65vh] flex items-center justify-center px-4 py-12 bg-[#EDF1F5]"
   >
-    <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl p-8 text-center space-y-5 shadow-sm">
+    <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-8 text-center space-y-5 shadow-sm">
       <div className="w-14 h-14 rounded-lg bg-[#E0E8FF] border border-[#0145F2]/15 text-[#0145F2] flex items-center justify-center mx-auto">
         <ShieldAlert className="w-7 h-7" />
       </div>
@@ -139,7 +139,7 @@ export const ForbiddenPlanPage: React.FC<ForbiddenPlanPageProps> = ({
   </section>
 );
 
-export function sanitizeSameOriginRedirect(candidate?: string | null): string {
+function sanitizeSameOriginRedirect(candidate?: string | null): string {
   if (!candidate) return '/';
   const trimmed = candidate.trim();
   if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.startsWith('/\\')) {
@@ -175,7 +175,7 @@ export const AuthErrorPage: React.FC<AuthErrorPageProps> = ({
       aria-labelledby="auth-error-heading"
       className="min-h-[65vh] flex items-center justify-center px-4 py-12 bg-[#EDF1F5]"
     >
-      <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl p-8 text-center space-y-5 shadow-sm">
+      <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-8 text-center space-y-5 shadow-sm">
         <div className="w-14 h-14 rounded-lg bg-[#E0E8FF] border border-[#0145F2]/15 text-[#0145F2] flex items-center justify-center mx-auto">
           <Lock className="w-7 h-7" />
         </div>
@@ -221,7 +221,7 @@ export const MaintenancePage: React.FC<MaintenancePageProps> = ({
     aria-labelledby="maintenance-heading"
     className="min-h-[65vh] flex items-center justify-center px-4 py-12 bg-[#EDF1F5]"
   >
-    <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl p-8 text-center space-y-5 shadow-sm">
+    <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-8 text-center space-y-5 shadow-sm">
       <div className="w-14 h-14 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
         <ServerCrash className="w-7 h-7" />
       </div>
@@ -283,7 +283,7 @@ export const ConflictResolutionModal: React.FC<ConflictResolutionModalProps> = (
       aria-labelledby="conflict-modal-title"
       className="fixed inset-0 z-50 bg-[#0A1128]/50 flex items-center justify-center p-4"
     >
-      <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl p-6 space-y-4 shadow-xl">
+      <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE3EC] rounded-lg p-6 space-y-4 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center">

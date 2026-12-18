@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -159,14 +160,65 @@ func VerifyPasscode(passcode, stored string) bool {
 	return ConstantTimeEqual(SHA256Hex(passcode), stored)
 }
 
-func isDisallowedIP(ip net.IP) bool {
+var cgnatCIDR = func() *net.IPNet {
+	_, cidr, _ := net.ParseCIDR("100.64.0.0/10")
+	return cidr
+}()
+
+// IsDisallowedIP reports whether ip points to loopback, private, link-local, multicast, unspecified, or CGNAT space.
+func IsDisallowedIP(ip net.IP) bool {
 	if ip == nil {
 		return true
 	}
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() || cgnatCIDR.Contains(ip)
 }
 
-// ValidateOutboundURL enforces safe http/https URLs and blocks loopback, link-local, and private network targets (SSRF).
+// ClientIP extracts the client IP from RemoteAddr, honoring proxy headers only when RemoteAddr is a local/private reverse proxy hop.
+func ClientIP(r *http.Request) string {
+	remote := strings.TrimSpace(r.RemoteAddr)
+	host, _, err := net.SplitHostPort(remote)
+	if err != nil || host == "" {
+		host = remote
+	}
+	peerIP := net.ParseIP(host)
+	trustedProxy := peerIP != nil && (peerIP.IsLoopback() || peerIP.IsPrivate() || peerIP.IsLinkLocalUnicast())
+	if trustedProxy {
+		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+			if ip := net.ParseIP(cfIP); ip != nil {
+				return ip.String()
+			}
+		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			first, _, _ := strings.Cut(xff, ",")
+			if ip := net.ParseIP(strings.TrimSpace(first)); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	if peerIP != nil {
+		return peerIP.String()
+	}
+	return host
+}
+
+// NormalizeOrigin strictly validates an HTTP/HTTPS origin (`scheme://host[:port]`) and rejects whitespace, semicolons, credentials, paths, or query/fragments.
+func NormalizeOrigin(raw string) (string, bool) {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" || strings.ContainsAny(trimmed, "; \t\r\n") {
+		return "", false
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return "", false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", false
+	}
+	return scheme + "://" + strings.ToLower(u.Host), true
+}
+
+// ValidateOutboundURL enforces safe http/https URLs and blocks loopback, link-local, CGNAT, and private network targets (SSRF).
 func ValidateOutboundURL(rawURL string, requireHTTPS bool) error {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || u.Host == "" {
@@ -187,16 +239,18 @@ func ValidateOutboundURL(rawURL string, requireHTTPS bool) error {
 		return errors.New("private or local host is not allowed")
 	}
 	if ip := net.ParseIP(host); ip != nil {
-		if isDisallowedIP(ip) {
+		if IsDisallowedIP(ip) {
 			return errors.New("private or loopback IP is not allowed")
 		}
 		return nil
 	}
-	if ips, err := net.LookupIP(host); err == nil {
-		for _, ip := range ips {
-			if isDisallowedIP(ip) {
-				return errors.New("host resolves to a private or loopback IP")
-			}
+	ips, err := net.LookupIP(host)
+	if err != nil || len(ips) == 0 {
+		return errors.New("failed to resolve host")
+	}
+	for _, ip := range ips {
+		if IsDisallowedIP(ip) {
+			return errors.New("host resolves to a private or loopback IP")
 		}
 	}
 	return nil

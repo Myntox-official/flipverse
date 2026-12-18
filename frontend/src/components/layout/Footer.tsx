@@ -136,7 +136,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, onOpenAuth }) => {
           </div>
         </div>
 
-        <div className="pt-8 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-[#64748B]">
+        <div className="pt-8 border-t border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-[#5A657D]">
           <div>© {new Date().getFullYear()} Flipverse. All rights reserved.</div>
           <div className="inline-flex items-center gap-2 font-semibold text-[#0F172A]">
             <ShieldCheck className="w-4 h-4 text-[#0145F2]" />

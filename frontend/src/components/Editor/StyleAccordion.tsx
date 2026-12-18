@@ -27,7 +27,7 @@ import type {
 } from '../../types';
 import { api } from '../../services/api';
 import { useEditorStore, useEditorStyle } from '../../stores/useEditorStore';
-import { SelectDropdown } from '../ui/Dropdown';
+import { FlipverseSelect } from '../ui/FlipverseSelect';
 import { RangeSlider } from '../ui/RangeSlider';
 import { Toggle } from '../ui/Toggle';
 import { AccordionSection } from '../ui/Accordion';
@@ -240,7 +240,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
                   }))
                 }
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all active:scale-95 ${
-                  styleConfig.titleCard.position === pos ? 'bg-[#FFFFFF] text-[#0145F2] shadow-xs' : 'text-[#64748B] hover:text-[#0F172A]'
+                  styleConfig.titleCard.position === pos ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm' : 'text-[#5A657D] hover:text-[#0F172A]'
                 }`}
               >
                 {pos === 'top-left' ? 'Left' : 'Center'}
@@ -288,7 +288,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
                 }
                 className={`py-2 px-2.5 rounded-lg border text-xs transition-all active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] ${
                   isActive
-                    ? 'bg-[#EEF3FF] border-[#0145F2] text-[#0145F2] font-bold shadow-xs'
+                    ? 'bg-[#EEF3FF] border-[#0145F2] text-[#0145F2] font-bold shadow-sm'
                     : 'bg-[#FFFFFF] border-slate-200/80 text-[#475569] font-medium hover:border-slate-300 hover:text-[#0F172A]'
                 }`}
               >
@@ -332,8 +332,8 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
                   }
                   className={`flex-1 py-1 rounded-md text-[11px] font-bold uppercase transition-all ${
                     (styleConfig.pageEffect.readingDirection ?? 'ltr') === dir
-                      ? 'bg-[#FFFFFF] text-[#0145F2] shadow-xs'
-                      : 'text-[#64748B] hover:text-[#0F172A]'
+                      ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm'
+                      : 'text-[#5A657D] hover:text-[#0F172A]'
                   }`}
                 >
                   {dir}
@@ -356,8 +356,8 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
                   }
                   className={`flex-1 py-1 rounded-md text-[10px] font-bold capitalize transition-all ${
                     (styleConfig.pageEffect.paperFinish ?? 'satin') === fin
-                      ? 'bg-[#FFFFFF] text-[#0145F2] shadow-xs'
-                      : 'text-[#64748B] hover:text-[#0F172A]'
+                      ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm'
+                      : 'text-[#5A657D] hover:text-[#0F172A]'
                   }`}
                 >
                   {fin}
@@ -381,8 +381,8 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
                 }
                 className={`flex-1 py-1 rounded-md text-[11px] font-bold capitalize transition-all ${
                   (styleConfig.pageEffect.paperHardness ?? 'medium') === hard
-                    ? 'bg-[#FFFFFF] text-[#0145F2] shadow-xs'
-                    : 'text-[#64748B] hover:text-[#0F172A]'
+                    ? 'bg-[#FFFFFF] text-[#0145F2] shadow-sm'
+                    : 'text-[#5A657D] hover:text-[#0F172A]'
                 }`}
               >
                 {hard}
@@ -427,7 +427,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
           }}
           className="w-full py-2 px-3 rounded-lg border border-[#0145F2]/30 bg-[#EEF3FF]/70 hover:bg-[#EEF3FF] text-xs font-bold text-[#0145F2] inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98]"
         >
-          <Play className="w-3.5 h-3.5" strokeWidth={2} />
+          <Play className="w-3.5 h-3.5" strokeWidth={1.75} />
           <span>Preview Flip</span>
         </button>
       </AccordionSection>
@@ -603,7 +603,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
             )}
             {vaultAssets.some((a) => a.assetKind === 'background') && (
               <div className="space-y-1">
-                <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#5A657D]">
                   Workspace Backgrounds
                 </span>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -676,7 +676,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
                     }))
                   }
                   aria-label="Clear background image"
-                  className="px-2.5 rounded-lg border border-slate-200/90 text-[#DC2626] hover:bg-red-50 transition-colors"
+                  className="px-2.5 rounded-lg border border-slate-200/90 text-[#BE123C] hover:bg-[#FFF1F2] transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -696,7 +696,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
                   className={`py-1.5 rounded-lg border text-[11px] font-bold capitalize transition-all ${
                     (styleConfig.background.imageFit ?? 'cover') === fit
                       ? 'bg-[#EEF3FF] border-[#0145F2] text-[#0145F2]'
-                      : 'border-slate-200/80 text-[#64748B] hover:text-[#0F172A]'
+                      : 'border-slate-200/80 text-[#5A657D] hover:text-[#0F172A]'
                   }`}
                 >
                   {fit}
@@ -780,7 +780,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
         </label>
         {vaultAssets.some((a) => a.assetKind === 'logo') && (
           <div className="space-y-1">
-            <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#5A657D]">
               Saved Workspace Logos
             </span>
             <div className="grid grid-cols-4 gap-1.5">
@@ -853,7 +853,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
                 }))
               }
               aria-label="Clear brand logo"
-              className="px-2.5 rounded-lg border border-slate-200/90 text-[#DC2626] hover:bg-red-50 transition-colors"
+              className="px-2.5 rounded-lg border border-slate-200/90 text-[#BE123C] hover:bg-[#FFF1F2] transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -894,7 +894,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
               className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold capitalize transition-all active:scale-95 ${
                 styleConfig.logo.position === pos
                   ? 'bg-[#EEF3FF] border-[#0145F2] text-[#0145F2]'
-                  : 'border-slate-200/80 text-[#64748B] hover:text-[#0F172A]'
+                  : 'border-slate-200/80 text-[#5A657D] hover:text-[#0F172A]'
               }`}
             >
               {pos.replace('-', ' ')}
@@ -973,7 +973,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
           <span>Add Bookmark</span>
         </button>
         {styleConfig.toc.length === 0 ? (
-          <p className="text-[11px] text-[#64748B] text-center py-2">No table-of-contents bookmarks yet.</p>
+          <p className="text-[11px] text-[#5A657D] text-center py-2">No table-of-contents bookmarks yet.</p>
         ) : (
           <div className="space-y-2 max-h-60 overflow-y-auto">
             {styleConfig.toc.map((entry) => (
@@ -997,7 +997,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
                     type="button"
                     aria-label="Remove bookmark"
                     onClick={() => removeTocEntry(entry.id)}
-                    className="p-1 text-[#DC2626] hover:bg-red-50 rounded-lg transition-colors active:scale-95"
+                    className="p-1 text-[#BE123C] hover:bg-[#FFF1F2] rounded-lg transition-colors active:scale-95"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -1020,17 +1020,18 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
                   </label>
                   <div className="flex items-center gap-1.5 text-[#475569]">
                     <Layers className="w-3 h-3" />
-                    <SelectDropdown<number>
+                    <FlipverseSelect
                       ariaLabel="Heading level"
                       size="sm"
+                      fullWidth={false}
                       align="right"
                       minMenuWidth={120}
-                      value={entry.level}
-                      onChange={(val) => updateTocEntry(entry.id, { level: val })}
+                      value={String(entry.level)}
+                      onChange={(val) => updateTocEntry(entry.id, { level: Number(val) })}
                       options={[
-                        { value: 0, label: 'Chapter' },
-                        { value: 1, label: 'Section' },
-                        { value: 2, label: 'Sub' }
+                        { value: '0', label: 'Chapter' },
+                        { value: '1', label: 'Section' },
+                        { value: '2', label: 'Sub' }
                       ]}
                     />
                   </div>
@@ -1077,7 +1078,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
         </label>
         {vaultAssets.some((a) => a.assetKind === 'audio') && (
           <div className="space-y-1">
-            <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#5A657D]">
               Saved Workspace Tracks
             </span>
             <div className="space-y-1 max-h-28 overflow-y-auto">
@@ -1143,7 +1144,7 @@ export const StyleAccordion: React.FC<StyleAccordionProps> = ({ ebookId: _ebookI
                   }))
                 }
                 aria-label="Remove audio track"
-                className="p-1.5 rounded-lg border border-slate-200/90 text-[#DC2626] hover:bg-red-50 transition-colors"
+                className="p-1.5 rounded-lg border border-slate-200/90 text-[#BE123C] hover:bg-[#FFF1F2] transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>

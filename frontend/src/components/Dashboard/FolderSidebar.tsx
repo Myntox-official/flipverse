@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, m } from 'motion/react';
 import {
   ChevronDown,
   ChevronRight,
@@ -20,35 +21,9 @@ import {
 } from '../icons/animated';
 import { TactileFolderIcon } from '../collections/TactileFolderIcon';
 import { computeDropdownPosition } from '../ui/dropdownUtils';
-import type { Collection, CollectionColor } from '../../types';
-
-export { getTactileColorSpec } from '../collections/TactileFolderIcon';
-
-export function getCollectionDotClass(color?: CollectionColor | string): string {
-  switch (color) {
-    case 'coral':
-      return 'bg-[#DC2626]';
-    case 'tangerine':
-      return 'bg-[#EA580C]';
-    case 'rose':
-      return 'bg-[#E11D48]';
-    case 'amber':
-      return 'bg-[#D97706]';
-    case 'blush':
-      return 'bg-[#EC4899]';
-    case 'sand':
-      return 'bg-[#C2A67D]';
-    case 'emerald':
-      return 'bg-[#059669]';
-    case 'teal':
-      return 'bg-[#0D9488]';
-    case 'slate':
-      return 'bg-[#64748B]';
-    case 'blue':
-    default:
-      return 'bg-[#0145F2]';
-  }
-}
+import { DRAWER_SPRING } from '../../lib/motion';
+import type { Collection } from '../../types';
+import { getCollectionDotClass } from '../../utils/flipbookVisibility';
 
 interface FolderNode extends Collection {
   children: FolderNode[];
@@ -240,7 +215,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
                   toggleExpand(node.id);
                 }}
                 aria-label={isExpanded ? `Collapse ${node.name}` : `Expand ${node.name}`}
-                className="p-0.5 rounded text-[#64748B] hover:text-[#0F172A] shrink-0"
+                className="p-0.5 rounded text-[#5A657D] hover:text-[#0F172A] shrink-0"
               >
                 {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
               </button>
@@ -267,7 +242,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
               <span
                 className={`tabular-nums text-[11px] font-semibold ${
                   hasActions ? 'group-hover:hidden group-focus-within:hidden' : ''
-                } ${isMenuOpen ? 'hidden' : ''} ${isActive ? 'text-[#0145F2]' : 'text-[#64748B]'}`}
+                } ${isMenuOpen ? 'hidden' : ''} ${isActive ? 'text-[#0145F2]' : 'text-[#5A657D]'}`}
               >
                 {node.bookCount}
               </span>
@@ -322,7 +297,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
             onClick={onToggleCollapse}
             aria-label={collapsed ? 'Expand folder rail' : 'Collapse folder rail'}
             title={collapsed ? 'Expand folders' : 'Collapse folders'}
-            className="hidden lg:inline-flex p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition"
+            className="hidden lg:inline-flex p-1.5 rounded-lg text-[#5A657D] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition"
           >
             {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
           </button>
@@ -330,7 +305,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
             type="button"
             onClick={onCloseMobile}
             aria-label="Close folders drawer"
-            className="lg:hidden p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A]"
+            className="lg:hidden p-1.5 rounded-lg text-[#5A657D] hover:text-[#0F172A]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -355,7 +330,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
           {!collapsed && (
             <>
               <span className="truncate flex-1 text-left">All Ebooks</span>
-              <span className={`w-7 text-right tabular-nums text-[11px] font-semibold ${activeCollectionId === 'all' ? 'text-[#0145F2]' : 'text-[#64748B]'}`}>
+              <span className={`w-7 text-right tabular-nums text-[11px] font-semibold ${activeCollectionId === 'all' ? 'text-[#0145F2]' : 'text-[#5A657D]'}`}>
                 {totalBooksCount}
               </span>
             </>
@@ -393,7 +368,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
           {!collapsed && (
             <>
               <span className="truncate flex-1 text-left">Unfiled</span>
-              <span className={`w-7 text-right tabular-nums text-[11px] font-semibold ${activeCollectionId === 'unfiled' ? 'text-[#0145F2]' : 'text-[#64748B]'}`}>
+              <span className={`w-7 text-right tabular-nums text-[11px] font-semibold ${activeCollectionId === 'unfiled' ? 'text-[#0145F2]' : 'text-[#5A657D]'}`}>
                 {unfiledBooksCount}
               </span>
             </>
@@ -403,14 +378,16 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
         <div className="pt-2 mt-2 border-t border-[#E2E8F0]/80 space-y-0.5">
           {collectionsLoading && collections.length === 0 ? (
             !collapsed && (
-              <div className="space-y-1.5 px-2 py-1">
-                <div className="h-7 rounded-lg bg-slate-200/70 animate-pulse" />
-                <div className="h-7 w-4/5 rounded-lg bg-slate-200/60 animate-pulse" />
+              <div role="status" aria-busy="true" className="space-y-1.5 px-2 py-1">
+                <span className="sr-only">Loading folders...</span>
+                <div className="h-7 rounded-lg fv-shimmer" />
+                <div className="h-7 w-4/5 rounded-lg fv-shimmer" />
+                <div className="h-7 w-3/5 rounded-lg fv-shimmer" />
               </div>
             )
           ) : tree.length === 0 ? (
             !collapsed && (
-              <div className="px-2.5 py-2.5 text-[11px] text-[#64748B]">
+              <div className="px-2.5 py-2.5 text-[11px] text-[#5A657D]">
                 No folders yet.
                 {canEdit && (
                   <button
@@ -430,7 +407,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
       </div>
 
       {!collapsed && (
-        <div className="px-3 py-2 border-t border-[#E2E8F0]/80 bg-[#F8FAFC] rounded-b-lg flex items-center justify-between text-[11px] text-[#64748B] tabular-nums">
+        <div className="px-3 py-2 border-t border-[#E2E8F0]/80 bg-[#F8FAFC] rounded-b-lg flex items-center justify-between text-[11px] text-[#5A657D] tabular-nums">
           <span>{collections.length} {collections.length === 1 ? 'folder' : 'folders'}</span>
           <span>{totalBooksCount} {totalBooksCount === 1 ? 'ebook' : 'ebooks'}</span>
         </div>
@@ -460,12 +437,12 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
             <div
               ref={menuRef}
               style={{ position: 'fixed', top: coords.top, left: coords.left, width: 204, zIndex: 90 }}
-              className="rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-[0_10px_25px_-5px_rgba(15,23,42,0.12)] overflow-hidden text-xs text-[#0F172A]"
+              className="rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-popover overflow-hidden text-xs text-[#0F172A]"
             >
               <div className="px-3 py-2 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-center gap-2">
                 <TactileFolderIcon color={node.color} variant="mini" size={16} className="shrink-0" />
                 <span className="font-bold truncate flex-1">{node.name}</span>
-                <span className="text-[10px] text-[#64748B] tabular-nums">{node.bookCount}</span>
+                <span className="text-[10px] text-[#5A657D] tabular-nums">{node.bookCount}</span>
               </div>
               <div className="py-1">
                 {canEdit && node.depth < 3 && (
@@ -527,7 +504,7 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
                       setMenuState(null);
                       void onDeleteFolder(node);
                     }}
-                    className="w-full px-3 py-2 text-left hover:bg-rose-50 text-[#E11D48] flex items-center gap-2 font-medium"
+                    className="w-full px-3 py-2 text-left hover:bg-[#FFF1F2] text-[#BE123C] flex items-center gap-2 font-medium"
                   >
                     <AnimatedTrashIcon size={14} />
                     <span>Delete folder</span>
@@ -550,14 +527,31 @@ export const FolderSidebar: React.FC<FolderSidebarProps> = ({
         {panelBody}
       </aside>
 
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-slate-900/30 backdrop-blur-[1px]" onClick={onCloseMobile} />
-          <aside className="relative w-72 max-w-[85vw] bg-[#FFFFFF] border-r border-[#E2E8F0] h-full overflow-y-auto shadow-2xl z-10">
-            {panelBody}
-          </aside>
-        </div>
-      )}
+      <AnimatePresence>
+        {mobileOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <m.button
+              type="button"
+              aria-label="Close folders drawer"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 bg-slate-900/30 backdrop-blur-[1px]"
+              onClick={onCloseMobile}
+            />
+            <m.aside
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={DRAWER_SPRING}
+              className="relative w-72 max-w-[85vw] bg-[#FFFFFF] border-r border-[#E2E8F0] h-full overflow-y-auto shadow-2xl z-10"
+            >
+              {panelBody}
+            </m.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {menuPortal}
     </>

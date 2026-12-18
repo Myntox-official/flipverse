@@ -9,6 +9,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY . .
-RUN npm run build
+RUN npm run build && chown -R node:node /app
+
+USER node
 
 CMD ["node", "dist/worker.js"]

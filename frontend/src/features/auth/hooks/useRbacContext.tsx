@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { rbacApi, setActiveOrgIdGetter, setAuthTokenGetter } from '../../../services/rbacApi';
-import { clearCachedFlipbooks } from '../../../services/api';
+import { clearCachedFlipbooks, setCachedFlipbooksScope } from '../../../services/api';
 import { broadcastCrossTabEvent } from '../../../hooks/useNetworkSync';
 import { useStableAuthToken } from '../../../hooks/useStableAuthToken';
 import { queryClient, queryKeys } from '../../../lib/query-client';
@@ -53,7 +53,10 @@ export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const activeOrgIdRef = useRef<string | null>(activeOrgId);
   activeOrgIdRef.current = activeOrgId;
 
-  // Bind getters synchronously when authenticated so child t=0ms queries never fire without a token getter.
+  // Bind getters and cache scope synchronously when authenticated so child t=0ms queries never leak across accounts.
+  if (clerkLoaded) {
+    setCachedFlipbooksScope(isSignedIn ? userId : null);
+  }
   if (clerkLoaded && isSignedIn) {
     setAuthTokenGetter((force) => getAuthToken(Boolean(force)));
     setActiveOrgIdGetter(() => activeOrgIdRef.current);

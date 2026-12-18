@@ -1,5 +1,8 @@
 import React, { useCallback, useRef } from 'react';
 import { useReducedMotion } from 'motion/react';
+import { ICON_FAST_EASE, ICON_SPRING } from '../../lib/motion';
+
+export { ICON_FAST_EASE, ICON_SPRING };
 
 export interface AnimatedIconHandle {
   startAnimation: () => void;
@@ -13,17 +16,6 @@ export interface AnimatedIconProps {
   /** Optional controlled state (e.g., active audio playing or copy-success state) */
   active?: boolean;
 }
-
-export const ICON_SPRING = {
-  type: 'spring' as const,
-  stiffness: 340,
-  damping: 24
-};
-
-export const ICON_FAST_EASE = {
-  duration: 0.2,
-  ease: [0.22, 1, 0.36, 1] as const
-};
 
 /**
  * Reusable hook so hovering/focusing a parent button, menu row, or sidebar item

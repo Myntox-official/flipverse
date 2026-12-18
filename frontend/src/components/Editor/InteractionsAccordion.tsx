@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'motion/react';
 import { Link, Image as ImageIcon, Type, Video, Volume2, Globe, Trash2, ChevronRight, MousePointer } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '../../stores/useEditorStore';
@@ -16,19 +16,28 @@ interface ToolDef {
 
 const TOOLS: ToolDef[] = [
   { type: 'link', label: 'Link', icon: <Link size={14} />, color: 'text-[#0145F2]' },
-  { type: 'image', label: 'Image', icon: <ImageIcon size={14} />, color: 'text-emerald-600' },
-  { type: 'text', label: 'Text', icon: <Type size={14} />, color: 'text-violet-600' },
+  { type: 'image', label: 'Image', icon: <ImageIcon size={14} />, color: 'text-[#047857]' },
+  { type: 'text', label: 'Text', icon: <Type size={14} />, color: 'text-slate-600' },
   { type: 'video', label: 'Video', icon: <Video size={14} />, color: 'text-rose-600' },
-  { type: 'audio', label: 'Audio', icon: <Volume2 size={14} />, color: 'text-amber-600' },
-  { type: 'web', label: 'Web', icon: <Globe size={14} />, color: 'text-indigo-600' }
+  { type: 'audio', label: 'Audio', icon: <Volume2 size={14} />, color: 'text-[#B45309]' },
+  { type: 'web', label: 'Web', icon: <Globe size={14} />, color: 'text-sky-600' }
 ];
 
+const TOOL_BY_TYPE: Record<InteractionType, ToolDef> = {
+  link: TOOLS[0],
+  image: TOOLS[1],
+  text: TOOLS[2],
+  video: TOOLS[3],
+  audio: TOOLS[4],
+  web: TOOLS[5]
+};
+
 function toolLabel(type: InteractionType): string {
-  return TOOLS.find((t) => t.type === type)?.label ?? type;
+  return TOOL_BY_TYPE[type]?.label ?? type;
 }
 
 function toolIcon(type: InteractionType): React.ReactNode {
-  return TOOLS.find((t) => t.type === type)?.icon ?? <MousePointer size={14} />;
+  return TOOL_BY_TYPE[type]?.icon ?? <MousePointer size={14} />;
 }
 
 export interface InteractionsAccordionProps {
@@ -92,7 +101,7 @@ export const InteractionsAccordion: React.FC<InteractionsAccordionProps> = ({ on
   return (
     <div className="flex flex-col h-full">
       <div className="p-3.5 border-b border-slate-200/80">
-        <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider mb-2.5">Add Hotspot</p>
+        <p className="text-[11px] font-bold text-[#5A657D] uppercase tracking-wider mb-2.5">Add Hotspot</p>
         <div className="grid grid-cols-3 gap-2">
           {TOOLS.map((tool) => {
             const active = activeTool === tool.type;
@@ -106,7 +115,7 @@ export const InteractionsAccordion: React.FC<InteractionsAccordionProps> = ({ on
                 className={
                   `flex flex-col items-center gap-1.5 p-2.5 rounded-lg border text-xs font-bold transition-all duration-150 ` +
                   (active
-                    ? 'border-[#0145F2] bg-[#EEF3FF] text-[#0145F2] shadow-xs ring-2 ring-[#0145F2]/15'
+                    ? 'border-[#0145F2] bg-[#EEF3FF] text-[#0145F2] shadow-sm ring-2 ring-[#0145F2]/15'
                     : 'border-slate-200/80 bg-[#FFFFFF] text-[#475569] hover:border-[#0145F2]/40 hover:bg-[#EDF1F5]/50 hover:text-[#0F172A]')
                 }
               >
@@ -132,7 +141,7 @@ export const InteractionsAccordion: React.FC<InteractionsAccordionProps> = ({ on
       </div>
 
       <div className="flex-1 overflow-y-auto p-3.5">
-        <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider mb-2.5 flex items-center justify-between">
+        <p className="text-[11px] font-bold text-[#5A657D] uppercase tracking-wider mb-2.5 flex items-center justify-between">
           <span>Page {currentPageIndex + 1} Hotspots</span>
           {currentPageInteractions.length > 0 && (
             <span className="px-1.5 py-0.5 rounded bg-[#EEF3FF] text-[#0145F2] text-[10px] tabular-nums">
@@ -145,7 +154,7 @@ export const InteractionsAccordion: React.FC<InteractionsAccordionProps> = ({ on
           <div className="flex flex-col items-center justify-center py-8 px-4 rounded-lg bg-[#EDF1F5]/70 border border-slate-200/75 text-center">
             <MousePointer size={26} className="text-[#94A3B8] mb-2" />
             <p className="text-xs font-semibold text-[#475569]">No hotspots on this page</p>
-            <p className="text-[11px] text-[#64748B] mt-0.5">Choose a tool above, then click the page</p>
+            <p className="text-[11px] text-[#5A657D] mt-0.5">Choose a tool above, then click the page</p>
           </div>
         ) : (
           <ul className="space-y-1.5">
@@ -174,16 +183,16 @@ export const InteractionsAccordion: React.FC<InteractionsAccordionProps> = ({ on
                       className={
                         `w-full flex items-center gap-2 px-3 py-2 rounded-lg border text-left cursor-pointer transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] ` +
                         (selected
-                          ? 'border-[#0145F2] bg-[#EEF3FF] text-[#0145F2] shadow-xs'
+                          ? 'border-[#0145F2] bg-[#EEF3FF] text-[#0145F2] shadow-sm'
                           : 'border-slate-200/80 bg-white text-[#0F172A] hover:border-slate-300 hover:bg-[#EDF1F5]/50')
                       }
                     >
-                      <span className={selected ? 'shrink-0 text-[#0145F2]' : 'shrink-0 text-[#64748B]'}>
+                      <span className={selected ? 'shrink-0 text-[#0145F2]' : 'shrink-0 text-[#5A657D]'}>
                         {toolIcon(interaction.type)}
                       </span>
                       <span className="flex-1 text-xs font-bold truncate">
                         {toolLabel(interaction.type)}
-                        <span className="ml-1.5 text-[#64748B] font-normal">
+                        <span className="ml-1.5 text-[#5A657D] font-normal">
                           {String(
                             interaction.payload?.label ??
                               interaction.payload?.title ??
@@ -204,7 +213,7 @@ export const InteractionsAccordion: React.FC<InteractionsAccordionProps> = ({ on
                         type="button"
                         aria-label="Delete hotspot"
                         onClick={(e) => void handleDelete(interaction, e)}
-                        className="shrink-0 p-1 rounded-lg text-[#64748B] hover:text-[#DC2626] hover:bg-red-50 transition-colors active:scale-95"
+                        className="shrink-0 p-1 rounded-lg text-[#5A657D] hover:text-[#BE123C] hover:bg-[#FFF1F2] transition-colors active:scale-95"
                       >
                         <Trash2 size={13} />
                       </button>

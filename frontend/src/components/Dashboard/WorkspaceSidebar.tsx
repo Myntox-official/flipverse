@@ -249,7 +249,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           <nav aria-label="Workspace Navigation" className={cn(showFull ? 'p-3 space-y-5' : 'px-2 py-3 space-y-3')}>
             <div className="space-y-1.5">
               {showFull && (
-                <div className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                <div className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-[#5A657D]">
                   Library
                 </div>
               )}
@@ -272,7 +272,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 {!showFull && <div className="h-px bg-slate-200/80 mx-2" />}
                 <div className="space-y-1.5">
                   {showFull && (
-                    <div className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                    <div className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-[#5A657D]">
                       Insights &amp; Access
                     </div>
                   )}
@@ -296,7 +296,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 {!showFull && <div className="h-px bg-slate-200/80 mx-2" />}
                 <div className="space-y-1.5">
                   {showFull && (
-                    <div className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                    <div className="px-3 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-[#5A657D]">
                       Tools &amp; Plan
                     </div>
                   )}
@@ -388,7 +388,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                   title="Sign Out"
                   aria-label="Sign Out"
                   {...bindSignOutExpanded}
-                  className="w-9 h-9 p-2 inline-flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#DC2626] hover:bg-[#FEF2F2] transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
+                  className="w-9 h-9 p-2 inline-flex items-center justify-center rounded-lg text-[#5A657D] hover:text-[#BE123C] hover:bg-[#FFF1F2] transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
                 >
                   <AnimatedSignOutIcon ref={signOutExpandedRef} size={16} />
                 </button>
@@ -412,7 +412,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
 
               <div
                 title={`${user.name} · ${roleLabel.toUpperCase()}`}
-                className="w-11 h-10 rounded-lg bg-[#0145F2] text-[#FFFFFF] text-xs font-extrabold flex items-center justify-center uppercase shadow-[0_4px_12px_rgba(1,69,242,0.24)] select-none"
+                className="w-11 h-10 rounded-lg bg-[#0145F2] text-[#FFFFFF] text-xs font-extrabold flex items-center justify-center uppercase shadow-cta select-none"
               >
                 {(user.name || 'U').slice(0, 1)}
               </div>
@@ -423,7 +423,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
                 title="Sign Out"
                 aria-label="Sign Out"
                 {...bindSignOutCollapsed}
-                className="w-11 h-10 inline-flex items-center justify-center rounded-lg bg-[#EDF1F5] hover:bg-[#FEF2F2] border border-slate-200/80 hover:border-red-200 text-[#475569] hover:text-[#DC2626] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
+                className="w-11 h-10 inline-flex items-center justify-center rounded-lg bg-[#EDF1F5] hover:bg-[#FFF1F2] border border-slate-200/80 hover:border-[#FECDD3] text-[#475569] hover:text-[#BE123C] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
               >
                 <AnimatedSignOutIcon ref={signOutCollapsedRef} size={16} />
               </button>
@@ -438,7 +438,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
     <>
       <aside
         className={cn(
-          'hidden lg:block shrink-0 transition-all duration-200 sticky top-20 h-[calc(100vh-6.25rem)] rounded-lg bg-[#FFFFFF] border border-slate-200/80 shadow-[0_12px_32px_rgb(15,23,42,0.06)] overflow-hidden',
+          'hidden lg:block shrink-0 transition-all duration-200 sticky top-20 h-[calc(100vh-6.25rem)] rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-card overflow-hidden',
           collapsed ? 'w-[72px]' : 'w-68 xl:w-72'
         )}
       >
@@ -450,7 +450,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           <div
             onClick={onCloseMobile}
             aria-hidden="true"
-            className="fixed inset-0 bg-[#0F172A]/35 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#0F172A]/35 backdrop-blur-sm"
           />
           <aside className="relative z-10 w-[280px] max-w-[85vw] h-full rounded-r-lg shadow-2xl overflow-hidden border-r border-slate-200/80">
             {renderContent(true)}

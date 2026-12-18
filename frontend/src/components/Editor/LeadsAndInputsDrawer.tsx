@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'motion/react';
+import { DRAWER_SPRING } from '../../lib/motion';
 import { Download, MessageSquare, Users, X } from 'lucide-react';
 import type { FlipbookReaderInput } from '../../types';
 import { api, type LeadSubmission } from '../../services/api';
@@ -85,15 +86,15 @@ export const LeadsAndInputsDrawer: React.FC<LeadsAndInputsDrawerProps> = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
             onClick={onClose}
-            className="fixed inset-0 bg-[#0F172A]/25 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#0F172A]/25 backdrop-blur-sm"
           />
 
           <motion.div
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={{ type: 'spring', stiffness: 400, damping: 36 }}
-            className="relative z-10 w-full max-w-lg bg-[#FFFFFF] border-l border-slate-200/90 h-full flex flex-col shadow-[0_24px_60px_rgba(15,23,42,0.18)]"
+            transition={DRAWER_SPRING}
+            className="relative z-10 w-full max-w-lg bg-[#FFFFFF] border-l border-[#E2E8F0] h-full flex flex-col shadow-modal"
           >
             <div className="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -120,7 +121,7 @@ export const LeadsAndInputsDrawer: React.FC<LeadsAndInputsDrawerProps> = ({
                   type="button"
                   onClick={onClose}
                   aria-label="Close drawer"
-                  className="p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition-colors active:scale-95"
+                  className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition-colors active:scale-95"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -129,14 +130,15 @@ export const LeadsAndInputsDrawer: React.FC<LeadsAndInputsDrawerProps> = ({
 
             <div className="flex-1 overflow-y-auto p-6 space-y-3">
               {loading ? (
-                <div className="space-y-3">
+                <div role="status" aria-busy="true" className="space-y-3">
+                  <span className="sr-only">Loading captured items...</span>
                   {[1, 2, 3].map((n) => (
-                    <div key={n} className="h-20 rounded-lg bg-[#EDF1F5] animate-pulse" />
+                    <div key={n} className="h-20 rounded-lg fv-shimmer" />
                   ))}
                 </div>
               ) : mode === 'leads' ? (
                 leads.length === 0 ? (
-                  <div className="p-8 text-center rounded-lg bg-[#EDF1F5] border border-slate-200/80 text-xs font-medium text-[#64748B]">
+                  <div className="p-8 text-center rounded-lg bg-[#EDF1F5] border border-slate-200/80 text-xs font-medium text-[#5A657D]">
                     No leads captured yet.
                   </div>
                 ) : (
@@ -154,14 +156,14 @@ export const LeadsAndInputsDrawer: React.FC<LeadsAndInputsDrawerProps> = ({
                             .join(' · ')}
                         </div>
                       )}
-                      <div className="text-[10px] text-[#64748B]">
+                      <div className="text-[10px] text-[#5A657D]">
                         {new Date(lead.submittedAt).toLocaleString()}
                       </div>
                     </div>
                   ))
                 )
               ) : inputs.length === 0 ? (
-                <div className="p-8 text-center rounded-lg bg-[#EDF1F5] border border-slate-200/80 text-xs font-medium text-[#64748B]">
+                <div className="p-8 text-center rounded-lg bg-[#EDF1F5] border border-slate-200/80 text-xs font-medium text-[#5A657D]">
                   No reader notes or feedback submitted yet.
                 </div>
               ) : (
@@ -171,7 +173,7 @@ export const LeadsAndInputsDrawer: React.FC<LeadsAndInputsDrawerProps> = ({
                       <span className="px-2 py-0.5 rounded-lg bg-[#EEF3FF] text-[#0145F2] text-[10px] font-bold uppercase">
                         {entry.inputType}
                       </span>
-                      <span className="text-[11px] text-[#64748B]">{entry.pageId}</span>
+                      <span className="text-[11px] text-[#5A657D]">{entry.pageId}</span>
                     </div>
                     <div className="text-[#0F172A] font-medium">
                       {String(entry.content.text || entry.content.message || JSON.stringify(entry.content))}
@@ -179,7 +181,7 @@ export const LeadsAndInputsDrawer: React.FC<LeadsAndInputsDrawerProps> = ({
                     {entry.readerIdentifier && (
                       <div className="text-[11px] text-[#475569]">Reader: {entry.readerIdentifier}</div>
                     )}
-                    <div className="text-[10px] text-[#64748B]">
+                    <div className="text-[10px] text-[#5A657D]">
                       {new Date(entry.createdAt).toLocaleString()}
                     </div>
                   </div>

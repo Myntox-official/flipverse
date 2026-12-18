@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion } from 'motion/react';
 import { cn } from '../../utils/cn';
 
 export interface ToggleProps {
@@ -37,7 +37,7 @@ export const Toggle: React.FC<ToggleProps> = ({
           onClick={() => !disabled && onChange(false)}
           className={cn(
             'text-xs font-bold cursor-pointer transition-colors bg-transparent border-0 p-0 focus-visible:outline-none focus-visible:text-[#0145F2]',
-            !checked ? 'text-[#0F172A]' : 'text-[#64748B] hover:text-[#0F172A]'
+            !checked ? 'text-[#0F172A]' : 'text-[#5A657D] hover:text-[#0F172A]'
           )}
         >
           {labelLeft}
@@ -81,7 +81,7 @@ export const Toggle: React.FC<ToggleProps> = ({
             <span
               className={cn(
                 'text-xs font-bold transition-colors',
-                checked ? 'text-[#0F172A]' : 'text-[#64748B] hover:text-[#0F172A]'
+                checked ? 'text-[#0F172A]' : 'text-[#5A657D] hover:text-[#0F172A]'
               )}
             >
               {labelRight}

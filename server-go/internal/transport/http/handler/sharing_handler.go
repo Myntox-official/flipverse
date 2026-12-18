@@ -4,7 +4,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -47,8 +46,6 @@ func NewSharingHandler(cfg config.Config, repo *repository.SharingRepo) *Sharing
 	secret := util.RandomHex(32)
 	if cfg.ShareCookieSecret != "" {
 		secret = util.HMACSignBase64URL("share-cookie-v1", cfg.ShareCookieSecret)
-	} else if cfg.ClerkSecretKey != "" {
-		secret = util.HMACSignBase64URL("share-cookie-v1", cfg.ClerkSecretKey)
 	}
 	return &SharingHandler{
 		cfg:               cfg,
@@ -306,22 +303,8 @@ func (h *SharingHandler) RemoveInvite(w http.ResponseWriter, r *http.Request) er
 	return nil
 }
 
-func shareClientIP(r *http.Request) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		if first, _, ok := strings.Cut(xff, ","); ok {
-			return strings.TrimSpace(first)
-		}
-		return xff
-	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
-		return host
-	}
-	return strings.TrimSpace(r.RemoteAddr)
-}
-
 func (h *SharingHandler) passcodeRateKey(r *http.Request, tok string) string {
-	return shareClientIP(r) + "|" + tok
+	return util.ClientIP(r) + "|" + tok
 }
 
 func (h *SharingHandler) checkPasscodeRateLimit(r *http.Request, tok string) error {
@@ -352,6 +335,9 @@ func (h *SharingHandler) recordPasscodeFailure(r *http.Request, tok string) {
 	now := time.Now().UTC()
 	h.passcodeMu.Lock()
 	defer h.passcodeMu.Unlock()
+	if len(h.passcodeFailures) >= 4096 {
+		clear(h.passcodeFailures)
+	}
 	h.passcodeFailures[key] = append(h.passcodeFailures[key], now)
 }
 
@@ -436,8 +422,14 @@ func (h *SharingHandler) applyPublicShareHeadersAndSanitize(w http.ResponseWrite
 		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 	} else {
 		w.Header().Del("X-Frame-Options")
-		if len(res.ShareLink.AllowedEmbedOrigins) > 0 {
-			w.Header().Set("Content-Security-Policy", "frame-ancestors 'self' "+strings.Join(res.ShareLink.AllowedEmbedOrigins, " "))
+		safeOrigins := make([]string, 0, len(res.ShareLink.AllowedEmbedOrigins))
+		for _, rawOrigin := range res.ShareLink.AllowedEmbedOrigins {
+			if norm, ok := util.NormalizeOrigin(rawOrigin); ok {
+				safeOrigins = append(safeOrigins, norm)
+			}
+		}
+		if len(safeOrigins) > 0 {
+			w.Header().Set("Content-Security-Policy", "frame-ancestors 'self' "+strings.Join(safeOrigins, " "))
 		} else {
 			w.Header().Set("Content-Security-Policy", "frame-ancestors *")
 		}

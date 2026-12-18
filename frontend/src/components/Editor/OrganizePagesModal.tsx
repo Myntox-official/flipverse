@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'motion/react';
+import { POPOVER_SPRING } from '../../lib/motion';
 import {
   Check,
   Eye,
@@ -128,7 +129,7 @@ export const OrganizePagesModal: React.FC<OrganizePagesModalProps> = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
             onClick={onClose}
-            className="fixed inset-0 bg-[#0F172A]/30 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#0F172A]/30 backdrop-blur-sm"
           />
 
           <motion.div
@@ -136,18 +137,18 @@ export const OrganizePagesModal: React.FC<OrganizePagesModalProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full max-w-4xl bg-[#FFFFFF] border border-slate-200/90 rounded-lg shadow-[0_24px_60px_rgba(15,23,42,0.18)] flex flex-col max-h-[88vh] overflow-hidden"
+            className="relative z-10 w-full max-w-4xl bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg shadow-modal flex flex-col max-h-[88vh] overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-slate-200/80 flex items-center justify-between">
               <div>
                 <h3 className="text-base font-extrabold text-[#0F172A]">Organize Pages</h3>
-                <p className="text-xs text-[#64748B]">Reorder pages, rotate 90°, hide/remove, or insert blank spreads.</p>
+                <p className="text-xs text-[#5A657D]">Reorder pages, rotate 90°, hide/remove, or insert blank spreads.</p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close page organizer"
-                className="p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition-colors active:scale-95"
+                className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition-colors active:scale-95"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -158,14 +159,14 @@ export const OrganizePagesModal: React.FC<OrganizePagesModalProps> = ({
                 <motion.div
                   layout
                   key={item.pageId}
-                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                  className={`rounded-lg border bg-[#FFFFFF] p-3 flex flex-col gap-2.5 shadow-xs transition-opacity ${
+                  transition={POPOVER_SPRING}
+                  className={`rounded-lg border bg-[#FFFFFF] p-3 flex flex-col gap-2.5 shadow-sm transition-opacity ${
                     item.isHidden ? 'opacity-50 border-slate-200/80' : 'border-slate-200/80'
                   }`}
                 >
                   <div className="aspect-[3/4] rounded-lg bg-[#EDF1F5] border border-slate-200/75 overflow-hidden flex items-center justify-center">
                     {item.isBlank || !item.imageUrl ? (
-                      <span className="text-[11px] font-bold text-[#64748B] uppercase">Blank Page</span>
+                      <span className="text-[11px] font-bold text-[#5A657D] uppercase">Blank Page</span>
                     ) : (
                       <img
                         src={item.imageUrl}
@@ -179,7 +180,7 @@ export const OrganizePagesModal: React.FC<OrganizePagesModalProps> = ({
                     <span className="truncate">
                       #{idx + 1} · {item.label}
                     </span>
-                    <span className="text-[10px] text-[#64748B] tabular-nums">{item.rotation}°</span>
+                    <span className="text-[10px] text-[#5A657D] tabular-nums">{item.rotation}°</span>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-1 pt-1.5 border-t border-slate-200/80">
                     <div className="flex items-center gap-1">
@@ -188,7 +189,7 @@ export const OrganizePagesModal: React.FC<OrganizePagesModalProps> = ({
                         disabled={idx === 0}
                         onClick={() => moveItem(idx, -1)}
                         title="Move earlier"
-                        className="p-1.5 rounded-lg hover:bg-[#EEF3FF] text-[#64748B] hover:text-[#0145F2] disabled:opacity-30 transition-colors active:scale-95"
+                        className="p-1.5 rounded-lg hover:bg-[#EEF3FF] text-[#5A657D] hover:text-[#0145F2] disabled:opacity-30 transition-colors active:scale-95"
                       >
                         <MoveUp className="w-3.5 h-3.5" />
                       </button>
@@ -197,7 +198,7 @@ export const OrganizePagesModal: React.FC<OrganizePagesModalProps> = ({
                         disabled={idx === draft.length - 1}
                         onClick={() => moveItem(idx, 1)}
                         title="Move later"
-                        className="p-1.5 rounded-lg hover:bg-[#EEF3FF] text-[#64748B] hover:text-[#0145F2] disabled:opacity-30 transition-colors active:scale-95"
+                        className="p-1.5 rounded-lg hover:bg-[#EEF3FF] text-[#5A657D] hover:text-[#0145F2] disabled:opacity-30 transition-colors active:scale-95"
                       >
                         <MoveDown className="w-3.5 h-3.5" />
                       </button>
@@ -205,7 +206,7 @@ export const OrganizePagesModal: React.FC<OrganizePagesModalProps> = ({
                         type="button"
                         onClick={() => rotateItem(idx)}
                         title="Rotate 90°"
-                        className="p-1.5 rounded-lg hover:bg-[#EEF3FF] text-[#64748B] hover:text-[#0145F2] transition-colors active:scale-95"
+                        className="p-1.5 rounded-lg hover:bg-[#EEF3FF] text-[#5A657D] hover:text-[#0145F2] transition-colors active:scale-95"
                       >
                         <RotateCw className="w-3.5 h-3.5" />
                       </button>
@@ -215,7 +216,7 @@ export const OrganizePagesModal: React.FC<OrganizePagesModalProps> = ({
                         type="button"
                         onClick={() => insertBlankAfter(idx)}
                         title="Insert blank page after"
-                        className="p-1.5 rounded-lg hover:bg-[#EEF3FF] text-[#64748B] hover:text-[#0145F2] transition-colors active:scale-95"
+                        className="p-1.5 rounded-lg hover:bg-[#EEF3FF] text-[#5A657D] hover:text-[#0145F2] transition-colors active:scale-95"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -223,7 +224,7 @@ export const OrganizePagesModal: React.FC<OrganizePagesModalProps> = ({
                         type="button"
                         onClick={() => toggleHidden(idx)}
                         title={item.isHidden ? 'Show page' : 'Hide page'}
-                        className="p-1.5 rounded-lg hover:bg-[#EDF1F5] text-[#64748B] transition-colors active:scale-95"
+                        className="p-1.5 rounded-lg hover:bg-[#EDF1F5] text-[#5A657D] transition-colors active:scale-95"
                       >
                         {item.isHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
@@ -231,7 +232,7 @@ export const OrganizePagesModal: React.FC<OrganizePagesModalProps> = ({
                         type="button"
                         onClick={() => removeItem(idx)}
                         title="Delete page"
-                        className="p-1.5 rounded-lg hover:bg-red-50 text-[#DC2626] transition-colors active:scale-95"
+                        className="p-1.5 rounded-lg hover:bg-[#FFF1F2] text-[#BE123C] transition-colors active:scale-95"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -257,7 +258,7 @@ export const OrganizePagesModal: React.FC<OrganizePagesModalProps> = ({
                   type="button"
                   disabled={saving}
                   onClick={() => void handleSave()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold shadow-[0_6px_18px_rgba(1,69,242,0.24)] disabled:opacity-50 transition-all active:scale-[0.98]"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold shadow-cta disabled:opacity-50 transition-all active:scale-[0.98]"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>{saving ? 'Applying...' : 'Apply Page Changes'}</span>

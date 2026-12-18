@@ -70,8 +70,8 @@ export const HowItWorksSection: React.FC = () => {
                   className={cn(
                     'w-full text-left rounded-lg p-5 border transition-all duration-200 flex items-start gap-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]',
                     isSelected
-                      ? 'bg-[#EEF3FF] border-[#0145F2] shadow-[0_8px_30px_rgb(15,23,42,0.05)]'
-                      : 'bg-[#FFFFFF] border-slate-200/80 hover:border-[#0145F2]/30 hover:bg-[#EDF1F5]/50'
+                      ? 'bg-[#EEF3FF] border-[#0145F2] shadow-card'
+                      : 'bg-[#FFFFFF] border-[#E2E8F0] hover:border-[#0145F2]/30 hover:bg-[#EDF1F5]/50'
                   )}
                 >
                   <div
@@ -95,7 +95,7 @@ export const HowItWorksSection: React.FC = () => {
           </div>
 
           <div className="lg:col-span-7">
-            <div className="rounded-lg bg-[#EDF1F5] border border-slate-200/80 p-6 sm:p-8 shadow-[0_8px_30px_rgb(15,23,42,0.05)] space-y-6">
+            <div className="rounded-lg bg-[#EDF1F5] border border-[#E2E8F0] p-6 sm:p-8 shadow-card space-y-6">
               <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200/80">
                 <div className="flex items-center gap-3">
                   <div className="w-11 h-11 rounded-lg bg-[#0145F2] text-[#FFFFFF] flex items-center justify-center">
@@ -105,7 +105,7 @@ export const HowItWorksSection: React.FC = () => {
                     <div className="text-sm sm:text-base font-extrabold text-[#0F172A]">
                       {current.previewTitle}
                     </div>
-                    <div className="text-xs text-[#64748B]">{current.previewSubtitle}</div>
+                    <div className="text-xs text-[#5A657D]">{current.previewSubtitle}</div>
                   </div>
                 </div>
                 <span className="px-3 py-1 rounded-lg bg-[#FFFFFF] border border-slate-200/80 font-mono text-xs font-bold text-[#0145F2] tabular-nums">

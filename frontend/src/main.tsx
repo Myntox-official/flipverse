@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { ClerkProvider } from '@clerk/react';
 import { QueryClientProvider } from '@tanstack/react-query';
+import { LazyMotion, MotionConfig, domAnimation } from 'motion/react';
 import App from './App';
 import { queryClient } from './lib/query-client';
 import { flipverseClerkAppearance, flipverseClerkLocalization } from './features/auth/config/clerkAppearance';
@@ -29,7 +30,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       >
         <QueryClientProvider client={queryClient}>
           <RbacProvider>
-            <App />
+            <LazyMotion features={domAnimation}>
+              <MotionConfig reducedMotion="user">
+                <App />
+              </MotionConfig>
+            </LazyMotion>
           </RbacProvider>
         </QueryClientProvider>
       </ClerkProvider>

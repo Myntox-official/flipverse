@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 import { ChevronDown } from 'lucide-react';
 import { cn } from '../../utils/cn';
 
@@ -136,7 +136,7 @@ export const AccordionSection: React.FC<AccordionSectionProps> = ({
         <motion.span
           animate={{ rotate: isOpen ? 180 : 0 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className={cn('shrink-0', isOpen ? 'text-[#0145F2]' : 'text-[#64748B]')}
+          className={cn('shrink-0', isOpen ? 'text-[#0145F2]' : 'text-[#5A657D]')}
         >
           <ChevronDown className="w-4 h-4" />
         </motion.span>

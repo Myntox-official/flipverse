@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion } from 'motion/react';
 import { ArrowLeft, CheckCircle2, Lock, Sparkles, FileText, BookOpen } from 'lucide-react';
 import { BrandLogo } from '../../../components/ui/BrandLogo';
 

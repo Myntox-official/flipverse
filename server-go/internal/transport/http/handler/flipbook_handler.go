@@ -42,11 +42,12 @@ type FlipbookHandler struct {
 	categories *repository.CategoryRepo
 	mediaVault *MediaVaultHandler
 
-	mu           sync.RWMutex
-	leads        map[string][]map[string]any
-	readerInputs map[string][]map[string]any
-	interactions map[string][]map[string]any
-	readerStates map[string]map[string]any
+	mu             sync.RWMutex
+	leads          map[string][]map[string]any
+	readerInputs   map[string][]map[string]any
+	interactions   map[string][]map[string]any
+	readerStates   map[string]map[string]any
+	pendingUploads map[string]string
 }
 
 // SetCategoryRepo attaches the optional CategoryRepo for category hydration and organize endpoints.
@@ -66,10 +67,11 @@ func NewFlipbookHandler(cfg config.Config, r2Client *r2.Client, repo *repository
 		r2:           r2Client,
 		repo:         repo,
 		txm:          txm,
-		leads:        make(map[string][]map[string]any),
-		readerInputs: make(map[string][]map[string]any),
-		interactions: make(map[string][]map[string]any),
-		readerStates: make(map[string]map[string]any),
+		leads:          make(map[string][]map[string]any),
+		readerInputs:   make(map[string][]map[string]any),
+		interactions:   make(map[string][]map[string]any),
+		readerStates:   make(map[string]map[string]any),
+		pendingUploads: make(map[string]string),
 	}
 }
 
@@ -158,10 +160,24 @@ func (h *FlipbookHandler) Detail(w http.ResponseWriter, r *http.Request) error {
 	if fb.Visibility != "public" && fb.UserID != id.ClerkUserID {
 		return apperr.NotFound("Flipbook not found.")
 	}
-	h.resolveFlipbookAssetURLs(r.Context(), &fb)
 	if fb.UserID != id.ClerkUserID {
+		passHash := fb.PasswordHash
 		fb = sanitizePublicFlipbook(fb)
+		if fb.PasswordProtected {
+			passcode := r.Header.Get("X-Flipbook-Passcode")
+			if passHash == "" || passcode == "" || !util.VerifyPasscode(passcode, passHash) {
+				fb.Pages = []any{}
+				fb.PageManifest = []any{}
+				fb.StoragePath = nil
+				fb.ManifestURL = nil
+				fb.Hotspots = nil
+				w.Header().Set("ETag", fmt.Sprintf(`"v%d"`, max(1, fb.Version)))
+				httpx.WriteJSON(w, http.StatusOK, fb)
+				return nil
+			}
+		}
 	}
+	h.resolveFlipbookAssetURLs(r.Context(), &fb)
 	w.Header().Set("ETag", fmt.Sprintf(`"v%d"`, max(1, fb.Version)))
 	httpx.WriteJSON(w, http.StatusOK, fb)
 	return nil
@@ -296,6 +312,7 @@ func sanitizePublicFlipbook(fb domain.Flipbook) domain.Flipbook {
 	fb.WorkspaceID = ""
 	fb.OrgID = nil
 	fb.R2Prefix = nil
+	fb.PasswordHash = ""
 	return fb
 }
 
@@ -344,8 +361,12 @@ func (h *FlipbookHandler) Create(w http.ResponseWriter, r *http.Request) error {
 	if req.StoragePath != nil && strings.TrimSpace(*req.StoragePath) != "" {
 		sp := strings.TrimSpace(*req.StoragePath)
 		if err := validateHTTPOrRelativeURL(sp); err != nil {
-			if _, keyErr := r2.SanitizeKey(sp); keyErr != nil || strings.Contains(sp, ":") {
+			cleanKey, keyErr := r2.SanitizeKey(sp)
+			if keyErr != nil || strings.Contains(sp, ":") {
 				return apperr.Validation("Invalid URL field.", apperr.FieldError{Field: "storagePath", Code: "INVALID_URL", Message: err.Error()})
+			}
+			if !h.canAccessAssetKey(r.Context(), id.ClerkUserID, cleanKey) {
+				return apperr.Forbidden(apperr.CodeForbidden, "Storage key does not belong to your workspace.")
 			}
 		}
 	}
@@ -360,20 +381,14 @@ func (h *FlipbookHandler) Create(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	wsID := strings.TrimSpace(req.WorkspaceID)
-	if wsID != "" && !h.isWorkspaceMember(r.Context(), wsID, id.ClerkUserID) {
-		return apperr.Forbidden(apperr.CodeForbidden, "You are not a member of the target workspace.")
+	if wsID == "" {
+		wsID = strings.TrimSpace(r.Header.Get("x-org-id"))
 	}
-	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+	if err := h.requireScopeMutatePermission(r.Context(), id.ClerkUserID, wsID); err != nil {
 		return err
 	}
-	if conn := h.txm.Conn(r.Context()); conn != nil {
-		plan := "free"
-		var activeCount int
-		_ = conn.QueryRow(r.Context(), `SELECT COALESCE(plan_tier, 'free') FROM public.profiles WHERE id = $1`, id.ClerkUserID).Scan(&plan)
-		_ = conn.QueryRow(r.Context(), `SELECT COUNT(*)::int FROM public.flipbooks WHERE user_id = $1 AND deleted_at IS NULL`, id.ClerkUserID).Scan(&activeCount)
-		if plan == "free" && activeCount >= 3 {
-			return apperr.Forbidden("PLAN_QUOTA_EXCEEDED", "Free plan limit of 3 books reached. Please upgrade to Standard or Enterprise.")
-		}
+	if err := h.verifyStyleAssetRefs(r.Context(), id, wsID, req.StyleConfig); err != nil {
+		return err
 	}
 	fb := domain.Flipbook{
 		ID:                  util.NewUUIDv4(),
@@ -410,7 +425,7 @@ func (h *FlipbookHandler) Create(w http.ResponseWriter, r *http.Request) error {
 	if sanitized, ok := httpx.SanitizeJSONValue(fb.Settings).(map[string]any); ok {
 		fb.Settings = sanitized
 	}
-	created, err := h.repo.Create(r.Context(), fb)
+	created, err := h.createWithFreeQuotaCheck(r.Context(), id.ClerkUserID, wsID, fb)
 	if err != nil {
 		return err
 	}
@@ -445,6 +460,11 @@ func (h *FlipbookHandler) Update(w http.ResponseWriter, r *http.Request) error {
 	patch, err := httpx.DecodeJSON[map[string]any](w, r, 16<<20, false)
 	if err != nil {
 		return err
+	}
+	if rawStyle, ok := patch["styleConfig"].(map[string]any); ok {
+		if err := h.verifyStyleAssetRefs(r.Context(), id, strings.TrimSpace(r.Header.Get("x-org-id")), rawStyle); err != nil {
+			return err
+		}
 	}
 
 	expectedVer := parseExpectedVersion(r, patch)
@@ -507,9 +527,6 @@ func (h *FlipbookHandler) Update(w http.ResponseWriter, r *http.Request) error {
 		}
 		if v, ok := patch["readerInputConfig"].(map[string]any); ok {
 			fb.ReaderInputConfig = v
-		}
-		if v, ok := patch["thumbnailUrl"].(string); ok {
-			fb.ThumbnailURL = &v
 		}
 	})
 	if err != nil {
@@ -587,12 +604,120 @@ func (h *FlipbookHandler) Duplicate(w http.ResponseWriter, r *http.Request) erro
 	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
 		return err
 	}
-	copyFB, err := h.repo.Duplicate(r.Context(), chi.URLParam(r, "id"), id.ClerkUserID)
+	orig, err := h.repo.GetByIDOrSlug(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		return err
+	}
+	if orig.UserID != id.ClerkUserID {
+		return apperr.NotFound("Flipbook not found.")
+	}
+	if _, err := h.createWithFreeQuotaCheck(r.Context(), id.ClerkUserID, orig.WorkspaceID, domain.Flipbook{}); err != nil && !errors.Is(err, errQuotaPreflightOnly) {
+		return err
+	}
+	copyFB, err := h.repo.Duplicate(r.Context(), orig.ID, id.ClerkUserID)
 	if err != nil {
 		return err
 	}
 	w.Header().Set("ETag", fmt.Sprintf(`"v%d"`, max(1, copyFB.Version)))
 	httpx.WriteJSON(w, http.StatusCreated, copyFB)
+	return nil
+}
+
+var errQuotaPreflightOnly = errors.New("quota preflight only")
+
+func (h *FlipbookHandler) createWithFreeQuotaCheck(ctx context.Context, userID, orgID string, fb domain.Flipbook) (domain.Flipbook, error) {
+	var created domain.Flipbook
+	run := func(txCtx context.Context) error {
+		if conn := h.txm.Conn(txCtx); conn != nil && orgID == "" {
+			_, _ = conn.Exec(txCtx, `SELECT pg_advisory_xact_lock(hashtext($1))`, userID)
+			plan := "free"
+			var activeCount int
+			_ = conn.QueryRow(txCtx, `SELECT COALESCE(plan_tier, 'free') FROM public.profiles WHERE id = $1`, userID).Scan(&plan)
+			_ = conn.QueryRow(txCtx, `SELECT COUNT(*)::int FROM public.flipbooks WHERE user_id = $1 AND deleted_at IS NULL`, userID).Scan(&activeCount)
+			if plan == "free" && activeCount >= 3 {
+				return apperr.Forbidden("PLAN_UPGRADE_REQUIRED", "Free plan limit of 3 books reached. Please upgrade to Standard or Enterprise.")
+			}
+		}
+		if fb.ID == "" {
+			return errQuotaPreflightOnly
+		}
+		var cErr error
+		created, cErr = h.repo.Create(txCtx, fb)
+		return cErr
+	}
+	if h.txm != nil {
+		err := h.txm.WithTx(ctx, run)
+		return created, err
+	}
+	err := run(ctx)
+	return created, err
+}
+
+func (h *FlipbookHandler) requireScopeMutatePermission(ctx context.Context, userID, orgID string) error {
+	if err := h.requireMutatePermission(ctx, userID); err != nil {
+		return err
+	}
+	if orgID != "" && orgID != userID {
+		if !util.IsUUID(orgID) {
+			return apperr.BadRequest("Invalid organization ID.")
+		}
+		conn := h.txm.Conn(ctx)
+		if conn != nil {
+			var roleStr, statusStr string
+			if err := conn.QueryRow(ctx,
+				`SELECT role, status FROM public.workspace_members WHERE workspace_id = $1::uuid AND user_id = $2 LIMIT 1`,
+				orgID, userID,
+			).Scan(&roleStr, &statusStr); err != nil {
+				return apperr.Forbidden(apperr.CodeForbiddenWorkspace, "You are not a member of the target workspace.")
+			}
+			if statusStr != string(domain.MemberActive) {
+				return apperr.Forbidden(apperr.CodeMemberSuspended, "Your organization membership is suspended.")
+			}
+			if domain.Role(roleStr) == domain.RoleViewer {
+				return apperr.Forbidden(apperr.CodeForbidden, "Viewers have read-only access in this organization.")
+			}
+		}
+	}
+	return nil
+}
+
+func (h *FlipbookHandler) verifyStyleAssetRefs(ctx context.Context, id domain.AuthIdentity, orgID string, style map[string]any) error {
+	if h.mediaVault == nil || h.mediaVault.repo == nil || style == nil {
+		return nil
+	}
+	effectiveOrg := strings.TrimSpace(orgID)
+	if effectiveOrg == "" && id.OrgID != "" && util.IsUUID(id.OrgID) {
+		effectiveOrg = id.OrgID
+	}
+	var ids []string
+	if logo, ok := style["logo"].(map[string]any); ok {
+		if aid, ok := logo["assetId"].(string); ok && strings.TrimSpace(aid) != "" {
+			ids = append(ids, strings.TrimSpace(aid))
+		}
+	}
+	if bg, ok := style["background"].(map[string]any); ok {
+		if aid, ok := bg["imageAssetId"].(string); ok && strings.TrimSpace(aid) != "" {
+			ids = append(ids, strings.TrimSpace(aid))
+		}
+	}
+	if audio, ok := style["backgroundAudio"].(map[string]any); ok {
+		if aid, ok := audio["assetId"].(string); ok && strings.TrimSpace(aid) != "" {
+			ids = append(ids, strings.TrimSpace(aid))
+		}
+	}
+	for _, aid := range ids {
+		asset, aErr := h.mediaVault.repo.GetByID(ctx, aid)
+		if aErr != nil {
+			return apperr.BadRequest("Referenced media asset does not exist.")
+		}
+		if effectiveOrg != "" {
+			if asset.OrganizationID == nil || *asset.OrganizationID != effectiveOrg {
+				return apperr.Forbidden(apperr.CodeForbidden, "Media asset does not belong to this organization workspace.")
+			}
+		} else if asset.OrganizationID != nil || asset.UserID != id.ClerkUserID {
+			return apperr.Forbidden(apperr.CodeForbidden, "Media asset does not belong to your workspace.")
+		}
+	}
 	return nil
 }
 
@@ -607,7 +732,7 @@ func (h *FlipbookHandler) requireMutatePermission(ctx context.Context, userID st
 		`SELECT COALESCE(role, 'viewer'), COALESCE(is_suspended, false) FROM public.profiles WHERE id = $1 LIMIT 1`,
 		userID,
 	).Scan(&roleStr, &isSuspended); err != nil {
-		return nil
+		return apperr.Forbidden(apperr.CodeForbidden, "Account profile could not be verified.")
 	}
 	if isSuspended {
 		return apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
@@ -670,8 +795,14 @@ func (h *FlipbookHandler) PatchStyle(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+		return err
+	}
 	style, err := httpx.DecodeJSON[map[string]any](w, r, h.cfg.MaxBodyBytes, false)
 	if err != nil {
+		return err
+	}
+	if err := h.verifyStyleAssetRefs(r.Context(), id, strings.TrimSpace(r.Header.Get("x-org-id")), style); err != nil {
 		return err
 	}
 	updated, err := h.repo.Update(r.Context(), chi.URLParam(r, "id"), id.ClerkUserID, func(fb *domain.Flipbook) {
@@ -699,30 +830,10 @@ func (h *FlipbookHandler) PatchEditorConfig(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Anti-IDOR: verify any referenced media asset belongs to the caller's workspace
-	if h.mediaVault != nil && h.mediaVault.repo != nil {
-		orgID := ""
-		if id.OrgID != "" && util.IsUUID(id.OrgID) {
-			orgID = id.OrgID
-		}
-		for _, ptr := range []*string{cfg.Logo.AssetID, cfg.Background.ImageAssetID, cfg.BackgroundAudio.AssetID} {
-			if ptr == nil || strings.TrimSpace(*ptr) == "" {
-				continue
-			}
-			asset, aErr := h.mediaVault.repo.GetByID(r.Context(), strings.TrimSpace(*ptr))
-			if aErr != nil {
-				return apperr.BadRequest("Referenced media asset does not exist.")
-			}
-			if orgID != "" {
-				if asset.OrganizationID == nil || *asset.OrganizationID != orgID {
-					return apperr.Forbidden(apperr.CodeForbidden, "Media asset does not belong to this organization workspace.")
-				}
-			} else if asset.OrganizationID != nil || asset.UserID != id.ClerkUserID {
-				return apperr.Forbidden(apperr.CodeForbidden, "Media asset does not belong to your workspace.")
-			}
-		}
-	}
-
 	cfgMap := cfg.ToMap()
+	if err := h.verifyStyleAssetRefs(r.Context(), id, strings.TrimSpace(r.Header.Get("x-org-id")), cfgMap); err != nil {
+		return err
+	}
 	updated, err := h.repo.Update(r.Context(), fb.ID, id.ClerkUserID, func(book *domain.Flipbook) {
 		book.StyleConfig = cfgMap
 		if cfg.TitleCard.Title != "" {
@@ -746,6 +857,9 @@ func (h *FlipbookHandler) PatchEditorConfig(w http.ResponseWriter, r *http.Reque
 func (h *FlipbookHandler) PatchPublishSettings(w http.ResponseWriter, r *http.Request) error {
 	id, err := clerk.RequireIdentity(r)
 	if err != nil {
+		return err
+	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
 		return err
 	}
 	body, err := httpx.DecodeJSON[struct {
@@ -786,6 +900,9 @@ func (h *FlipbookHandler) PatchPages(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+		return err
+	}
 	body, err := httpx.DecodeJSON[struct {
 		Pages        []any `json:"pages"`
 		PageManifest []any `json:"pageManifest"`
@@ -813,6 +930,9 @@ func (h *FlipbookHandler) PatchPassword(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		return err
 	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
+		return err
+	}
 	body, err := httpx.DecodeJSON[struct {
 		Password string `json:"password"`
 		Passcode string `json:"passcode"`
@@ -829,8 +949,26 @@ func (h *FlipbookHandler) PatchPassword(w http.ResponseWriter, r *http.Request) 
 	if body.Enabled != nil {
 		protected = *body.Enabled
 	}
+	if protected && pw != "" && len(pw) < 6 {
+		return apperr.Validation("Passcode must be at least 6 characters.", apperr.FieldError{
+			Field: "password", Code: "OUT_OF_RANGE", Message: "minimum length is 6",
+		})
+	}
+	var passHash string
+	if protected && pw != "" {
+		var hashErr error
+		passHash, hashErr = util.HashPasscode(pw)
+		if hashErr != nil {
+			return apperr.Internal("Failed to hash flipbook passcode.", hashErr)
+		}
+	}
 	updated, err := h.repo.Update(r.Context(), chi.URLParam(r, "id"), id.ClerkUserID, func(fb *domain.Flipbook) {
 		fb.PasswordProtected = protected
+		if !protected {
+			fb.PasswordHash = ""
+		} else if passHash != "" {
+			fb.PasswordHash = passHash
+		}
 	})
 	if err != nil {
 		return err
@@ -842,6 +980,9 @@ func (h *FlipbookHandler) PatchPassword(w http.ResponseWriter, r *http.Request) 
 func (h *FlipbookHandler) PatchLeadForm(w http.ResponseWriter, r *http.Request) error {
 	id, err := clerk.RequireIdentity(r)
 	if err != nil {
+		return err
+	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
 		return err
 	}
 	cfg, err := httpx.DecodeJSON[map[string]any](w, r, h.cfg.MaxBodyBytes, false)
@@ -861,6 +1002,9 @@ func (h *FlipbookHandler) PatchLeadForm(w http.ResponseWriter, r *http.Request) 
 func (h *FlipbookHandler) PatchReaderInput(w http.ResponseWriter, r *http.Request) error {
 	id, err := clerk.RequireIdentity(r)
 	if err != nil {
+		return err
+	}
+	if err := h.requireMutatePermission(r.Context(), id.ClerkUserID); err != nil {
 		return err
 	}
 	cfg, err := httpx.DecodeJSON[map[string]any](w, r, h.cfg.MaxBodyBytes, false)
@@ -920,6 +1064,9 @@ func (h *FlipbookHandler) PostLead(w http.ResponseWriter, r *http.Request) error
 			if err != nil {
 				return err
 			}
+			if fb.PublishStatus == "draft" || fb.Visibility == "private" {
+				return apperr.NotFound("Flipbook not found.")
+			}
 			ebookID = fb.ID
 		}
 		nameStr, _ := body["name"].(string)
@@ -966,11 +1113,37 @@ func (h *FlipbookHandler) ListReaderInputs(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *FlipbookHandler) PostReaderInput(w http.ResponseWriter, r *http.Request) error {
+	shareToken := chi.URLParam(r, "shareToken")
 	key := chi.URLParam(r, "id")
 	if key == "" {
-		key = chi.URLParam(r, "shareToken")
+		key = shareToken
 	}
-	body, err := httpx.DecodeJSON[map[string]any](w, r, h.cfg.MaxBodyBytes, false)
+	if conn := h.txm.Conn(r.Context()); conn != nil {
+		if shareToken != "" {
+			var ebookID string
+			err := conn.QueryRow(r.Context(), `
+				SELECT sl.flipbook_id::text
+				FROM public.share_links sl
+				JOIN public.flipbooks f ON f.id = sl.flipbook_id
+				WHERE sl.token = $1 AND sl.revoked_at IS NULL AND f.deleted_at IS NULL
+				LIMIT 1`, shareToken).Scan(&ebookID)
+			if err != nil || ebookID == "" {
+				return apperr.NotFound("Share link not found.")
+			}
+			key = ebookID
+		} else {
+			fb, err := h.repo.GetByIDOrSlug(r.Context(), key)
+			if err != nil || fb.PublishStatus == "draft" || fb.Visibility == "private" {
+				return apperr.NotFound("Flipbook not found.")
+			}
+			key = fb.ID
+		}
+	} else if key != "" && shareToken == "" {
+		if fb, err := h.repo.GetByIDOrSlug(r.Context(), key); err != nil || fb.PublishStatus == "draft" || fb.Visibility == "private" {
+			return apperr.NotFound("Flipbook not found.")
+		}
+	}
+	body, err := httpx.DecodeJSON[map[string]any](w, r, min(h.cfg.MaxBodyBytes, 64<<10), false)
 	if err != nil || body == nil {
 		return apperr.InvalidJSON("Invalid JSON body.")
 	}
@@ -979,7 +1152,14 @@ func (h *FlipbookHandler) PostReaderInput(w http.ResponseWriter, r *http.Request
 	body["createdAt"] = time.Now().UTC().Format(time.RFC3339Nano)
 
 	h.mu.Lock()
-	h.readerInputs[key] = append([]map[string]any{body}, h.readerInputs[key]...)
+	if len(h.readerInputs) >= 4096 {
+		clear(h.readerInputs)
+	}
+	list := append([]map[string]any{body}, h.readerInputs[key]...)
+	if len(list) > 200 {
+		list = list[:200]
+	}
+	h.readerInputs[key] = list
 	h.mu.Unlock()
 	httpx.WriteJSON(w, http.StatusCreated, body)
 	return nil
@@ -1416,7 +1596,7 @@ func (h *FlipbookHandler) isWorkspaceMember(ctx context.Context, workspaceID, us
 		return false
 	}
 	var one int
-	return conn.QueryRow(ctx, `SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 LIMIT 1`, workspaceID, userID).Scan(&one) == nil
+	return conn.QueryRow(ctx, `SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND user_id = $2 AND status = 'active' LIMIT 1`, workspaceID, userID).Scan(&one) == nil
 }
 
 func (h *FlipbookHandler) canAccessAssetKey(ctx context.Context, userID, key string) bool {
@@ -1494,8 +1674,8 @@ func (h *FlipbookHandler) PostEbookPresign(w http.ResponseWriter, r *http.Reques
 	}
 	orgID := strings.TrimSpace(body.OrgID)
 	if orgID != "" && orgID != id.ClerkUserID {
-		if !h.isWorkspaceMember(r.Context(), orgID, id.ClerkUserID) {
-			return apperr.Forbidden(apperr.CodeForbidden, "You are not a member of the requested organization.")
+		if err := h.requireScopeMutatePermission(r.Context(), id.ClerkUserID, orgID); err != nil {
+			return err
 		}
 	} else {
 		orgID = ""
@@ -1521,6 +1701,12 @@ func (h *FlipbookHandler) PostEbookPresign(w http.ResponseWriter, r *http.Reques
 
 	ebookID := util.NewUUIDv4()
 	objectKey := fmt.Sprintf("flipbooks/%s/source/%s.pdf", ebookID, util.NewUUIDv4())
+	h.mu.Lock()
+	if len(h.pendingUploads) >= 4096 {
+		clear(h.pendingUploads)
+	}
+	h.pendingUploads[objectKey] = id.ClerkUserID
+	h.mu.Unlock()
 	var uploadURL string
 	if h.r2 != nil && h.r2.IsConfigured() {
 		u, err := h.r2.PresignPutObject(r.Context(), objectKey, "application/pdf", body.SizeBytes, 15*time.Minute)
@@ -1562,8 +1748,8 @@ func (h *FlipbookHandler) PostEbookUploadComplete(w http.ResponseWriter, r *http
 
 	orgID := strings.TrimSpace(body.OrgID)
 	if orgID != "" && orgID != id.ClerkUserID {
-		if !h.isWorkspaceMember(r.Context(), orgID, id.ClerkUserID) {
-			return apperr.Forbidden(apperr.CodeForbidden, "You are not a member of the requested organization.")
+		if err := h.requireScopeMutatePermission(r.Context(), id.ClerkUserID, orgID); err != nil {
+			return err
 		}
 	} else {
 		orgID = ""
@@ -1575,6 +1761,29 @@ func (h *FlipbookHandler) PostEbookUploadComplete(w http.ResponseWriter, r *http
 	objectKey, err := r2.SanitizeKey(body.ObjectKey)
 	if err != nil {
 		return apperr.BadRequest("Invalid objectKey.")
+	}
+	ebookID := strings.TrimSpace(body.EbookID)
+	h.mu.Lock()
+	expectedOwner, hasPending := h.pendingUploads[objectKey]
+	if hasPending {
+		delete(h.pendingUploads, objectKey)
+	}
+	h.mu.Unlock()
+	if hasPending {
+		if expectedOwner != id.ClerkUserID {
+			return apperr.Forbidden(apperr.CodeForbidden, "Upload objectKey does not belong to the caller.")
+		}
+	} else {
+		validTenantPrefix := strings.HasPrefix(objectKey, "tenants/"+id.ClerkUserID+"/") || (orgID != "" && strings.HasPrefix(objectKey, "tenants/"+orgID+"/"))
+		validBookPrefix := util.IsUUID(ebookID) && strings.HasPrefix(objectKey, "flipbooks/"+ebookID+"/source/")
+		if !validTenantPrefix && !validBookPrefix {
+			return apperr.Forbidden(apperr.CodeForbidden, "Upload objectKey does not belong to your workspace.")
+		}
+		if validBookPrefix {
+			if existingBook, gErr := h.repo.GetByIDOrSlug(r.Context(), ebookID); gErr == nil && existingBook.UserID != id.ClerkUserID {
+				return apperr.Forbidden(apperr.CodeForbidden, "Flipbook does not belong to the caller.")
+			}
+		}
 	}
 	sizeBytes := body.SizeBytes
 	if h.r2 != nil && h.r2.IsConfigured() {
@@ -1599,7 +1808,6 @@ func (h *FlipbookHandler) PostEbookUploadComplete(w http.ResponseWriter, r *http
 		}
 	}
 
-	ebookID := strings.TrimSpace(body.EbookID)
 	if !util.IsUUID(ebookID) {
 		ebookID = util.NewUUIDv4()
 	}
@@ -1658,8 +1866,8 @@ func (h *FlipbookHandler) PatchEbookOrganize(w http.ResponseWriter, r *http.Requ
 		orgID = *existing.OrgID
 	}
 	if orgID != "" {
-		if !h.isWorkspaceMember(r.Context(), orgID, id.ClerkUserID) {
-			return apperr.Forbidden(apperr.CodeForbidden, "You do not have access to this organization ebook.")
+		if err := h.requireScopeMutatePermission(r.Context(), id.ClerkUserID, orgID); err != nil {
+			return err
 		}
 	} else if existing.UserID != id.ClerkUserID {
 		return apperr.Forbidden(apperr.CodeForbidden, "You do not own this ebook.")
@@ -1717,6 +1925,9 @@ func (h *FlipbookHandler) PatchEbookOrganize(w http.ResponseWriter, r *http.Requ
 		ck, keyErr := r2.SanitizeKey(*body.CoverKey)
 		if keyErr != nil {
 			return apperr.BadRequest("Invalid coverKey.")
+		}
+		if !h.canAccessAssetKey(r.Context(), id.ClerkUserID, ck) {
+			return apperr.Forbidden(apperr.CodeForbidden, "Cover key does not belong to your workspace.")
 		}
 		sanitizedCoverKey = ck
 		hasFieldUpdates = true

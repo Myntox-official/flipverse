@@ -19,7 +19,7 @@ import { hasValidPdfMagicBytes } from '../../lib/security';
 import { validatePdfFile } from '../../utils/fileValidation';
 import { OrganizePagesModal } from './OrganizePagesModal';
 import { LeadsAndInputsDrawer } from './LeadsAndInputsDrawer';
-import { SelectDropdown } from '../ui/Dropdown';
+import { FlipverseSelect } from '../ui/FlipverseSelect';
 import { Toggle } from '../ui/Toggle';
 import { AccordionSection } from '../ui/Accordion';
 
@@ -261,7 +261,7 @@ export const SettingsAccordion: React.FC<SettingsAccordionProps> = ({
           <span className="font-semibold text-[#0F172A]">Status</span>
           <span
             className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase ${
-              passwordProtected ? 'bg-[#EEF3FF] text-[#0145F2] border border-[#D6E2FF]' : 'bg-[#EDF1F5] text-[#64748B]'
+              passwordProtected ? 'bg-[#EEF3FF] text-[#0145F2] border border-[#D6E2FF]' : 'bg-[#EDF1F5] text-[#5A657D]'
             }`}
           >
             {passwordProtected ? 'Protected' : 'Unlocked'}
@@ -279,7 +279,7 @@ export const SettingsAccordion: React.FC<SettingsAccordionProps> = ({
             type="button"
             onClick={() => setShowPassword((v) => !v)}
             aria-label={showPassword ? 'Hide password' : 'Show password'}
-            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#64748B] hover:text-[#0F172A]"
+            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#5A657D] hover:text-[#0F172A]"
           >
             {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
           </button>
@@ -289,7 +289,7 @@ export const SettingsAccordion: React.FC<SettingsAccordionProps> = ({
             type="button"
             disabled={savingPassword || !passwordDraft.trim()}
             onClick={() => void handleSavePassword(true)}
-            className="flex-1 py-2 px-3 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold transition-all active:scale-[0.98] disabled:opacity-50"
+            className="flex-1 py-2 px-3 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold transition-all active:scale-[0.98] disabled:opacity-50"
           >
             {passwordProtected ? 'Update Password' : 'Enable Lock'}
           </button>
@@ -298,7 +298,7 @@ export const SettingsAccordion: React.FC<SettingsAccordionProps> = ({
               type="button"
               disabled={savingPassword}
               onClick={() => void handleSavePassword(false)}
-              className="py-2 px-3 rounded-lg bg-red-50 hover:bg-red-100 text-[#DC2626] text-xs font-bold transition-all active:scale-[0.98]"
+              className="py-2 px-3 rounded-lg bg-[#FFF1F2] hover:bg-[#FFE4E6] text-[#BE123C] text-xs font-bold transition-all active:scale-[0.98]"
             >
               Remove
             </button>
@@ -372,7 +372,7 @@ export const SettingsAccordion: React.FC<SettingsAccordionProps> = ({
             <button
               type="button"
               onClick={addLeadField}
-              className="text-[#0145F2] hover:text-[#0037C8] inline-flex items-center gap-1 active:scale-95 transition-all"
+              className="text-[#0145F2] hover:text-[#0035C0] inline-flex items-center gap-1 active:scale-95 transition-all"
             >
               <Plus className="w-3 h-3" /> Add Field
             </button>
@@ -393,9 +393,10 @@ export const SettingsAccordion: React.FC<SettingsAccordionProps> = ({
                   }
                   className="flex-1 min-w-0 px-2 py-1.5 rounded-lg border border-slate-200/90 bg-white text-xs text-[#0F172A] focus:outline-none focus:border-[#0145F2] transition-all"
                 />
-                <SelectDropdown<'email' | 'text' | 'tel'>
+                <FlipverseSelect<'email' | 'text' | 'tel'>
                   ariaLabel={`Type for ${field.label || 'lead field'}`}
                   size="sm"
+                  fullWidth={false}
                   align="right"
                   minMenuWidth={112}
                   value={field.type}
@@ -422,7 +423,7 @@ export const SettingsAccordion: React.FC<SettingsAccordionProps> = ({
                       fields: leadFormConfig.fields.filter((f) => f.id !== field.id)
                     })
                   }
-                  className="p-1.5 rounded-lg text-[#64748B] hover:text-[#DC2626] hover:bg-red-50 transition-colors active:scale-95"
+                  className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#BE123C] hover:bg-[#FFF1F2] transition-colors active:scale-95"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -451,7 +452,7 @@ export const SettingsAccordion: React.FC<SettingsAccordionProps> = ({
             type="button"
             disabled={savingLeadForm}
             onClick={() => void persistLeadForm(leadFormConfig)}
-            className="flex-1 py-2 px-3 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold transition-all active:scale-[0.98] disabled:opacity-50"
+            className="flex-1 py-2 px-3 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold transition-all active:scale-[0.98] disabled:opacity-50"
           >
             {savingLeadForm ? 'Saving...' : leadDirty ? 'Save Form*' : 'Save Form'}
           </button>

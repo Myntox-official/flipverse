@@ -233,4 +233,51 @@ func TestMediaVaultRBACAndEditorConfigAndShareIntersection(t *testing.T) {
 	if pr, _ := ctrls["showPrint"].(bool); !pr {
 		t.Fatalf("expected showPrint=true when both editorConfig and shareLink allow print")
 	}
+
+	// 6. PatchStyle cross-tenant media asset IDOR & viewer mutation block
+	fbOther, _ := fbRepo.Create(context.Background(), domain.Flipbook{
+		ID:            "33333333-3333-4333-8333-333333333333",
+		UserID:        "user_viewer",
+		Title:         "Viewer Old Book",
+		Visibility:    "public",
+		PublishStatus: "published",
+	})
+	if rec := doReq(http.MethodPatch, "/api/flipbooks/"+fbOther.ID+"/style", viewerTok, `{"logo":{"assetId":"`+compOut.Asset.ID+`"}}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for viewer mutating style, got %d: %s", rec.Code, rec.Body.String())
+	}
+	editorTok := signListTestJWT(priv, "user_editor_2", "", "")
+	_ = userRepo.UpsertFromWebhook(context.Background(), "user_editor_2", "ed2@example.com", "Editor 2", now)
+	fbEd, _ := fbRepo.Create(context.Background(), domain.Flipbook{
+		ID:            "44444444-4444-4444-8444-444444444444",
+		UserID:        "user_editor_2",
+		Title:         "Editor Book",
+		Visibility:    "public",
+		PublishStatus: "published",
+	})
+	if rec := doReq(http.MethodPatch, "/api/flipbooks/"+fbEd.ID+"/style", editorTok, `{"logo":{"assetId":"`+compOut.Asset.ID+`"}}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-tenant assetId in PatchStyle, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 7. Password-protected public flipbook hides pages via Detail without valid passcode header
+	if rec := doReq(http.MethodPatch, "/api/flipbooks/"+fb.ID+"/password", ownerTok, `{"password":"secret99","enabled":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 PatchPassword, got %d: %s", rec.Code, rec.Body.String())
+	}
+	detLocked := doReq(http.MethodGet, "/api/flipbooks/"+fb.ID, "", "")
+	if detLocked.Code != http.StatusOK {
+		t.Fatalf("expected 200 sanitized Detail when locked, got %d", detLocked.Code)
+	}
+	var lockedBook domain.Flipbook
+	_ = json.Unmarshal(detLocked.Body.Bytes(), &lockedBook)
+	if !lockedBook.PasswordProtected || len(lockedBook.Pages) != 0 {
+		t.Fatalf("expected protected Detail pages stripped when locked, got passwordProtected=%v pages=%d", lockedBook.PasswordProtected, len(lockedBook.Pages))
+	}
+	detUnlockReq := httptest.NewRequest(http.MethodGet, "/api/flipbooks/"+fb.ID, nil)
+	detUnlockReq.Header.Set("X-Flipbook-Passcode", "secret99")
+	detUnlocked := httptest.NewRecorder()
+	router.ServeHTTP(detUnlocked, detUnlockReq)
+	var unlockedBook domain.Flipbook
+	_ = json.Unmarshal(detUnlocked.Body.Bytes(), &unlockedBook)
+	if len(unlockedBook.Pages) != 3 {
+		t.Fatalf("expected 3 pages with valid X-Flipbook-Passcode, got %d", len(unlockedBook.Pages))
+	}
 }

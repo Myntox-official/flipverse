@@ -46,6 +46,10 @@ func main() {
 		migCtx, migCancel := context.WithTimeout(rootCtx, 45*time.Second)
 		if err := postgres.RunMigrations(migCtx, pool, migrations.FS, log); err != nil {
 			log.Error("startup migrations failed", slog.String("error", err.Error()))
+			if cfg.Env == "production" {
+				migCancel()
+				os.Exit(1)
+			}
 		}
 		migCancel()
 	}

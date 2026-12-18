@@ -13,18 +13,18 @@ export interface StaggerRevealProps {
 }
 
 const HIDDEN_OFFSET: Record<NonNullable<StaggerRevealProps['direction']>, string> = {
-  up: 'translate-y-5 scale-[0.985]',
-  down: '-translate-y-5 scale-[0.985]',
-  left: 'translate-x-5 scale-[0.985]',
-  right: '-translate-x-5 scale-[0.985]',
+  up: 'translate-y-3 scale-[0.99]',
+  down: '-translate-y-3 scale-[0.99]',
+  left: 'translate-x-3 scale-[0.99]',
+  right: '-translate-x-3 scale-[0.99]',
   none: 'scale-[0.99]'
 };
 
 export const StaggerReveal: React.FC<StaggerRevealProps> = ({
   children,
-  staggerMs = 70,
-  maxDelayMs = 350,
-  durationMs = 640,
+  staggerMs = 55,
+  maxDelayMs = 280,
+  durationMs = 520,
   direction = 'up',
   className,
   itemClassName,
@@ -41,24 +41,32 @@ export const StaggerReveal: React.FC<StaggerRevealProps> = ({
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onMotionChange = (evt: MediaQueryListEvent) => {
+      setReducedMotion(evt.matches);
+      if (evt.matches) {
+        setVisible(true);
+        setSettled(true);
+      }
+    };
+    mq.addEventListener('change', onMotionChange);
     if (mq.matches) {
       setReducedMotion(true);
       setVisible(true);
       setSettled(true);
-      return;
+      return () => mq.removeEventListener('change', onMotionChange);
     }
 
     const el = containerRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') {
       setVisible(true);
       setSettled(true);
-      return;
+      return () => mq.removeEventListener('change', onMotionChange);
     }
 
     const rect = el.getBoundingClientRect();
     if (rect.top <= window.innerHeight * 0.94) {
       setVisible(true);
-      return;
+      return () => mq.removeEventListener('change', onMotionChange);
     }
 
     const observer = new IntersectionObserver(
@@ -74,7 +82,10 @@ export const StaggerReveal: React.FC<StaggerRevealProps> = ({
     );
 
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      mq.removeEventListener('change', onMotionChange);
+    };
   }, []);
 
   const items = React.Children.toArray(children);

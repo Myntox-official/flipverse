@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, RotateCcw, Volume2, VolumeX, Sparkles, Layers } from 'lucide-react';
 
 export interface InteractiveBookProps {
@@ -362,7 +362,7 @@ export const InteractiveBook: React.FC<InteractiveBookProps> = ({
             top: 40 + shadowOffsetY,
             height: height,
             boxShadow: customBoxShadow,
-            borderRadius: '20px',
+            borderRadius: '6px',
             filter: 'blur(3px)',
           }}
         />
@@ -462,7 +462,7 @@ export const InteractiveBook: React.FC<InteractiveBookProps> = ({
                     backfaceVisibility: 'hidden',
                     WebkitBackfaceVisibility: 'hidden',
                     transformStyle: 'preserve-3d',
-                    borderRadius: '8px',
+                    borderRadius: '6px',
                     boxShadow: isCover
                       ? 'inset 4px 0 12px rgba(10, 17, 40, 0.08)'
                       : 'inset 3px 0 8px rgba(10, 17, 40, 0.05)',
@@ -506,7 +506,7 @@ export const InteractiveBook: React.FC<InteractiveBookProps> = ({
                     WebkitBackfaceVisibility: 'hidden',
                     transform: 'rotateY(180deg)',
                     transformStyle: 'preserve-3d',
-                    borderRadius: '8px',
+                    borderRadius: '6px',
                     boxShadow: isBackCover
                       ? 'inset -4px 0 12px rgba(10, 17, 40, 0.08)'
                       : 'inset -3px 0 8px rgba(10, 17, 40, 0.05)',
@@ -552,28 +552,32 @@ export const InteractiveBook: React.FC<InteractiveBookProps> = ({
       {showControls && (
         <div className="mt-4 flex items-center gap-3 bg-[#FFFFFF] text-[#0A1128] px-4 py-2 rounded-lg border border-[#DCE3EC] shadow-card text-xs font-medium">
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               flipPrev();
             }}
             disabled={flippedCount <= 0 || isFlipping}
+            aria-label="Previous Page"
             title="Previous Page (Left Arrow)"
             className="p-1.5 rounded-lg hover:bg-[#E0E8FF] hover:text-[#0145F2] disabled:opacity-30 disabled:hover:bg-transparent transition active:scale-95"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-2 px-2 border-x border-[#DCE3EC] font-semibold tracking-wide min-w-[120px] justify-center text-center">
+          <div className="flex items-center gap-2 px-2 border-x border-[#DCE3EC] font-semibold tracking-wide min-w-[120px] justify-center text-center tabular-nums">
             <span className="text-[#0145F2]">{getPageLabel()}</span>
             <span className="text-[#5A657D] text-[10px]">({flippedCount}/{totalSheets})</span>
           </div>
 
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               flipNext();
             }}
             disabled={isFlipping}
+            aria-label="Next Page"
             title={flippedCount >= totalSheets ? 'Close Book to Cover' : 'Next Page (Right Arrow / Click)'}
             className="p-1.5 rounded-lg hover:bg-[#E0E8FF] hover:text-[#0145F2] disabled:opacity-30 disabled:hover:bg-transparent transition active:scale-95"
           >
@@ -581,11 +585,13 @@ export const InteractiveBook: React.FC<InteractiveBookProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               resetBook();
             }}
             disabled={isFlipping || flippedCount === 0}
+            aria-label="Reset to Front Cover"
             title="Reset to Front Cover (R)"
             className="p-1.5 rounded-lg hover:bg-[#E0E8FF] disabled:opacity-30 disabled:hover:bg-transparent transition active:scale-95 text-[#5A657D] hover:text-[#0145F2]"
           >
@@ -593,10 +599,12 @@ export const InteractiveBook: React.FC<InteractiveBookProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               setSoundMuted(!soundMuted);
             }}
+            aria-label={soundMuted ? 'Unmute Page Flip Sound' : 'Mute Sound'}
             title={soundMuted ? 'Unmute Page Flip Sound' : 'Mute Sound'}
             className="p-1.5 rounded-lg hover:bg-[#E0E8FF] transition active:scale-95 text-[#5A657D] hover:text-[#0145F2]"
           >

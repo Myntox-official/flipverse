@@ -4,8 +4,9 @@ import type { AccountStatus, AppRole, ManagedOrgRole, OrgMemberSummary, Organiza
 import { api } from '../../services/api';
 import { useAccessControl } from '../../hooks/useAccessControl';
 import { getErrorMessage } from '../../utils/errors';
-import { SelectDropdown } from '../ui/Dropdown';
+import { FlipverseSelect } from '../ui/FlipverseSelect';
 import { useConfirm } from '../feedback/ConfirmDialogProvider';
+import { TeamRosterSkeleton } from '../ui/Skeletons';
 
 export interface TeamMembersPanelProps {
   org: Organization | null;
@@ -312,7 +313,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
               <label htmlFor="invite-role-select" className="block text-[11px] font-bold text-[#5A657D] mb-1">
                 Assigned Role
               </label>
-              <SelectDropdown<ManagedOrgRole>
+              <FlipverseSelect<ManagedOrgRole>
                 id="invite-role-select"
                 ariaLabel="Assigned Role"
                 size="md"
@@ -344,7 +345,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
             Organization Roster ({members.length})
           </div>
           {loading ? (
-            <p className="text-xs text-[#5A657D] py-4">Loading roster...</p>
+            <TeamRosterSkeleton rows={3} />
           ) : members.length === 0 ? (
             <p className="text-xs text-[#5A657D] py-4">No members found.</p>
           ) : (
@@ -366,7 +367,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
                         <span
                           className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
                             suspended
-                              ? 'bg-[#FEF2F2] text-[#DC2626]'
+                              ? 'bg-[#FFF1F2] text-[#BE123C]'
                               : 'bg-[#EDF1F5] text-[#0A1128]'
                           }`}
                         >
@@ -381,9 +382,10 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
                     <div className="flex items-center gap-2">
                       {canManageMembers && !isSingleAdmin ? (
                         <>
-                          <SelectDropdown<ManagedOrgRole>
+                          <FlipverseSelect<ManagedOrgRole>
                             ariaLabel={`Role for ${m.email || m.userId}`}
                             size="sm"
+                            fullWidth={false}
                             align="right"
                             minMenuWidth={112}
                             value={m.role === 'editor' ? 'editor' : 'viewer'}
@@ -399,7 +401,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
                             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition ${
                               suspended
                                 ? 'bg-[#E0E8FF] text-[#0145F2] border-[#0145F2]/20'
-                                : 'bg-[#EDF1F5] text-[#5A657D] border-[#DCE3EC] hover:text-[#DC2626]'
+                                : 'bg-[#EDF1F5] text-[#5A657D] border-[#DCE3EC] hover:text-[#BE123C]'
                             }`}
                           >
                             {suspended ? <PlayCircle className="w-3.5 h-3.5" /> : <PauseCircle className="w-3.5 h-3.5" />}
@@ -418,7 +420,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
                             type="button"
                             onClick={() => void handleRemoveMember(m.userId)}
                             title="Remove member"
-                            className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#DC2626] hover:bg-[#FEF2F2] transition"
+                            className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#BE123C] hover:bg-[#FFF1F2] transition"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -444,7 +446,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
                 <span>Email Invitations</span>
               </div>
               {seatStats && (
-                <span className="text-[11px] font-bold text-[#0A1128] bg-[#EDF1F5] px-2.5 py-1 rounded-full">
+                <span className="text-[11px] font-bold text-[#0A1128] bg-[#EDF1F5] px-2.5 py-1 rounded-md tabular-nums">
                   Seats: {seatStats.activeSeats + seatStats.pendingInvites} / {seatStats.seatLimit}
                 </span>
               )}
@@ -461,7 +463,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
                 />
               </div>
               <div className="md:col-span-3">
-                <SelectDropdown<ManagedOrgRole>
+                <FlipverseSelect<ManagedOrgRole>
                   ariaLabel="Invite role"
                   value={inviteRole}
                   onChange={setInviteRole}
@@ -520,7 +522,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => void handleRevokeInvite(inv.id)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#DCE3EC] text-[11px] font-bold text-[#DC2626] hover:bg-[#FEF2F2]"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#DCE3EC] text-[11px] font-bold text-[#BE123C] hover:bg-[#FFF1F2]"
                         >
                           Revoke
                         </button>
@@ -556,7 +558,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
                 <span>Email Invitations</span>
               </div>
               {seatStats && (
-                <span className="text-[11px] font-bold text-[#0A1128] bg-[#EDF1F5] px-2.5 py-1 rounded-full">
+                <span className="text-[11px] font-bold text-[#0A1128] bg-[#EDF1F5] px-2.5 py-1 rounded-md tabular-nums">
                   Seats: {seatStats.activeSeats + seatStats.pendingInvites} / {seatStats.seatLimit}
                 </span>
               )}
@@ -573,7 +575,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
                 />
               </div>
               <div className="md:col-span-3">
-                <SelectDropdown<ManagedOrgRole>
+                <FlipverseSelect<ManagedOrgRole>
                   ariaLabel="Invite role"
                   value={inviteRole}
                   onChange={setInviteRole}
@@ -632,7 +634,7 @@ export const TeamMembersPanel: React.FC<TeamMembersPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => void handleRevokeInvite(inv.id)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#DCE3EC] text-[11px] font-bold text-[#DC2626] hover:bg-[#FEF2F2]"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#DCE3EC] text-[11px] font-bold text-[#BE123C] hover:bg-[#FFF1F2]"
                         >
                           Revoke
                         </button>

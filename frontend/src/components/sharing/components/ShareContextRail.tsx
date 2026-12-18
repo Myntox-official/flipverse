@@ -117,13 +117,13 @@ export const ShareContextRail: React.FC<ShareContextRailProps> = ({
     <aside className="hidden md:flex flex-col justify-between bg-[#F8FAFC] border-l border-[#E2E8F0] p-5 gap-4">
       <div className="space-y-4">
         {selectedLink && target.status !== 'draft' ? (
-          <div className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-3.5 text-center space-y-2.5 shadow-2xs">
+          <div className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-3.5 text-center space-y-2.5 shadow-sm">
             <div className="flex items-center justify-between text-[11px] font-bold text-[#475569]">
               <span className="inline-flex items-center gap-1.5 text-[#0F172A]">
                 <QrCode className="w-3.5 h-3.5 text-[#0145F2]" />
                 Instant QR
               </span>
-              <span className="truncate max-w-[110px] text-slate-400 font-medium">
+              <span className="truncate max-w-[110px] text-[#5A657D] font-medium">
                 {selectedLink.label}
               </span>
             </div>
@@ -136,7 +136,7 @@ export const ShareContextRail: React.FC<ShareContextRailProps> = ({
                   className="w-full h-full object-contain"
                 />
               ) : (
-                <div className="w-full h-full rounded bg-slate-100 animate-pulse" />
+                <div className="w-full h-full rounded fv-shimmer" />
               )}
             </div>
 
@@ -159,7 +159,7 @@ export const ShareContextRail: React.FC<ShareContextRailProps> = ({
             </div>
           </div>
         ) : (
-          <div className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-3.5 space-y-2.5 shadow-2xs">
+          <div className="rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-3.5 space-y-2.5 shadow-sm">
             <div className="aspect-[16/10] w-full rounded-md bg-[#EDF1F5] border border-slate-100 flex items-center justify-center overflow-hidden">
               {target.coverUrl ? (
                 <img
@@ -173,7 +173,7 @@ export const ShareContextRail: React.FC<ShareContextRailProps> = ({
             </div>
             <div className="space-y-1">
               <p className="text-xs font-bold text-[#0F172A] line-clamp-2">{target.title}</p>
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md">
                 <Lock className="w-2.5 h-2.5" />
                 {target.status === 'draft' ? 'Private — only visible to you' : 'Ready to share'}
               </span>
@@ -183,7 +183,7 @@ export const ShareContextRail: React.FC<ShareContextRailProps> = ({
 
         {/* Live Access Summary Checklist */}
         <div className="space-y-2 pt-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-[#5A657D]">
             Access Summary
           </div>
           <ul className="space-y-2 text-[11px] text-[#475569]">
@@ -192,7 +192,7 @@ export const ShareContextRail: React.FC<ShareContextRailProps> = ({
               <span className="leading-snug">{accessSummary}</span>
             </li>
             <li className="flex items-start gap-2">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#047857] shrink-0 mt-0.5" />
               <span className="leading-snug">{permissionSummary}</span>
             </li>
             <li className="flex items-start gap-2">

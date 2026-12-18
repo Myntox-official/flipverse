@@ -84,11 +84,8 @@ func normalizeOriginList(origins []string) []string {
 	seen := make(map[string]struct{}, len(origins))
 	out := make([]string, 0, len(origins))
 	for _, raw := range origins {
-		o := strings.TrimRight(strings.TrimSpace(raw), "/")
-		if o == "" {
-			continue
-		}
-		if !strings.HasPrefix(strings.ToLower(o), "https://") && !strings.HasPrefix(strings.ToLower(o), "http://") {
+		o, ok := util.NormalizeOrigin(raw)
+		if !ok {
 			continue
 		}
 		if _, exists := seen[o]; exists {
@@ -198,7 +195,10 @@ func (r *SharingRepo) verifyResourceOwnership(ctx context.Context, userID, orgID
 				SELECT 1 FROM public.flipbooks
 				WHERE id = $1::uuid AND deleted_at IS NULL AND (
 					user_id = $2
-					OR ($3 <> '' AND (workspace_id = $3::uuid OR org_id = $3::uuid))
+					OR ($3 <> '' AND (workspace_id = $3::uuid OR org_id = $3::uuid) AND EXISTS (
+						SELECT 1 FROM public.workspace_members m
+						WHERE m.workspace_id = $3::uuid AND m.user_id = $2 AND m.status = 'active'
+					))
 				)
 			)`, rID, userID, orgID,
 		).Scan(&ok); err != nil || !ok {
@@ -211,7 +211,10 @@ func (r *SharingRepo) verifyResourceOwnership(ctx context.Context, userID, orgID
 			SELECT EXISTS(
 				SELECT 1 FROM public.collections
 				WHERE id = $1::uuid AND (
-					($3 <> '' AND organization_id = $3::uuid)
+					($3 <> '' AND organization_id = $3::uuid AND EXISTS (
+						SELECT 1 FROM public.workspace_members m
+						WHERE m.workspace_id = $3::uuid AND m.user_id = $2 AND m.status = 'active'
+					))
 					OR ($3 = '' AND user_id = $2 AND organization_id IS NULL)
 				)
 			)`, rID, userID, orgID,
@@ -230,7 +233,10 @@ func (r *SharingRepo) resolvePlanAndRole(ctx context.Context, userID, orgID stri
 	}
 	var planStr, roleStr string
 	var isSuspended bool
-	if util.IsUUID(orgID) {
+	if orgID != "" {
+		if !util.IsUUID(orgID) {
+			return domain.PlanFree, domain.RoleViewer, false, apperr.BadRequest("Invalid organization ID.")
+		}
 		var memberRole, memberStatus *string
 		if err := conn.QueryRow(ctx, `
 			SELECT COALESCE(p.plan_tier, 'free'),
@@ -239,21 +245,17 @@ func (r *SharingRepo) resolvePlanAndRole(ctx context.Context, userID, orgID stri
 			       m.role,
 			       m.status
 			FROM public.profiles p
-			LEFT JOIN public.workspace_members m
+			INNER JOIN public.workspace_members m
 			  ON m.workspace_id = $2::uuid AND m.user_id = p.id
 			WHERE p.id = $1
 			LIMIT 1`, userID, orgID,
 		).Scan(&planStr, &roleStr, &isSuspended, &memberRole, &memberStatus); err != nil {
-			return domain.PlanFree, domain.RoleViewer, false, nil
+			return domain.PlanFree, domain.RoleViewer, false, apperr.Forbidden(apperr.CodeForbiddenWorkspace, "You are not a member of this organization.")
 		}
-		role := domain.Role(roleStr)
-		if memberRole != nil {
-			role = domain.Role(*memberRole)
-			if memberStatus == nil || *memberStatus != string(domain.MemberActive) {
-				isSuspended = true
-			}
+		if memberRole == nil || memberStatus == nil || *memberStatus != string(domain.MemberActive) {
+			return domain.PlanFree, domain.RoleViewer, true, apperr.Forbidden(apperr.CodeMemberSuspended, "Your organization membership is suspended.")
 		}
-		return domain.Plan(planStr), role, isSuspended, nil
+		return domain.Plan(planStr), domain.Role(*memberRole), isSuspended, nil
 	}
 	if err := conn.QueryRow(ctx,
 		`SELECT COALESCE(plan_tier, 'free'), COALESCE(role, 'viewer'), COALESCE(is_suspended, false)
@@ -1205,6 +1207,7 @@ func (r *SharingRepo) resolveCollectionBooks(ctx context.Context, colID string, 
 		fb.Views = fb.ViewsCount
 		fb.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
 		fb.UpdatedAt = updatedAt.UTC().Format(time.RFC3339Nano)
+		EnsureFlipbookSettingsDefaults(&fb)
 		books = append(books, sanitizePublicBook(fb, allowDownload, allowPrint))
 	}
 	return books, col, postgres.MapError(rows.Err(), "")
@@ -1235,12 +1238,12 @@ func (r *SharingRepo) QuotaInfo(ctx context.Context, userID, orgID string) domai
 		used := r.SharesUsedToday(ctx, userID)
 		plan, _, _, err := r.resolvePlanAndRole(ctx, userID, orgID)
 		if err != nil {
-			return buildShareQuotaInfo(domain.PlanEnterprise, used)
+			return buildShareQuotaInfo(domain.PlanFree, used)
 		}
 		return buildShareQuotaInfo(plan, used)
 	}
 	var used int
-	plan := domain.PlanEnterprise
+	plan := domain.PlanFree
 	g, gCtx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		used = r.SharesUsedToday(gCtx, userID)
@@ -1343,7 +1346,10 @@ func (r *SharingRepo) listLinkByID(ctx context.Context, userID, orgID, linkID st
 		FROM public.share_links
 		WHERE id = $1::uuid AND revoked_at IS NULL AND (
 			created_by = $2
-			OR ($3 <> '' AND organization_id = $3::uuid)
+			OR ($3 <> '' AND organization_id = $3::uuid AND EXISTS (
+				SELECT 1 FROM public.workspace_members m
+				WHERE m.workspace_id = $3::uuid AND m.user_id = $2 AND m.status = 'active'
+			))
 		)`, linkID, userID, orgID,
 	).Scan(&l.ID, &l.AllowedEmails)
 	if err != nil {

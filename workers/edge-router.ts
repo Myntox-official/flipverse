@@ -241,7 +241,21 @@ export function applySecurityHeaders(
 ): Response {
   const headers = new Headers(response.headers);
   const isEmbed = pathname.startsWith('/embed/');
-  const validOrigins = (allowedEmbedOrigins || []).filter((o) => /^https?:\/\//i.test(o));
+  const validOrigins = (allowedEmbedOrigins || [])
+    .map((raw) => {
+      const s = (raw || '').trim();
+      if (!s || /[;\s]/.test(s)) return null;
+      try {
+        const u = new URL(s);
+        if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password || (u.pathname && u.pathname !== '/') || u.search || u.hash) {
+          return null;
+        }
+        return u.origin;
+      } catch {
+        return null;
+      }
+    })
+    .filter((o): o is string => Boolean(o));
   const frameAncestors = isEmbed
     ? (validOrigins.length > 0 ? `frame-ancestors 'self' ${validOrigins.join(' ')};` : 'frame-ancestors *;')
     : "frame-ancestors 'self';";

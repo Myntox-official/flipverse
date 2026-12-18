@@ -9,6 +9,29 @@ export function resolveApiUrl(input: RequestInfo | URL): RequestInfo | URL {
   return input;
 }
 
+function isFirstPartyApiUrl(resolved: RequestInfo | URL): boolean {
+  const urlStr = typeof resolved === 'string' ? resolved : resolved instanceof URL ? resolved.toString() : resolved.url;
+  if (urlStr.startsWith('/api/') || urlStr === '/api' || urlStr.startsWith('/api?')) return true;
+  if (clientEnv.apiBaseUrl) {
+    try {
+      const apiOrigin = new URL(clientEnv.apiBaseUrl).origin;
+      const fallbackBase = typeof window !== 'undefined' ? window.location.origin : apiOrigin;
+      return new URL(urlStr, fallbackBase).origin === apiOrigin;
+    } catch {
+      return false;
+    }
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      const target = new URL(urlStr, window.location.origin);
+      return target.origin === window.location.origin && target.pathname.startsWith('/api');
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export type TokenGetter = (forceRefresh?: boolean) => Promise<string | null>;
 
 export interface ResilientFetchOptions extends RequestInit {
@@ -118,7 +141,10 @@ export function createResilientHttpClient(deps?: {
         headers.set('Idempotency-Key', idempotencyKey);
       }
 
-      if (tokenGetter && !headers.has('Authorization')) {
+      const resolvedInput = resolveApiUrl(input);
+      const sendAuth = isFirstPartyApiUrl(resolvedInput);
+
+      if (sendAuth && tokenGetter && !headers.has('Authorization')) {
         try {
           const tok = await refreshTokenSingleFlight(false);
           if (tok) headers.set('Authorization', `Bearer ${tok}`);
@@ -128,7 +154,7 @@ export function createResilientHttpClient(deps?: {
       }
 
       const activeOrgId = activeOrgIdGetter?.() || null;
-      if (activeOrgId && !headers.has('x-org-id')) {
+      if (sendAuth && activeOrgId && !headers.has('x-org-id')) {
         headers.set('x-org-id', activeOrgId);
       }
 
@@ -152,7 +178,6 @@ export function createResilientHttpClient(deps?: {
             }, slowThresholdMs)
           : null;
 
-      const resolvedInput = resolveApiUrl(input);
       try {
         const res = await doFetch(resolvedInput, {
           ...init,

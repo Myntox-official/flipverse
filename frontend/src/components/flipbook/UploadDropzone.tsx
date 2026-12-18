@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
 import { UploadCloud, AlertCircle, Sparkles, CheckCircle2 } from 'lucide-react';
 import { validatePdfFile } from '../../utils/fileValidation';
 import { hasValidPdfMagicBytes } from '../../utils/security';
@@ -184,7 +184,7 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
         <motion.div
           initial={{ opacity: 0, y: -4 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mt-3 flex items-center gap-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 px-4 py-2.5 rounded-lg"
+          className="mt-3 flex items-center gap-2 text-xs font-semibold text-[#BE123C] bg-[#FFF1F2] border border-[#FECDD3] px-4 py-2.5 rounded-lg"
         >
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
           <span>{displayError}</span>

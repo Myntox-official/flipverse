@@ -124,6 +124,47 @@ async function pgInsertBookChunks(
   }
 }
 
+const MAX_PDF_BYTES = 100 * 1024 * 1024;
+const MAX_PDF_PAGES = 500;
+
+function validatePdfSourceUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'https:' && (process.env.NODE_ENV === 'production' || parsed.protocol !== 'http:')) {
+    throw new Error('Blocked unsafe PDF source protocol');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Blocked PDF URL with embedded credentials');
+  }
+  const host = parsed.hostname.toLowerCase();
+  const allowedHosts = new Set<string>();
+  if (process.env.R2_ACCOUNT_ID) {
+    allowedHosts.add(`${process.env.R2_ACCOUNT_ID.toLowerCase()}.r2.cloudflarestorage.com`);
+  }
+  if (process.env.R2_PUBLIC_URL) {
+    try {
+      allowedHosts.add(new URL(process.env.R2_PUBLIC_URL).hostname.toLowerCase());
+    } catch {
+      // ignore invalid optional env URL
+    }
+  }
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host.startsWith('169.254.') ||
+    host.startsWith('10.') ||
+    host.startsWith('192.168.') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.local')
+  ) {
+    throw new Error(`Blocked internal PDF source host: ${host}`);
+  }
+  if (allowedHosts.size > 0 && !allowedHosts.has(host)) {
+    throw new Error(`Untrusted PDF source host: ${host}`);
+  }
+  return parsed;
+}
+
 export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
   const { jobId, flipbookId, orgId, r2SourceUrl } = job.data;
   const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), `fv-${flipbookId}-`));
@@ -131,13 +172,28 @@ export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
   try {
     await pgPatchById('conversion_jobs', jobId, { status: 'processing', progress: 10 });
 
-    const pdfRes = await fetch(r2SourceUrl, { signal: AbortSignal.timeout(30000) });
+    const validatedSource = validatePdfSourceUrl(r2SourceUrl);
+    const pdfRes = await fetch(validatedSource.toString(), { redirect: 'error', signal: AbortSignal.timeout(30000) });
     if (!pdfRes.ok) throw new Error(`Failed to fetch source PDF [${pdfRes.status}]`);
+    const contentLength = Number(pdfRes.headers.get('content-length') || 0);
+    if (contentLength > MAX_PDF_BYTES) {
+      throw new Error(`Source PDF exceeds ${MAX_PDF_BYTES} byte limit`);
+    }
+    const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
+    if (pdfBuf.byteLength === 0 || pdfBuf.byteLength > MAX_PDF_BYTES) {
+      throw new Error(`Downloaded PDF size invalid (${pdfBuf.byteLength} bytes)`);
+    }
+    if (pdfBuf.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      throw new Error('Downloaded file is not a valid PDF document');
+    }
     const pdfPath = path.join(tmpDir, 'source.pdf');
-    await fs.promises.writeFile(pdfPath, Buffer.from(await pdfRes.arrayBuffer()));
+    await fs.promises.writeFile(pdfPath, pdfBuf);
 
     const pagePrefix = path.join(tmpDir, 'page');
-    await execFileAsync('pdftoppm', ['-png', '-r', '150', pdfPath, pagePrefix]);
+    await execFileAsync('pdftoppm', ['-png', '-r', '150', '-f', '1', '-l', String(MAX_PDF_PAGES), pdfPath, pagePrefix], {
+      timeout: 120_000,
+      maxBuffer: 10 * 1024 * 1024
+    });
 
     const pngFiles = (await fs.promises.readdir(tmpDir))
       .filter((f) => f.startsWith('page-') && f.endsWith('.png'))
@@ -145,7 +201,10 @@ export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
 
     let pageTexts: string[] = [];
     try {
-      const { stdout } = await execFileAsync('pdftotext', [pdfPath, '-']);
+      const { stdout } = await execFileAsync('pdftotext', ['-f', '1', '-l', String(MAX_PDF_PAGES), pdfPath, '-'], {
+        timeout: 60_000,
+        maxBuffer: 25 * 1024 * 1024
+      });
       pageTexts = stdout.split('\f');
     } catch {
       pageTexts = [];

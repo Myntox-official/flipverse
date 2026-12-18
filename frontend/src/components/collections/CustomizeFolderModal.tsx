@@ -124,7 +124,7 @@ export const CustomizeFolderModal: React.FC<CustomizeFolderModalProps> = ({
               <div className="text-sm font-extrabold text-[#0F172A] truncate">
                 {name.trim() || 'Untitled Folder'}
               </div>
-              <div className="text-xs text-[#64748B] truncate mt-0.5">
+              <div className="text-xs text-[#5A657D] truncate mt-0.5">
                 {description.trim() || 'Organize ebooks & share as a collection'}
               </div>
             </div>
@@ -162,7 +162,7 @@ export const CustomizeFolderModal: React.FC<CustomizeFolderModalProps> = ({
                     }`}
                     style={{ backgroundColor: swatch.swatch }}
                   >
-                    {selected && <Check className="w-3.5 h-3.5 text-[#FFFFFF]" strokeWidth={2.5} />}
+                    {selected && <Check className="w-3.5 h-3.5 text-[#FFFFFF]" strokeWidth={1.75} />}
                   </button>
                 );
               })}
@@ -224,7 +224,7 @@ export const CustomizeFolderModal: React.FC<CustomizeFolderModalProps> = ({
             <span>{pinned ? 'Pinned' : 'Off'}</span>
           </button>
 
-          {error && <p className="text-xs font-semibold text-[#E11D48]">{error}</p>}
+          {error && <p className="text-xs font-semibold text-[#BE123C]">{error}</p>}
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E2E8F0]">
             <button
@@ -237,7 +237,7 @@ export const CustomizeFolderModal: React.FC<CustomizeFolderModalProps> = ({
             <button
               type="submit"
               disabled={!name.trim() || submitting}
-              className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold disabled:opacity-50 transition"
+              className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold disabled:opacity-50 transition"
             >
               {submitting ? 'Saving...' : mode === 'create' ? 'Create Folder' : 'Save Changes'}
             </button>

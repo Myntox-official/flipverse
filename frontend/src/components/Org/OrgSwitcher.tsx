@@ -94,14 +94,14 @@ export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({
           <span className="truncate">{activeOrg ? activeOrg.name : 'Personal Workspace'}</span>
         </span>
         <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-[#64748B] transition-transform ${open ? 'rotate-180 text-[#0145F2]' : ''}`}
+          className={`h-3.5 w-3.5 shrink-0 text-[#5A657D] transition-transform ${open ? 'rotate-180 text-[#0145F2]' : ''}`}
         />
       </button>
 
       {open && (
         <div
           role="listbox"
-          className="absolute left-0 right-0 z-50 mt-1.5 rounded-lg border border-slate-200/90 bg-[#FFFFFF] p-2 shadow-[0_14px_34px_rgba(15,23,42,0.12)]"
+          className="absolute left-0 right-0 z-50 mt-1.5 rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-2 shadow-popover"
         >
           <button
             type="button"
@@ -157,14 +157,14 @@ export const OrgSwitcher: React.FC<OrgSwitcherProps> = ({
                 <button
                   type="submit"
                   disabled={creating || !newName.trim()}
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] px-2.5 py-1.5 text-xs font-bold text-[#FFFFFF] disabled:opacity-50 transition"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] px-2.5 py-1.5 text-xs font-bold text-[#FFFFFF] disabled:opacity-50 transition"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Create
                 </button>
               </div>
               {createError && (
-                <p className="text-[11px] font-medium text-[#DC2626]">{createError}</p>
+                <p className="text-[11px] font-medium text-[#BE123C]">{createError}</p>
               )}
             </form>
           )}

@@ -100,7 +100,7 @@ export const ShareLinkRow: React.FC<ShareLinkRowProps> = ({
               </span>
             )}
           </div>
-          <div className="mt-1 flex items-center gap-2 text-[11px] text-[#64748B] tabular-nums">
+          <div className="mt-1 flex items-center gap-2 text-[11px] text-[#5A657D] tabular-nums">
             <span className="font-mono text-slate-500">/s/{shortToken}</span>
             <span>·</span>
             <span>
@@ -123,7 +123,7 @@ export const ShareLinkRow: React.FC<ShareLinkRowProps> = ({
             className="h-8 px-2.5 rounded-lg border border-[#E2E8F0] hover:border-[#0145F2] bg-[#F8FAFC] hover:bg-[#EEF3FF] text-xs font-semibold text-[#0F172A] hover:text-[#0145F2] inline-flex items-center gap-1 transition"
           >
             {copied ? (
-              <AnimatedCheckIcon ref={copyRef} size={13} className="text-emerald-600" active />
+              <AnimatedCheckIcon ref={copyRef} size={13} className="text-[#047857]" active />
             ) : (
               <AnimatedLinkIcon ref={copyRef} size={13} />
             )}
@@ -171,7 +171,7 @@ export const ShareLinkRow: React.FC<ShareLinkRowProps> = ({
             onClick={() => void onRevoke(link)}
             title="Revoke link"
             aria-label="Revoke share link"
-            className="h-8 w-8 rounded-lg border border-[#E2E8F0] hover:border-rose-200 bg-[#FFFFFF] hover:bg-rose-50 text-[#E11D48] inline-flex items-center justify-center transition"
+            className="h-8 w-8 rounded-lg border border-[#E2E8F0] hover:border-[#FECDD3] bg-[#FFFFFF] hover:bg-[#FFF1F2] text-[#BE123C] inline-flex items-center justify-center transition"
           >
             <AnimatedTrashIcon ref={trashRef} size={13} />
           </button>
@@ -242,7 +242,7 @@ export const ShareLinkRow: React.FC<ShareLinkRowProps> = ({
                 type="button"
                 onClick={() => setShowPass((v) => !v)}
                 aria-label="Toggle passcode visibility"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#5A657D] hover:text-[#0F172A]"
               >
                 {showPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               </button>
@@ -275,7 +275,7 @@ export const ShareLinkRow: React.FC<ShareLinkRowProps> = ({
               <button
                 type="submit"
                 disabled={saving || (modeDraft === 'passcode' && !link.hasPasscode && passcodeDraft.trim().length < 6)}
-                className="px-3 py-1 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] disabled:opacity-50 text-[#FFFFFF] text-[11px] font-bold"
+                className="px-3 py-1 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] disabled:opacity-50 text-[#FFFFFF] text-[11px] font-bold"
               >
                 {saving ? 'Saving…' : 'Save'}
               </button>

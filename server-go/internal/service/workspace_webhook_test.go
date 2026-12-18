@@ -74,7 +74,7 @@ func TestWorkspaceService_MultiTenantIsolationConcurrencyAndTransfer(t *testing.
 
 	entA := domain.AuthIdentity{ClerkUserID: "ent_a", Email: "enta@example.com"}
 	entB := domain.AuthIdentity{ClerkUserID: "ent_b", Email: "entb@example.com"}
-	ed := domain.AuthIdentity{ClerkUserID: "usr_ed", Email: "editor@example.com"}
+	ed := domain.AuthIdentity{ClerkUserID: "usr_ed", Email: "editor@example.com", EmailVerified: true}
 
 	wsA, _, err := svc.ProvisionBilling(context.Background(), entA, domain.PlanEnterprise, "Alpha Corp", 2, domain.SubActive, "")
 	if err != nil {

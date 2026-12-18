@@ -180,6 +180,18 @@ func (c Config) Validate() error {
 		if c.ClerkSecretKey == "" {
 			return fmt.Errorf("config: CLERK_SECRET_KEY is required in production")
 		}
+		if c.ClerkIssuerURL == "" && c.ClerkJWKSURL == "" {
+			return fmt.Errorf("config: CLERK_ISSUER_URL or CLERK_JWKS_URL is required in production")
+		}
+		if c.ClerkWebhookSigningSecret == "" {
+			return fmt.Errorf("config: CLERK_WEBHOOK_SIGNING_SECRET is required in production")
+		}
+		if c.ShareCookieSecret == "" {
+			return fmt.Errorf("config: SHARE_COOKIE_SECRET is required in production")
+		}
+		if c.AssetSigningSecret == "" {
+			return fmt.Errorf("config: ASSET_SIGNING_SECRET is required in production")
+		}
 		if !c.IsR2Configured() {
 			return fmt.Errorf("config: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME are required in production")
 		}

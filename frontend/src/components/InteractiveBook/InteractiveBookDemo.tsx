@@ -226,7 +226,7 @@ export const InteractiveBookDemo: React.FC<InteractiveBookDemoProps> = ({
                   onOpenReader(activeShareToken);
                 }
               }}
-              className="min-h-10 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold shadow-[0_6px_16px_rgba(1,69,242,0.24)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
+              className="min-h-10 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold shadow-[0_6px_16px_rgba(1,69,242,0.24)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
             >
               <span>Open Live Reader</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -349,7 +349,7 @@ export const InteractiveBookDemo: React.FC<InteractiveBookDemoProps> = ({
               {soundEnabled ? (
                 <Volume2 className="w-3.5 h-3.5 text-[#0145F2]" />
               ) : (
-                <VolumeX className="w-3.5 h-3.5 text-[#64748B]" />
+                <VolumeX className="w-3.5 h-3.5 text-[#5A657D]" />
               )}
               <span>{soundEnabled ? 'Sound On' : 'Muted'}</span>
             </button>
@@ -462,9 +462,9 @@ export const InteractiveBookDemo: React.FC<InteractiveBookDemoProps> = ({
               <div className="grid grid-cols-4 gap-2">
                 {[
                   { name: 'Electric Blue', val: 'rgba(1, 69, 242, 0.14)', bg: 'bg-[#0145F2]' },
-                  { name: 'Cobalt Deep', val: 'rgba(0, 55, 200, 0.20)', bg: 'bg-[#0037C8]' },
+                  { name: 'Cobalt Deep', val: 'rgba(0, 55, 200, 0.20)', bg: 'bg-[#0035C0]' },
                   { name: 'Slate Ink', val: 'rgba(15, 23, 42, 0.16)', bg: 'bg-[#0F172A]' },
-                  { name: 'Muted Slate', val: 'rgba(100, 116, 139, 0.22)', bg: 'bg-[#64748B]' }
+                  { name: 'Muted Slate', val: 'rgba(100, 116, 139, 0.22)', bg: 'bg-[#5A657D]' }
                 ].map((c) => (
                   <button
                     key={c.name}

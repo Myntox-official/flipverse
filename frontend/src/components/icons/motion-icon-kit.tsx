@@ -10,6 +10,9 @@ import {
   useReducedMotion,
   type Transition
 } from 'motion/react';
+import { ICON_SMOOTH, ICON_SPRING } from '../../lib/motion';
+
+export { ICON_SMOOTH, ICON_SPRING };
 
 export interface AnimatedIconHandle {
   startAnimation: () => void;
@@ -22,19 +25,6 @@ export interface AnimatedIconProps {
   className?: string;
   active?: boolean;
 }
-
-/** Calibrated Apple/Linear spring curves — crisp, damped, zero overshoot jitter */
-export const ICON_SPRING: Transition = {
-  type: 'spring',
-  stiffness: 340,
-  damping: 24,
-  mass: 0.7
-};
-
-export const ICON_SMOOTH: Transition = {
-  duration: 0.22,
-  ease: [0.22, 1, 0.36, 1]
-};
 
 /**
  * Attach to ANY parent button, dropdown row, or sidebar item so hovering/focusing

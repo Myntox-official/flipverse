@@ -86,7 +86,7 @@ export const FeaturesSection: React.FC = () => {
           return (
             <article
               key={feature.id}
-              className="group h-full bg-[#FFFFFF] rounded-lg p-6 sm:p-8 border border-slate-200/80 shadow-[0_8px_30px_rgb(15,23,42,0.05)] hover:border-[#0145F2]/35 hover:shadow-[0_14px_34px_rgba(1,69,242,0.08)] transition-all duration-300 flex flex-col justify-between gap-6"
+              className="group h-full bg-[#FFFFFF] rounded-lg p-6 sm:p-8 border border-[#E2E8F0] shadow-card hover:border-[#0145F2]/35 hover:shadow-popover transition-all duration-300 flex flex-col justify-between gap-6"
             >
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-3">

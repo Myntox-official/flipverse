@@ -185,15 +185,15 @@ export const DeveloperPortalPanel: React.FC<DeveloperPortalPanelProps> = ({ orgI
         </form>
 
         {mintedKey && (
-          <div className="p-4 rounded-lg bg-[#ECFDF5] border border-[#059669]/25 space-y-2">
-            <div className="flex items-center justify-between text-xs font-extrabold text-[#059669]">
+          <div className="p-4 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] space-y-2">
+            <div className="flex items-center justify-between text-xs font-extrabold text-[#047857]">
               <span>Copy Secret API Key (Shown Once)</span>
               <button
                 type="button"
                 onClick={() => void handleCopy(mintedKey.apiKey, 'key')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#FFFFFF] border border-[#059669]/30 text-[#0A1128]"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#FFFFFF] border border-[#A7F3D0] text-[#0A1128]"
               >
-                {copiedSecret === 'key' ? <Check className="w-3 h-3 text-[#059669]" /> : <Copy className="w-3 h-3" />}
+                {copiedSecret === 'key' ? <Check className="w-3 h-3 text-[#047857]" /> : <Copy className="w-3 h-3" />}
                 <span>{copiedSecret === 'key' ? 'Copied' : 'Copy'}</span>
               </button>
             </div>
@@ -221,7 +221,7 @@ export const DeveloperPortalPanel: React.FC<DeveloperPortalPanelProps> = ({ orgI
                     type="button"
                     onClick={() => void handleRevokeKey(k.id)}
                     aria-label={`Revoke ${k.name}`}
-                    className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#DC2626] hover:bg-[#FEF2F2] transition"
+                    className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#BE123C] hover:bg-[#FFF1F2] transition"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -306,15 +306,15 @@ export const DeveloperPortalPanel: React.FC<DeveloperPortalPanelProps> = ({ orgI
         </form>
 
         {createdWebhook && (
-          <div className="p-4 rounded-lg bg-[#ECFDF5] border border-[#059669]/25 space-y-2">
-            <div className="flex items-center justify-between text-xs font-extrabold text-[#059669]">
+          <div className="p-4 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] space-y-2">
+            <div className="flex items-center justify-between text-xs font-extrabold text-[#047857]">
               <span>Webhook Signing Secret (Shown Once)</span>
               <button
                 type="button"
                 onClick={() => void handleCopy(createdWebhook.secret, 'webhook')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#FFFFFF] border border-[#059669]/30 text-[#0A1128]"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#FFFFFF] border border-[#A7F3D0] text-[#0A1128]"
               >
-                {copiedSecret === 'webhook' ? <Check className="w-3 h-3 text-[#059669]" /> : <Copy className="w-3 h-3" />}
+                {copiedSecret === 'webhook' ? <Check className="w-3 h-3 text-[#047857]" /> : <Copy className="w-3 h-3" />}
                 <span>{copiedSecret === 'webhook' ? 'Copied' : 'Copy'}</span>
               </button>
             </div>
@@ -340,7 +340,7 @@ export const DeveloperPortalPanel: React.FC<DeveloperPortalPanelProps> = ({ orgI
                     type="button"
                     onClick={() => void handleDeleteWebhook(w.id)}
                     aria-label={`Remove webhook ${w.url}`}
-                    className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#DC2626] hover:bg-[#FEF2F2] transition"
+                    className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#BE123C] hover:bg-[#FFF1F2] transition"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>

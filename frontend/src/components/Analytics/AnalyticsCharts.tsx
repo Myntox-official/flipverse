@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'motion/react';
 import { Monitor, Smartphone, Tablet } from 'lucide-react';
 import { buildSmoothSvgPath, computeDropoffInsights } from '../../utils/telemetry';
 
@@ -81,20 +81,26 @@ export const EngagementTrendChart: React.FC<EngagementTrendChartProps> = ({
         ? padLeft + innerW / 2
         : padLeft + (idx / (series.length - 1)) * innerW;
 
-  const viewPoints = series.map((d, idx) => ({
-    x: getSlotX(idx),
-    y: baselineY - (d.views / scaleMax) * innerH
-  }));
+  const { viewPoints, turnPoints, actionPoints } = useMemo(() => {
+    const slotX = (idx: number) =>
+      chartType === 'bars'
+        ? padLeft + slotW * idx + slotW / 2
+        : series.length === 1
+          ? padLeft + innerW / 2
+          : padLeft + (idx / (series.length - 1)) * innerW;
 
-  const turnPoints = series.map((d, idx) => ({
-    x: getSlotX(idx),
-    y: baselineY - (d.turns / scaleMax) * innerH
-  }));
-
-  const actionPoints = series.map((d, idx) => ({
-    x: getSlotX(idx),
-    y: baselineY - (d.engagements / scaleMax) * innerH
-  }));
+    const views: { x: number; y: number }[] = [];
+    const turns: { x: number; y: number }[] = [];
+    const actions: { x: number; y: number }[] = [];
+    for (let idx = 0; idx < series.length; idx += 1) {
+      const d = series[idx];
+      const x = slotX(idx);
+      views.push({ x, y: baselineY - (d.views / scaleMax) * innerH });
+      turns.push({ x, y: baselineY - (d.turns / scaleMax) * innerH });
+      actions.push({ x, y: baselineY - (d.engagements / scaleMax) * innerH });
+    }
+    return { viewPoints: views, turnPoints: turns, actionPoints: actions };
+  }, [series, chartType, padLeft, slotW, innerW, baselineY, scaleMax, innerH]);
 
   const viewPaths = useMemo(() => buildSmoothSvgPath(viewPoints, baselineY), [viewPoints, baselineY]);
   const turnPaths = useMemo(() => buildSmoothSvgPath(turnPoints, baselineY), [turnPoints, baselineY]);
@@ -115,7 +121,7 @@ export const EngagementTrendChart: React.FC<EngagementTrendChartProps> = ({
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition ${
               showViews
                 ? 'bg-[#EEF3FF] border-[#0145F2]/30 text-[#0A1128]'
-                : 'bg-[#EDF1F5] border-transparent text-[#64748B] opacity-60'
+                : 'bg-[#EDF1F5] border-transparent text-[#5A657D] opacity-60'
             }`}
           >
             <span className="w-2.5 h-2.5 rounded-full bg-[#0145F2]" />
@@ -127,7 +133,7 @@ export const EngagementTrendChart: React.FC<EngagementTrendChartProps> = ({
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition ${
               showTurns
                 ? 'bg-[#F0F9FF] border-[#0EA5E9]/30 text-[#0A1128]'
-                : 'bg-[#EDF1F5] border-transparent text-[#64748B] opacity-60'
+                : 'bg-[#EDF1F5] border-transparent text-[#5A657D] opacity-60'
             }`}
           >
             <span className="w-2.5 h-2.5 rounded-full bg-[#0EA5E9]" />
@@ -139,7 +145,7 @@ export const EngagementTrendChart: React.FC<EngagementTrendChartProps> = ({
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition ${
               showActions
                 ? 'bg-[#ECFDF5] border-[#10B981]/30 text-[#0A1128]'
-                : 'bg-[#EDF1F5] border-transparent text-[#64748B] opacity-60'
+                : 'bg-[#EDF1F5] border-transparent text-[#5A657D] opacity-60'
             }`}
           >
             <span className="w-2.5 h-2.5 rounded-full bg-[#10B981]" />
@@ -147,7 +153,7 @@ export const EngagementTrendChart: React.FC<EngagementTrendChartProps> = ({
           </button>
         </div>
 
-        <span className="text-[11px] text-[#64748B]">
+        <span className="text-[11px] text-[#5A657D]">
           {isHourly ? 'Last 24 hours (UTC bucket)' : 'Click legend items to filter series'}
         </span>
       </div>
@@ -240,7 +246,7 @@ export const EngagementTrendChart: React.FC<EngagementTrendChartProps> = ({
                   x={padLeft - 8}
                   y={y + 3.5}
                   textAnchor="end"
-                  className="fill-[#64748B] text-[10px] font-mono tabular-nums"
+                  className="fill-[#5A657D] text-[10px] font-mono tabular-nums"
                 >
                   {tick}
                 </text>
@@ -464,7 +470,7 @@ export const EngagementTrendChart: React.FC<EngagementTrendChartProps> = ({
                     y={height - 8}
                     textAnchor="middle"
                     className={`text-[10px] font-mono ${
-                      hoveredIdx === idx ? 'fill-[#0145F2] font-bold' : 'fill-[#64748B]'
+                      hoveredIdx === idx ? 'fill-[#0145F2] font-bold' : 'fill-[#5A657D]'
                     }`}
                   >
                     {axisText}
@@ -495,7 +501,7 @@ export interface DeviceDistributionCardProps {
 const DEVICE_STYLES: Record<string, { color: string; bg: string; icon: React.FC<{ className?: string }> }> = {
   Desktop: { color: '#0145F2', bg: 'bg-[#0145F2]', icon: Monitor },
   Mobile: { color: '#0EA5E9', bg: 'bg-[#0EA5E9]', icon: Smartphone },
-  Tablet: { color: '#8B5CF6', bg: 'bg-[#8B5CF6]', icon: Tablet }
+  Tablet: { color: '#059669', bg: 'bg-[#059669]', icon: Tablet }
 };
 
 export const DeviceDonutChart: React.FC<DeviceDistributionCardProps> = ({ devices }) => {
@@ -514,7 +520,7 @@ export const DeviceDonutChart: React.FC<DeviceDistributionCardProps> = ({ device
       ...d,
       strokeLength,
       offset,
-      style: DEVICE_STYLES[d.name] || { color: '#64748B', bg: 'bg-[#64748B]', icon: Monitor }
+      style: DEVICE_STYLES[d.name] || { color: '#5A657D', bg: 'bg-[#5A657D]', icon: Monitor }
     };
   });
 

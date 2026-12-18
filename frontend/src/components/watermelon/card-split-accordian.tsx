@@ -126,7 +126,7 @@ const AccordionItem: FC<AccordionItemProps> = ({
   }
 
   return (
-    <MotionConfig transition={springTransition}>
+    <MotionConfig transition={springTransition} reducedMotion="user">
       <motion.li layout>
         <motion.div
           animate={{
@@ -160,7 +160,7 @@ const AccordionItem: FC<AccordionItemProps> = ({
             </div>
 
             <motion.div animate={{ rotate: isOpen ? 180 : 0 }} className="shrink-0">
-              <ChevronDown className="size-5 text-[#64748B]" />
+              <ChevronDown className="size-5 text-[#5A657D]" />
             </motion.div>
           </button>
 

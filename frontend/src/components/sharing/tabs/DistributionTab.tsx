@@ -33,7 +33,7 @@ export const DistributionTab: React.FC<DistributionTabProps> = ({
           type="button"
           onClick={() => void onQuickCreate()}
           disabled={creating}
-          className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold transition"
+          className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold transition"
         >
           {creating ? 'Generating…' : 'Create Share Link'}
         </button>
@@ -55,8 +55,8 @@ export const DistributionTab: React.FC<DistributionTabProps> = ({
   return (
     <div className="space-y-4">
       {isRestricted && (
-        <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 flex items-start gap-2.5 text-xs text-amber-900">
-          <Info className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+        <div className="p-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] flex items-start gap-2.5 text-xs text-amber-900">
+          <Info className="w-4 h-4 shrink-0 text-[#B45309] mt-0.5" />
           <span>
             This link is access-restricted (<strong>{selectedLink.accessMode.replace('_', ' ')}</strong>). Public social sharing is disabled to prevent unintended exposure — only recipients with your passcode or invite can open it.
           </span>
@@ -74,7 +74,7 @@ export const DistributionTab: React.FC<DistributionTabProps> = ({
         </div>
         <div className="p-3.5 min-w-0 flex-1 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A657D]">
               {typeof window !== 'undefined' ? window.location.host : 'flipverse.app'}
             </span>
             <ShareAccessPill mode={selectedLink.accessMode} />

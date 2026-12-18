@@ -1,6 +1,7 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
+import { POPOVER_SPRING } from '../../lib/motion';
 import {
   AlertCircle,
   BarChart3,
@@ -43,21 +44,99 @@ import { getErrorMessage } from '../../utils/errors';
 import { getCanonicalPublishStatus } from '../../utils/flipbookStatus';
 import { WorkspaceSidebar, type WorkspaceSection } from './WorkspaceSidebar';
 import { WorkspaceStatsBar } from './WorkspaceStatsBar';
-import { FolderSidebar, getCollectionDotClass } from './FolderSidebar';
+import { FolderSidebar } from './FolderSidebar';
+import { getCollectionDotClass } from '../../utils/flipbookVisibility';
 import { QuickPreviewModal } from './QuickPreviewModal';
 import { FlipbookGrid, type GridDensity } from './FlipbookGrid';
-import { DashboardGridSkeleton } from '../ui/Skeletons';
+import { DashboardGridSkeleton, DashboardTableSkeleton } from '../ui/Skeletons';
 import { FlipbookTable } from './FlipbookTable';
 import { CardActionMenu } from './CardActionMenu';
-import { SelectDropdown } from '../ui/Dropdown';
+import { FlipverseSelect } from '../ui/FlipverseSelect';
 import { PublishSettingsModal } from './PublishSettingsModal';
 import { SimpleUploadModal } from './SimpleUploadModal';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { MoveToFolderModal } from './MoveToFolderModal';
-import { UnifiedShareModal } from '../Publishing/UnifiedShareModal';
+import { UnifiedShareModal } from '../sharing/UnifiedShareModal';
 
 const TeamMembersPanel = React.lazy(() =>
   import('../Org/TeamMembersPanel').then((m) => ({ default: m.TeamMembersPanel }))
+);
+
+interface CustomizeViewPopoverProps {
+  open: boolean;
+  onClose: () => void;
+  showKpiBar: boolean;
+  onToggleKpiBar: (next: boolean) => void;
+  showFoldersInGrid: boolean;
+  onToggleFoldersInGrid: (next: boolean) => void;
+  showFolderBadges: boolean;
+  onToggleFolderBadges: (next: boolean) => void;
+}
+
+const CustomizeViewPopover: React.FC<CustomizeViewPopoverProps> = ({
+  open,
+  onClose,
+  showKpiBar,
+  onToggleKpiBar,
+  showFoldersInGrid,
+  onToggleFoldersInGrid,
+  showFolderBadges,
+  onToggleFolderBadges
+}) => (
+  <AnimatePresence>
+    {open && (
+      <motion.div
+        initial={{ opacity: 0, y: -6, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: -4, scale: 0.97 }}
+        transition={POPOVER_SPRING}
+        className="absolute right-0 top-full mt-2 z-40 w-64 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-xl p-3 space-y-2.5 text-xs text-[#0F172A] origin-top-right"
+      >
+        <div className="flex items-center justify-between pb-1.5 border-b border-[#E2E8F0]">
+          <span className="font-extrabold">Customize Workspace</span>
+          <button
+            type="button"
+            aria-label="Close customize workspace"
+            onClick={onClose}
+            className="p-1 rounded-md text-[#5A657D] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
+          <span className="font-medium">Show KPI Analytics bar</span>
+          <input
+            type="checkbox"
+            checked={showKpiBar}
+            onChange={(e) => onToggleKpiBar(e.target.checked)}
+            className="accent-[#0145F2] rounded"
+          />
+        </label>
+        <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
+          <span className="font-medium">Show Folders in main grid</span>
+          <input
+            type="checkbox"
+            checked={showFoldersInGrid}
+            onChange={(e) => onToggleFoldersInGrid(e.target.checked)}
+            className="accent-[#0145F2] rounded"
+          />
+        </label>
+        <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
+          <span className="font-medium">Show Folder badges on cards</span>
+          <input
+            type="checkbox"
+            checked={showFolderBadges}
+            onChange={(e) => onToggleFolderBadges(e.target.checked)}
+            className="accent-[#0145F2] rounded"
+          />
+        </label>
+        <div className="pt-1.5 border-t border-[#E2E8F0] flex items-center justify-between text-[11px] text-[#5A657D]">
+          <span>Shortcuts</span>
+          <span>`/` Search · `N` New · `Esc` Clear</span>
+        </div>
+      </motion.div>
+    )}
+  </AnimatePresence>
 );
 const DeveloperPortalPanel = React.lazy(() =>
   import('../Org/DeveloperPortalPanel').then((m) => ({ default: m.DeveloperPortalPanel }))
@@ -131,76 +210,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 180);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
-  const [sortBy, setSortBy] = useState<SortOption>(() => {
-    if (typeof window === 'undefined') return 'newest';
+  const [initialPrefs] = useState<{
+    sortBy?: SortOption;
+    viewMode?: LibraryViewMode;
+    showKpiBar?: boolean;
+    showFoldersInGrid?: boolean;
+    showFolderBadges?: boolean;
+    pinnedFolderIds?: string[];
+    folderDescriptions?: Record<string, string>;
+  } | null>(() => {
+    if (typeof window === 'undefined') return null;
     try {
       const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
-      const parsed = raw ? (JSON.parse(raw) as { sortBy?: SortOption }) : null;
-      return parsed?.sortBy || 'newest';
+      return raw ? JSON.parse(raw) : null;
     } catch {
-      return 'newest';
+      return null;
     }
   });
-  const [viewMode, setViewMode] = useState<LibraryViewMode>(() => {
-    if (typeof window === 'undefined') return 'large';
-    try {
-      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
-      const parsed = raw ? (JSON.parse(raw) as { viewMode?: LibraryViewMode }) : null;
-      return parsed?.viewMode || 'large';
-    } catch {
-      return 'large';
-    }
-  });
-  const [showKpiBar, setShowKpiBar] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    try {
-      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
-      const parsed = raw ? (JSON.parse(raw) as { showKpiBar?: boolean }) : null;
-      return parsed?.showKpiBar ?? true;
-    } catch {
-      return true;
-    }
-  });
-  const [showFoldersInGrid, setShowFoldersInGrid] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    try {
-      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
-      const parsed = raw ? (JSON.parse(raw) as { showFoldersInGrid?: boolean }) : null;
-      return parsed?.showFoldersInGrid ?? true;
-    } catch {
-      return true;
-    }
-  });
-  const [showFolderBadges, setShowFolderBadges] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    try {
-      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
-      const parsed = raw ? (JSON.parse(raw) as { showFolderBadges?: boolean }) : null;
-      return parsed?.showFolderBadges ?? true;
-    } catch {
-      return true;
-    }
-  });
-  const [pinnedFolderIds, setPinnedFolderIds] = useState<Set<string>>(() => {
-    if (typeof window === 'undefined') return new Set();
-    try {
-      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
-      const parsed = raw ? (JSON.parse(raw) as { pinnedFolderIds?: string[] }) : null;
-      return new Set(parsed?.pinnedFolderIds || []);
-    } catch {
-      return new Set();
-    }
-  });
-  const [folderDescriptions, setFolderDescriptions] = useState<Record<string, string>>(() => {
-    if (typeof window === 'undefined') return {};
-    try {
-      const raw = window.localStorage.getItem(`fv_prefs_${user.id}`);
-      const parsed = raw ? (JSON.parse(raw) as { folderDescriptions?: Record<string, string> }) : null;
-      return parsed?.folderDescriptions || {};
-    } catch {
-      return {};
-    }
-  });
+  const [sortBy, setSortBy] = useState<SortOption>(() => initialPrefs?.sortBy || 'newest');
+  const [viewMode, setViewMode] = useState<LibraryViewMode>(() => initialPrefs?.viewMode || 'large');
+  const [showKpiBar, setShowKpiBar] = useState<boolean>(() => initialPrefs?.showKpiBar ?? true);
+  const [showFoldersInGrid, setShowFoldersInGrid] = useState<boolean>(() => initialPrefs?.showFoldersInGrid ?? true);
+  const [showFolderBadges, setShowFolderBadges] = useState<boolean>(() => initialPrefs?.showFolderBadges ?? true);
+  const [pinnedFolderIds, setPinnedFolderIds] = useState<Set<string>>(
+    () => new Set(initialPrefs?.pinnedFolderIds || [])
+  );
+  const [folderDescriptions, setFolderDescriptions] = useState<Record<string, string>>(
+    () => initialPrefs?.folderDescriptions || {}
+  );
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [menuState, setMenuState] = useState<{ flipbook: Flipbook; anchorEl: HTMLElement | null } | null>(null);
   const [publishSettingsBook, setPublishSettingsBook] = useState<Flipbook | null>(null);
@@ -306,27 +343,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setActiveCategoryId('all');
   }, [user.id, activeOrg?.orgId]);
 
-  const notify = (text: string, kind: 'success' | 'error' = 'success') => {
+  const notify = useCallback((text: string, kind: 'success' | 'error' = 'success') => {
     if (kind === 'error') {
       toastNotify.error(text);
     } else {
       toastNotify.success(text);
     }
     setToast(null);
-  };
+  }, []);
 
-  const selectedOrganization: Organization | null = activeOrg
-    ? {
-        id: activeOrg.orgId,
-        name: activeOrg.orgName,
-        slug: activeOrg.orgSlug,
-        adminUserId: activeOrg.adminUserId,
-        planTier: 'enterprise',
-        seatLimit: 100,
-        role: activeOrg.role,
-        status: activeOrg.status
-      }
-    : null;
+  const selectedOrganization: Organization | null = useMemo(
+    () =>
+      activeOrg
+        ? {
+            id: activeOrg.orgId,
+            name: activeOrg.orgName,
+            slug: activeOrg.orgSlug,
+            adminUserId: activeOrg.adminUserId,
+            planTier: 'enterprise',
+            seatLimit: 100,
+            role: activeOrg.role,
+            status: activeOrg.status
+          }
+        : null,
+    [activeOrg]
+  );
 
   const ownedFlipbooks = useMemo(() => {
     if (activeOrg) {
@@ -371,10 +412,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       .sort((a, b) => {
         if (sortBy === 'views') return (b.viewsCount ?? b.views ?? 0) - (a.viewsCount ?? a.views ?? 0);
         if (sortBy === 'title') return a.title.localeCompare(b.title);
-        if (sortBy === 'oldest') return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
-        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+        if (sortBy === 'oldest') return Date.parse(a.createdAt) - Date.parse(b.createdAt);
+        return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
       });
-  }, [sectionBooks, activeOrg, activeSection, activeCollectionId, statusFilter, debouncedSearch, sortBy]);
+  }, [sectionBooks, activeOrg, activeSection, activeCollectionId, activeCategoryId, statusFilter, debouncedSearch, sortBy]);
 
   const freeLimitReached = Boolean(
     !activeOrg &&
@@ -389,90 +430,105 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     (activeOrg && activeOrg.role === 'viewer') || (!activeOrg && plan === 'enterprise' && role === 'viewer')
   );
 
-  const canManageBook = (fb: Flipbook): boolean => {
-    if (fb.orgId) {
-      return Boolean(
-        activeOrg &&
-          fb.orgId === activeOrg.orgId &&
-          activeOrg.status === 'active' &&
-          canEdit
-      );
-    }
-    return Boolean(fb.userId === user.id && canEdit);
-  };
-
-  const canDeleteBook = (fb: Flipbook): boolean => {
-    if (fb.orgId) {
-      return Boolean(
-        activeOrg &&
-          fb.orgId === activeOrg.orgId &&
-          activeOrg.status === 'active' &&
-          canDelete
-      );
-    }
-    return Boolean(fb.userId === user.id && canDelete);
-  };
-
-  const canShareBook = (fb: Flipbook): boolean => {
-    if (fb.orgId) {
-      return Boolean(
-        activeOrg &&
-          fb.orgId === activeOrg.orgId &&
-          activeOrg.status === 'active' &&
-          canShare
-      );
-    }
-    return Boolean(fb.userId === user.id && canShare);
-  };
-
-  const handleShareRequest = (fb: Flipbook) => {
-    if (!canShareBook(fb)) {
-      notify(
-        plan === 'free'
-          ? 'Sharing is disabled on the Free plan. Upgrade to Standard or Enterprise to create share links.'
-          : 'You do not have permission to share this ebook.',
-        'error'
-      );
-      if (plan === 'free') onOpenPricing();
-      return;
-    }
-    onShareFlipbook(fb);
-  };
-
-  const handleCopyShareLink = async (fb: Flipbook) => {
-    if (!canShareBook(fb)) {
-      notify(
-        plan === 'free'
-          ? 'Copy link is unavailable on the Free plan. Upgrade to Standard or Enterprise.'
-          : 'You do not have permission to share this ebook.',
-        'error'
-      );
-      if (plan === 'free') onOpenPricing();
-      return;
-    }
-
-    try {
-      let token = fb.defaultShareToken;
-      if (!token) {
-        const created = await rbacApi.createShareLink(fb.id, {
-          label: 'Quick Share Link',
-          requireLogin: fb.visibility === 'restricted'
-        });
-        token = created.token;
-        onFlipbookUpdated?.({
-          ...fb,
-          defaultShareToken: token,
-          activeShareLinksCount: (fb.activeShareLinksCount ?? 0) + 1
-        });
-        await refreshAccess();
+  const canManageBook = useCallback(
+    (fb: Flipbook): boolean => {
+      if (fb.orgId) {
+        return Boolean(
+          activeOrg &&
+            fb.orgId === activeOrg.orgId &&
+            activeOrg.status === 'active' &&
+            canEdit
+        );
       }
-      const url = `${window.location.origin}/s/${token}`;
-      await navigator.clipboard.writeText(url);
-      notify('Copied share link to clipboard.');
-    } catch (err: unknown) {
-      notify(getErrorMessage(err, 'Unable to copy share link.'), 'error');
-    }
-  };
+      return Boolean(fb.userId === user.id && canEdit);
+    },
+    [activeOrg, canEdit, user.id]
+  );
+
+  const canDeleteBook = useCallback(
+    (fb: Flipbook): boolean => {
+      if (fb.orgId) {
+        return Boolean(
+          activeOrg &&
+            fb.orgId === activeOrg.orgId &&
+            activeOrg.status === 'active' &&
+            canDelete
+        );
+      }
+      return Boolean(fb.userId === user.id && canDelete);
+    },
+    [activeOrg, canDelete, user.id]
+  );
+
+  const canShareBook = useCallback(
+    (fb: Flipbook): boolean => {
+      if (fb.orgId) {
+        return Boolean(
+          activeOrg &&
+            fb.orgId === activeOrg.orgId &&
+            activeOrg.status === 'active' &&
+            canShare
+        );
+      }
+      return Boolean(fb.userId === user.id && canShare);
+    },
+    [activeOrg, canShare, user.id]
+  );
+
+  const handleShareRequest = useCallback(
+    (fb: Flipbook) => {
+      if (!canShareBook(fb)) {
+        notify(
+          plan === 'free'
+            ? 'Sharing is disabled on the Free plan. Upgrade to Standard or Enterprise to create share links.'
+            : 'You do not have permission to share this ebook.',
+          'error'
+        );
+        if (plan === 'free') onOpenPricing();
+        return;
+      }
+      onShareFlipbook(fb);
+    },
+    [canShareBook, notify, onOpenPricing, onShareFlipbook, plan]
+  );
+
+  const handleCopyShareLink = useCallback(
+    async (fb: Flipbook) => {
+      if (!canShareBook(fb)) {
+        notify(
+          plan === 'free'
+            ? 'Copy link is unavailable on the Free plan. Upgrade to Standard or Enterprise.'
+            : 'You do not have permission to share this ebook.',
+          'error'
+        );
+        if (plan === 'free') onOpenPricing();
+        return;
+      }
+
+      try {
+        let token = fb.defaultShareToken;
+        if (!token) {
+          const created = await rbacApi.createShareLink(fb.id, {
+            label: 'Quick Share Link',
+            requireLogin: fb.visibility === 'restricted'
+          });
+          token = created.token;
+          onFlipbookUpdated?.({
+            ...fb,
+            defaultShareToken: token,
+            activeShareLinksCount: (fb.activeShareLinksCount ?? 0) + 1
+          });
+          await refreshAccess();
+        }
+        const url = `${window.location.origin}/s/${token}`;
+        await navigator.clipboard.writeText(url);
+        notify('Copied share link to clipboard.');
+      } catch (err: unknown) {
+        notify(getErrorMessage(err, 'Unable to copy share link.'), 'error');
+      }
+    },
+    [canShareBook, notify, onFlipbookUpdated, onOpenPricing, plan, refreshAccess]
+  );
 
   const handleConfirmDelete = async (fb: Flipbook) => {
     try {
@@ -490,7 +546,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
-  const toggleSelectId = (id: string) => {
+  const toggleSelectId = useCallback((id: string) => {
     setSelectionMode(true);
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -498,7 +554,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       else next.add(id);
       return next;
     });
-  };
+  }, []);
 
   const handleMoveBooks = async (ebookIds: string[], collectionId: string | null) => {
     const idSet = new Set(ebookIds);
@@ -861,7 +917,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     }
                     setUploadModalOpen(true);
                   }}
-                  className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-[#0145F2] hover:bg-[#0037C8] active:scale-[0.98] text-[#FFFFFF] text-xs font-bold px-5 py-2.5 rounded-lg shadow-[0_8px_22px_rgba(1,69,242,0.24)] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
+                  className="min-h-11 inline-flex items-center justify-center gap-1.5 bg-[#0145F2] hover:bg-[#0035C0] active:scale-[0.98] text-[#FFFFFF] text-xs font-bold px-5 py-2.5 rounded-lg shadow-cta transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
                 >
                   {freeLimitReached ? <Lock className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" /> : <AnimatedPlusIcon size={16} />}
                   <span>
@@ -920,7 +976,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             <div className="flex-1 min-w-0 w-full space-y-4">
               {activeSection === 'mine' && (
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg px-3.5 py-2.5 shadow-[0_4px_14px_rgb(15,23,42,0.03)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg px-3.5 py-2.5 shadow-card">
                   <div className="flex items-center gap-2 min-w-0 text-xs">
                     <button
                       type="button"
@@ -1005,7 +1061,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {activeSection === 'mine' && canvasFolderTiles.length > 0 && (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between px-0.5">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#5A657D]">
                       {activeCollectionId === 'all' ? 'Folders' : 'Subfolders'} ({canvasFolderTiles.length})
                     </span>
                   </div>
@@ -1030,10 +1086,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             const id = e.dataTransfer.getData('application/x-flipverse-ebook-id');
                             if (id && canEdit) void handleMoveBooks([id], tile.id).catch(() => undefined);
                           }}
-                          className={`group relative p-3.5 rounded-lg bg-[#FFFFFF] border transition flex items-center gap-3 shadow-[0_4px_14px_rgb(15,23,42,0.03)] ${
+                          className={`group relative p-3.5 rounded-lg bg-[#FFFFFF] border transition flex items-center gap-3 shadow-card ${
                             isDrop
                               ? 'border-[#0145F2] ring-2 ring-[#0145F2]/25 bg-[#EEF3FF]'
-                              : 'border-[#E2E8F0] hover:border-[#0145F2]/40 hover:shadow-[0_8px_20px_rgba(1,69,242,0.07)]'
+                              : 'border-[#E2E8F0] hover:border-[#0145F2]/40 hover:shadow-popover'
                           }`}
                         >
                           <button
@@ -1053,7 +1109,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               <div className="text-xs font-extrabold text-[#0F172A] group-hover:text-[#0145F2] truncate transition">
                                 {tile.name}
                               </div>
-                              <div className="text-[11px] text-[#64748B] tabular-nums mt-0.5">
+                              <div className="text-[11px] text-[#5A657D] tabular-nums mt-0.5">
                                 {tile.bookCount} {tile.bookCount === 1 ? 'ebook' : 'ebooks'}
                               </div>
                             </div>
@@ -1099,11 +1155,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
 
               {(activeSection === 'mine' || activeSection === 'shared') && (
-                <div className="bg-[#FFFFFF] border border-slate-200/80 rounded-lg p-3 sm:p-4 shadow-[0_6px_24px_rgb(15,23,42,0.04)] space-y-3">
+                <div className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg p-3 sm:p-4 shadow-card space-y-3">
                   <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2.5 flex-1">
                       <div className="relative flex-1 min-w-[200px] max-w-md">
-                        <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                        <Search className="w-3.5 h-3.5 text-[#5A657D] absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input
                           ref={searchInputRef}
                           type="text"
@@ -1111,14 +1167,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           placeholder="Search flipbooks (press / to focus)..."
                           value={search}
                           onChange={(e) => setSearch(e.target.value)}
-                          className="w-full min-h-[40px] pl-9 pr-9 py-1.5 rounded-lg bg-[#EDF1F5]/75 border border-slate-200/80 text-xs text-[#0F172A] placeholder:text-[#64748B] focus:outline-none focus:bg-[#FFFFFF] focus:border-[#0145F2] focus:ring-2 focus:ring-[#0145F2]/20"
+                          className="w-full min-h-[40px] pl-9 pr-9 py-1.5 rounded-lg bg-[#EDF1F5]/75 border border-slate-200/80 text-xs text-[#0F172A] placeholder:text-[#5A657D] focus:outline-none focus:bg-[#FFFFFF] focus:border-[#0145F2] focus:ring-2 focus:ring-[#0145F2]/20"
                         />
                         {search.trim() && (
                           <button
                             type="button"
                             onClick={() => setSearch('')}
                             aria-label="Clear search query"
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5]"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#5A657D] hover:text-[#0F172A] hover:bg-[#EDF1F5]"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -1138,15 +1194,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             }`}
                           >
                             <span>{status}</span>
-                            <span className="text-[10px] text-[#64748B] tabular-nums">
+                            <span className="text-[10px] text-[#5A657D] tabular-nums">
                               {statusCounts[status]}
                             </span>
                           </button>
                         ))}
                       </div>
 
-                      <SelectDropdown<SortOption>
+                      <FlipverseSelect<SortOption>
                         ariaLabel="Sort flipbooks"
+                        size="sm"
+                        fullWidth={false}
                         value={sortBy}
                         onChange={setSortBy}
                         align="right"
@@ -1160,8 +1218,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       />
 
                       {categories.length > 0 && (
-                        <SelectDropdown<string>
+                        <FlipverseSelect<string>
                           ariaLabel="Filter by category"
+                          size="sm"
+                          fullWidth={false}
                           value={activeCategoryId}
                           onChange={setActiveCategoryId}
                           align="right"
@@ -1248,51 +1308,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span className="hidden sm:inline">View</span>
                     </button>
 
-                    {customizeViewOpen && (
-                      <div className="absolute right-0 top-full mt-2 z-40 w-64 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-xl p-3 space-y-2.5 text-xs text-[#0F172A]">
-                        <div className="flex items-center justify-between pb-1.5 border-b border-[#E2E8F0]">
-                          <span className="font-extrabold">Customize Workspace</span>
-                          <button
-                            type="button"
-                            onClick={() => setCustomizeViewOpen(false)}
-                            className="text-[#64748B] hover:text-[#0F172A]"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                        <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
-                          <span className="font-medium">Show KPI Analytics bar</span>
-                          <input
-                            type="checkbox"
-                            checked={showKpiBar}
-                            onChange={(e) => setShowKpiBar(e.target.checked)}
-                            className="accent-[#0145F2] rounded"
-                          />
-                        </label>
-                        <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
-                          <span className="font-medium">Show Folders in main grid</span>
-                          <input
-                            type="checkbox"
-                            checked={showFoldersInGrid}
-                            onChange={(e) => setShowFoldersInGrid(e.target.checked)}
-                            className="accent-[#0145F2] rounded"
-                          />
-                        </label>
-                        <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
-                          <span className="font-medium">Show Folder badges on cards</span>
-                          <input
-                            type="checkbox"
-                            checked={showFolderBadges}
-                            onChange={(e) => setShowFolderBadges(e.target.checked)}
-                            className="accent-[#0145F2] rounded"
-                          />
-                        </label>
-                        <div className="pt-1.5 border-t border-[#E2E8F0] flex items-center justify-between text-[11px] text-[#64748B]">
-                          <span>Shortcuts</span>
-                          <span>`/` Search · `N` New · `Esc` Clear</span>
-                        </div>
-                      </div>
-                    )}
+                    <CustomizeViewPopover
+                      open={customizeViewOpen}
+                      onClose={() => setCustomizeViewOpen(false)}
+                      showKpiBar={showKpiBar}
+                      onToggleKpiBar={setShowKpiBar}
+                      showFoldersInGrid={showFoldersInGrid}
+                      onToggleFoldersInGrid={setShowFoldersInGrid}
+                      showFolderBadges={showFolderBadges}
+                      onToggleFolderBadges={setShowFolderBadges}
+                    />
                   </div>
                 </div>
               </div>
@@ -1315,7 +1340,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setMoveModalBooks(filteredBooks.filter((b) => selectedIds.has(b.id)))}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] font-bold transition"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] font-bold transition"
                         >
                           <FolderInput className="w-3.5 h-3.5" />
                           <span>Move to folder</span>
@@ -1335,7 +1360,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         type="button"
                         disabled={isBulkDeleting}
                         onClick={() => void handleBulkDelete()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-[#FFFFFF] font-bold transition disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] text-[#FFFFFF] font-bold transition disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>{isBulkDeleting ? 'Deleting...' : `Delete Selected (${selectedIds.size})`}</span>
@@ -1363,7 +1388,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               role="status"
               className={`px-4 py-3 rounded-lg border shadow-sm flex items-center justify-between gap-2.5 text-xs font-bold ${
                 toast.kind === 'error'
-                  ? 'bg-[#FEF2F2] border-[#DC2626]/25 text-[#DC2626]'
+                  ? 'bg-[#FFF1F2] border-[#FECDD3] text-[#BE123C]'
                   : 'bg-[#FFFFFF] border-[#D6E2FF] text-[#0145F2]'
               }`}
             >
@@ -1402,7 +1427,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <DeveloperPortalPanel orgId={activeOrg?.orgId} onNotify={notify} />
             </Suspense>
           ) : activeSection === 'analytics' ? (
-            <div className="bg-[#FFFFFF] rounded-lg border border-slate-200/80 shadow-[0_8px_30px_rgb(15,23,42,0.04)] p-6 space-y-4">
+            <div className="bg-[#FFFFFF] rounded-lg border border-[#E2E8F0] shadow-card p-6 space-y-4">
               <h2 className="text-base font-extrabold text-[#0F172A]">Select a Publication for Full Telemetry</h2>
               {ownedFlipbooks.length === 0 ? (
                 <p className="text-xs text-[#475569]">Upload an ebook first to track views and reader sessions.</p>
@@ -1428,10 +1453,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               )}
             </div>
           ) : isLoading ? (
-            <DashboardGridSkeleton density={viewMode === 'large' ? 'large' : 'compact'} count={8} />
+            viewMode === 'list' ? (
+              <DashboardTableSkeleton rows={6} />
+            ) : (
+              <DashboardGridSkeleton density={viewMode === 'large' ? 'large' : 'compact'} count={8} />
+            )
           ) : error ? (
-            <div className="bg-[#FFFFFF] rounded-lg p-12 text-center border border-red-200 shadow-[0_8px_30px_rgb(15,23,42,0.04)] space-y-3">
-              <div className="w-12 h-12 rounded-lg bg-red-50 text-red-600 flex items-center justify-center mx-auto">
+            <div className="bg-[#FFFFFF] rounded-lg p-12 text-center border border-[#FECDD3] shadow-card space-y-3">
+              <div className="w-12 h-12 rounded-lg bg-[#FFF1F2] text-[#BE123C] flex items-center justify-center mx-auto">
                 <AlertCircle className="w-6 h-6" />
               </div>
               <h3 className="text-base font-extrabold text-[#0F172A]">Unable to load workspace ebooks</h3>
@@ -1440,7 +1469,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <button
                   type="button"
                   onClick={onRetry}
-                  className="min-h-11 inline-flex items-center gap-1.5 px-5 py-2.5 bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold rounded-lg transition"
+                  className="min-h-11 inline-flex items-center gap-1.5 px-5 py-2.5 bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold rounded-lg transition"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Retry Loading Workspace</span>
@@ -1455,7 +1484,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   : undefined;
               const isEmptyCustomFolder = Boolean(activeFolder && !search.trim() && statusFilter === 'all' && activeSection === 'mine');
               return (
-                <div className="bg-[#FFFFFF] rounded-lg p-12 text-center border-2 border-dashed border-slate-200/90 shadow-[0_8px_30px_rgb(15,23,42,0.03)] space-y-4">
+                <div className="bg-[#FFFFFF] rounded-lg p-12 text-center border-2 border-dashed border-[#DCE3EC] shadow-card space-y-4">
                   <div className="flex items-center justify-center mx-auto">
                     {isEmptyCustomFolder && activeFolder ? (
                       <TactileFolderIcon color={activeFolder.color} variant="card" size={72} hovered />
@@ -1486,7 +1515,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setUploadModalOpen(true)}
-                        className="min-h-11 inline-flex items-center gap-1.5 bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] font-bold text-xs px-5 py-2.5 rounded-lg shadow-[0_6px_18px_rgba(1,69,242,0.22)] transition"
+                        className="min-h-11 inline-flex items-center gap-1.5 bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] font-bold text-xs px-5 py-2.5 rounded-lg shadow-cta transition"
                       >
                         <Plus className="w-4 h-4" />
                         <span>
@@ -1562,42 +1591,50 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {selectionMode && selectedIds.size > 0 && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-lg bg-[#0F172A] text-[#FFFFFF] shadow-2xl border border-slate-700 flex flex-wrap items-center gap-3 text-xs">
-          <span className="font-extrabold tabular-nums">{selectedIds.size} selected</span>
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => setMoveModalBooks(filteredBooks.filter((b) => selectedIds.has(b.id)))}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] font-bold transition"
-            >
-              <FolderInput className="w-3.5 h-3.5" />
-              <span>Move to folder</span>
-            </button>
-          )}
-          {canDelete && (
-            <button
-              type="button"
-              disabled={isBulkDeleting}
-              onClick={() => void handleBulkDelete()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] font-bold transition disabled:opacity-50"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setSelectionMode(false);
-              setSelectedIds(new Set());
-            }}
-            className="px-2 py-1 rounded-lg text-slate-300 hover:text-[#FFFFFF] font-semibold"
+      <AnimatePresence>
+        {selectionMode && selectedIds.size > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 18, x: '-50%', scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, x: '-50%', scale: 1 }}
+            exit={{ opacity: 0, y: 14, x: '-50%', scale: 0.96 }}
+            transition={POPOVER_SPRING}
+            className="fixed bottom-5 left-1/2 z-40 px-4 py-2.5 rounded-lg bg-[#0F172A] text-[#FFFFFF] shadow-modal border border-slate-700 flex flex-wrap items-center gap-3 text-xs"
           >
-            Cancel
-          </button>
-        </div>
-      )}
+            <span className="font-extrabold tabular-nums">{selectedIds.size} selected</span>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setMoveModalBooks(filteredBooks.filter((b) => selectedIds.has(b.id)))}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] active:scale-[0.98] font-bold transition"
+              >
+                <FolderInput className="w-3.5 h-3.5" />
+                <span>Move to folder</span>
+              </button>
+            )}
+            {canDelete && (
+              <button
+                type="button"
+                disabled={isBulkDeleting}
+                onClick={() => void handleBulkDelete()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E11D48] hover:bg-[#BE123C] active:scale-[0.98] font-bold transition disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectionMode(false);
+                setSelectedIds(new Set());
+              }}
+              className="px-2 py-1 rounded-lg text-slate-300 hover:text-[#FFFFFF] hover:bg-white/10 font-semibold transition"
+            >
+              Cancel
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <QuickPreviewModal
         flipbook={quickPreviewBook}
@@ -1711,9 +1748,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       <UnifiedShareModal
         isOpen={Boolean(sharingCollection)}
-        type="collection"
-        id={sharingCollection?.id || ''}
-        title={sharingCollection?.name || ''}
+        target={{
+          type: 'collection',
+          id: sharingCollection?.id || '',
+          title: sharingCollection?.name || '',
+          status: 'published'
+        }}
         onClose={() => setSharingCollection(null)}
         onOpenPricing={onOpenPricing}
       />

@@ -42,6 +42,60 @@ func NewFlipbookRepo(txm *postgres.TxManager) *FlipbookRepo {
 	}
 }
 
+func getOrInitMap(parent map[string]any, key string) map[string]any {
+	if existing, ok := parent[key].(map[string]any); ok && existing != nil {
+		return existing
+	}
+	created := map[string]any{}
+	parent[key] = created
+	return created
+}
+
+func setDefaultKey(m map[string]any, key string, val any) {
+	if _, ok := m[key]; !ok || m[key] == nil {
+		m[key] = val
+	}
+}
+
+// EnsureFlipbookSettingsDefaults guarantees settings and settings.navigation are
+// populated on every serialized Flipbook so frontend readers and share controls
+// never encounter undefined nested settings.
+func EnsureFlipbookSettingsDefaults(fb *domain.Flipbook) {
+	if fb.Settings == nil {
+		fb.Settings = map[string]any{}
+	}
+	branding := getOrInitMap(fb.Settings, "branding")
+	setDefaultKey(branding, "showWatermark", false)
+
+	look := getOrInitMap(fb.Settings, "lookAndFeel")
+	setDefaultKey(look, "flipEffect", "magazine")
+	setDefaultKey(look, "hardCover", true)
+	setDefaultKey(look, "shadows", true)
+	setDefaultKey(look, "cornerCurl", true)
+	setDefaultKey(look, "sound", true)
+	setDefaultKey(look, "backgroundType", "color")
+	setDefaultKey(look, "backgroundColor", "#EDF1F5")
+	setDefaultKey(look, "backgroundGradient", "")
+
+	nav := getOrInitMap(fb.Settings, "navigation")
+	setDefaultKey(nav, "direction", "ltr")
+	setDefaultKey(nav, "toolbarPosition", "bottom")
+	setDefaultKey(nav, "allowDownload", fb.AllowDownload)
+	setDefaultKey(nav, "allowPrint", fb.AllowPrint)
+	setDefaultKey(nav, "allowShare", true)
+	setDefaultKey(nav, "allowFullscreen", true)
+	setDefaultKey(nav, "allowZoom", true)
+	setDefaultKey(nav, "showThumbnails", true)
+	setDefaultKey(nav, "showToc", true)
+	setDefaultKey(nav, "showSearch", true)
+	setDefaultKey(nav, "autoFlip", false)
+	setDefaultKey(nav, "autoFlipDelay", 5)
+
+	lead := getOrInitMap(fb.Settings, "leadCapture")
+	setDefaultKey(lead, "enabled", false)
+	setDefaultKey(lead, "promptPage", 2)
+}
+
 func normalizeFlipbook(fb *domain.Flipbook) {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if fb.ID == "" {
@@ -78,9 +132,7 @@ func normalizeFlipbook(fb *domain.Flipbook) {
 	if fb.PageManifest == nil {
 		fb.PageManifest = []any{}
 	}
-	if fb.Settings == nil {
-		fb.Settings = map[string]any{}
-	}
+	EnsureFlipbookSettingsDefaults(fb)
 	if fb.StyleConfig == nil {
 		fb.StyleConfig = map[string]any{}
 	}
@@ -204,6 +256,7 @@ func populateFlipbookFields(fb *domain.Flipbook, pagesJSON, manifestJSON, settin
 	_ = json.Unmarshal(styleJSON, &fb.StyleConfig)
 	_ = json.Unmarshal(leadJSON, &fb.LeadFormConfig)
 	_ = json.Unmarshal(readerJSON, &fb.ReaderInputConfig)
+	EnsureFlipbookSettingsDefaults(fb)
 	fb.Views = fb.ViewsCount
 	fb.AllowAIAssistant = true
 	fb.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
@@ -262,6 +315,13 @@ func (r *FlipbookRepo) UpdatePublishSettings(ctx context.Context, idOrSlug, user
 			}
 			fb.Version = max(1, fb.Version) + 1
 			normalizeFlipbook(fb)
+			nav := getOrInitMap(fb.Settings, "navigation")
+			if patch.AllowDownload != nil {
+				nav["allowDownload"] = fb.AllowDownload
+			}
+			if patch.AllowPrint != nil {
+				nav["allowPrint"] = fb.AllowPrint
+			}
 			return *fb, nil
 		}
 	}
@@ -570,6 +630,7 @@ func (r *FlipbookRepo) listPg(ctx context.Context, opts FlipbookListOptions) ([]
 		_ = json.Unmarshal(styleJSON, &fb.StyleConfig)
 		_ = json.Unmarshal(leadJSON, &fb.LeadFormConfig)
 		_ = json.Unmarshal(readerJSON, &fb.ReaderInputConfig)
+		EnsureFlipbookSettingsDefaults(&fb)
 		fb.Views = fb.ViewsCount
 		fb.AllowAIAssistant = true
 		fb.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
@@ -636,6 +697,13 @@ func (r *FlipbookRepo) updatePublishSettingsPg(ctx context.Context, idOrSlug, us
 		return domain.Flipbook{}, postgres.MapError(err, "Flipbook not found.")
 	}
 	populateFlipbookFields(&fb, pagesJSON, manifestJSON, settingsJSON, styleJSON, leadJSON, readerJSON, createdAt, updatedAt)
+	nav := getOrInitMap(fb.Settings, "navigation")
+	if patch.AllowDownload != nil {
+		nav["allowDownload"] = fb.AllowDownload
+	}
+	if patch.AllowPrint != nil {
+		nav["allowPrint"] = fb.AllowPrint
+	}
 	if patch.AllowAIAssistant != nil {
 		fb.AllowAIAssistant = *patch.AllowAIAssistant
 	}
@@ -662,7 +730,7 @@ func (r *FlipbookRepo) getPg(ctx context.Context, idOrSlug string) (domain.Flipb
 		       COALESCE(lead_form_config,'{}'::jsonb), COALESCE(reader_input_config,'{}'::jsonb),
 		       COALESCE(visibility,'private'), COALESCE(publish_status,'draft'),
 		       COALESCE(access_mode,'public_link'), COALESCE(allowed_embed_origins,'{}'::text[]),
-		       COALESCE(password_protected,false), NOT COALESCE(disable_download,false),
+		       COALESCE(passcode_hash,''), COALESCE(password_protected,false), NOT COALESCE(disable_download,false),
 		       NOT COALESCE(disable_print,false), COALESCE(size_bytes,0),
 		       COALESCE(views_count,views,0), COALESCE(version,1), created_at, updated_at
 		FROM public.flipbooks
@@ -673,7 +741,7 @@ func (r *FlipbookRepo) getPg(ctx context.Context, idOrSlug string) (domain.Flipb
 		&fb.ManifestURL, &fb.R2Prefix, &fb.ProcessingStatus,
 		&pagesJSON, &manifestJSON, &settingsJSON, &styleJSON, &leadJSON, &readerJSON,
 		&fb.Visibility, &fb.PublishStatus, &fb.AccessMode, &fb.AllowedEmbedOrigins,
-		&fb.PasswordProtected, &fb.AllowDownload, &fb.AllowPrint, &fb.SizeBytes,
+		&fb.PasswordHash, &fb.PasswordProtected, &fb.AllowDownload, &fb.AllowPrint, &fb.SizeBytes,
 		&fb.ViewsCount, &fb.Version, &createdAt, &updatedAt,
 	)
 	if err != nil {
@@ -685,6 +753,7 @@ func (r *FlipbookRepo) getPg(ctx context.Context, idOrSlug string) (domain.Flipb
 	_ = json.Unmarshal(styleJSON, &fb.StyleConfig)
 	_ = json.Unmarshal(leadJSON, &fb.LeadFormConfig)
 	_ = json.Unmarshal(readerJSON, &fb.ReaderInputConfig)
+	EnsureFlipbookSettingsDefaults(&fb)
 	fb.Views = fb.ViewsCount
 	fb.AllowAIAssistant = true
 	fb.CreatedAt = createdAt.UTC().Format(time.RFC3339Nano)
@@ -712,7 +781,7 @@ func (r *FlipbookRepo) upsertPg(ctx context.Context, fb domain.Flipbook) error {
 			storage_path, thumbnail_url, manifest_url, r2_prefix, processing_status,
 			pages, page_manifest, settings, style_config, lead_form_config, reader_input_config,
 			visibility, publish_status, access_mode, allowed_embed_origins,
-			password_protected, disable_download, disable_print, size_bytes, views, views_count,
+			passcode_hash, password_protected, disable_download, disable_print, size_bytes, views, views_count,
 			created_at, updated_at
 		) VALUES (
 			$1, $2,
@@ -721,7 +790,7 @@ func (r *FlipbookRepo) upsertPg(ctx context.Context, fb domain.Flipbook) error {
 			$9, $10, $11, $12, $13,
 			$14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb,
 			$20, $21, $22, $23,
-			$24, $25, $26, $27, $28, $29,
+			NULLIF($34, ''), $24, $25, $26, $27, $28, $29,
 			$30::timestamptz, $31::timestamptz
 		)
 		ON CONFLICT (id) DO UPDATE SET
@@ -744,6 +813,7 @@ func (r *FlipbookRepo) upsertPg(ctx context.Context, fb domain.Flipbook) error {
 			publish_status = EXCLUDED.publish_status,
 			access_mode = EXCLUDED.access_mode,
 			allowed_embed_origins = EXCLUDED.allowed_embed_origins,
+			passcode_hash = EXCLUDED.passcode_hash,
 			password_protected = EXCLUDED.password_protected,
 			disable_download = EXCLUDED.disable_download,
 			disable_print = EXCLUDED.disable_print,
@@ -758,7 +828,7 @@ func (r *FlipbookRepo) upsertPg(ctx context.Context, fb domain.Flipbook) error {
 		string(pagesJSON), string(manifestJSON), string(settingsJSON), string(styleJSON), string(leadJSON), string(readerJSON),
 		fb.Visibility, fb.PublishStatus, fb.AccessMode, fb.AllowedEmbedOrigins,
 		fb.PasswordProtected, !fb.AllowDownload, !fb.AllowPrint, fb.SizeBytes, fb.Views, fb.ViewsCount,
-		fb.CreatedAt, fb.UpdatedAt, createdBy, fb.CollectionID,
+		fb.CreatedAt, fb.UpdatedAt, createdBy, fb.CollectionID, fb.PasswordHash,
 	)
 	return postgres.MapError(err, "")
 }
@@ -779,7 +849,7 @@ func (r *FlipbookRepo) updatePgVersioned(ctx context.Context, fb domain.Flipbook
 			pages = $11::jsonb, page_manifest = $12::jsonb, settings = $13::jsonb, style_config = $14::jsonb,
 			lead_form_config = $15::jsonb, reader_input_config = $16::jsonb,
 			visibility = $17, publish_status = $18, access_mode = $19, allowed_embed_origins = $20,
-			password_protected = $21, disable_download = $22, disable_print = $23, size_bytes = $24,
+			passcode_hash = NULLIF($31, ''), password_protected = $21, disable_download = $22, disable_print = $23, size_bytes = $24,
 			views = $25, views_count = $26, version = $27, updated_at = $28::timestamptz, collection_id = $30::uuid
 		WHERE id = $1::uuid AND deleted_at IS NULL AND version = $29`,
 		fb.ID, fb.Slug, fb.Title, fb.Subtitle, fb.Description,
@@ -788,7 +858,7 @@ func (r *FlipbookRepo) updatePgVersioned(ctx context.Context, fb domain.Flipbook
 		string(leadJSON), string(readerJSON),
 		fb.Visibility, fb.PublishStatus, fb.AccessMode, fb.AllowedEmbedOrigins,
 		fb.PasswordProtected, !fb.AllowDownload, !fb.AllowPrint, fb.SizeBytes,
-		fb.Views, fb.ViewsCount, fb.Version, fb.UpdatedAt, expectedVersion, fb.CollectionID,
+		fb.Views, fb.ViewsCount, fb.Version, fb.UpdatedAt, expectedVersion, fb.CollectionID, fb.PasswordHash,
 	)
 	if err != nil {
 		return postgres.MapError(err, "")

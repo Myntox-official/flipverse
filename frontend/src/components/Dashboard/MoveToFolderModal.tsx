@@ -119,7 +119,7 @@ export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
                 <TactileFolderIcon color={col.color} variant="mini" size={18} className="shrink-0" />
                 <span className="truncate">{col.name}</span>
               </span>
-              <span className="text-[11px] text-[#94A3B8] tabular-nums ml-2">{col.bookCount}</span>
+              <span className="text-[11px] text-[#5A657D] tabular-nums ml-2">{col.bookCount}</span>
             </button>
           ))}
 
@@ -153,7 +153,7 @@ export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
             </button>
           )}
 
-          {error && <p className="text-xs font-medium text-red-600 px-1 pt-1">{error}</p>}
+          {error && <p className="text-xs font-medium text-[#BE123C] px-1 pt-1">{error}</p>}
         </div>
 
         <div className="px-5 py-3.5 border-t border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-end gap-2">
@@ -168,7 +168,7 @@ export const MoveToFolderModal: React.FC<MoveToFolderModalProps> = ({
             type="button"
             disabled={submitting}
             onClick={() => void handleConfirm()}
-            className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold disabled:opacity-50"
+            className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold disabled:opacity-50"
           >
             {submitting ? 'Moving...' : 'Move'}
           </button>

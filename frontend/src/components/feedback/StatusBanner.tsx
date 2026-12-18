@@ -22,25 +22,25 @@ const VARIANT_STYLES: Record<
   info: {
     container: 'bg-[#EEF3FF] border-[#D6E2FF] text-[#0F172A]',
     iconWrap: 'text-[#0145F2]',
-    cta: 'bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF]',
+    cta: 'bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF]',
     Icon: Info
   },
   warning: {
-    container: 'bg-amber-50 border-amber-200 text-amber-950',
-    iconWrap: 'text-[#D97706]',
-    cta: 'bg-[#D97706] hover:bg-amber-700 text-[#FFFFFF]',
+    container: 'bg-[#FFFBEB] border-[#FDE68A] text-amber-950',
+    iconWrap: 'text-[#B45309]',
+    cta: 'bg-[#B45309] hover:bg-[#92400E] text-[#FFFFFF]',
     Icon: AlertTriangle
   },
   danger: {
-    container: 'bg-rose-50 border-rose-200 text-rose-950',
-    iconWrap: 'text-[#E11D48]',
-    cta: 'bg-[#E11D48] hover:bg-rose-700 text-[#FFFFFF]',
+    container: 'bg-[#FFF1F2] border-[#FECDD3] text-rose-950',
+    iconWrap: 'text-[#BE123C]',
+    cta: 'bg-[#E11D48] hover:bg-[#BE123C] text-[#FFFFFF]',
     Icon: AlertCircle
   },
   success: {
-    container: 'bg-emerald-50 border-emerald-200 text-emerald-950',
-    iconWrap: 'text-[#059669]',
-    cta: 'bg-[#059669] hover:bg-emerald-700 text-[#FFFFFF]',
+    container: 'bg-[#ECFDF5] border-[#A7F3D0] text-emerald-950',
+    iconWrap: 'text-[#047857]',
+    cta: 'bg-[#047857] hover:bg-[#065F46] text-[#FFFFFF]',
     Icon: CheckCircle2
   }
 };

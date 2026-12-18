@@ -19,10 +19,10 @@ const KpiCard: React.FC<{
   return (
     <div
       {...parentHandlers}
-      className="bg-[#FFFFFF] border border-slate-200/80 hover:border-[#0145F2]/30 rounded-lg py-3 px-4 shadow-[0_4px_16px_rgb(15,23,42,0.03)] transition-colors flex items-center justify-between gap-3"
+      className="bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2]/30 rounded-lg py-3 px-4 shadow-card transition-colors flex items-center justify-between gap-3"
     >
       <div className="min-w-0 space-y-0.5">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] truncate">
+        <div className="text-[10px] font-bold uppercase tracking-wider text-[#5A657D] truncate">
           {label}
         </div>
         <div className="text-xl font-extrabold text-[#0F172A] font-display tabular-nums leading-tight">

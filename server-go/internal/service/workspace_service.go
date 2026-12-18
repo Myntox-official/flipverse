@@ -334,7 +334,7 @@ func (s *WorkspaceService) AcceptInvitation(ctx context.Context, rawToken string
 		if inv.Status != domain.InvitePending {
 			return apperr.Conflict(apperr.CodeConflict, "Invitation is "+string(inv.Status)+".")
 		}
-		if actor.Email == "" || !strings.EqualFold(strings.TrimSpace(actor.Email), inv.Email) {
+		if !actor.EmailVerified || actor.Email == "" || !strings.EqualFold(strings.TrimSpace(actor.Email), inv.Email) {
 			errObj := apperr.Conflict(apperr.CodeEmailMismatch, "Signed in email does not match the invited email address.")
 			errObj.Meta = map[string]any{
 				"signedInAs":   util.MaskEmail(actor.Email),

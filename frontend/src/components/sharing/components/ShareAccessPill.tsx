@@ -18,7 +18,7 @@ export const ShareAccessPill: React.FC<ShareAccessPillProps> = ({
     return (
       <span
         className={cn(
-          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold bg-rose-50 text-[#E11D48] border-rose-200',
+          'inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold bg-[#FFF1F2] text-[#BE123C] border-[#FECDD3]',
           className
         )}
       >

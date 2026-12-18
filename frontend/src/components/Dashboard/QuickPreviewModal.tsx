@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { AnimatePresence, m } from 'motion/react';
 import {
   BookOpen,
   ExternalLink,
@@ -27,7 +28,7 @@ import {
   NaturalPageTurnCanvas,
   type NaturalPageTurnHandle
 } from '../reader/NaturalPageTurnCanvas';
-import { getVisibilityMeta } from './FlipbookGrid';
+import { getVisibilityMeta } from '../../utils/flipbookVisibility';
 
 export interface QuickPreviewModalProps {
   flipbook: Flipbook | null;
@@ -66,12 +67,12 @@ const PageFrame: React.FC<{
   return (
     <div
       style={widthStyle}
-      className={`relative bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg shadow-[0_12px_36px_rgba(15,23,42,0.12)] overflow-hidden flex items-center justify-center aspect-[3/4] ${
+      className={`relative bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg shadow-popover overflow-hidden flex items-center justify-center aspect-[3/4] ${
         zoom === 'fit' ? 'h-[64vh] max-h-[680px] w-auto' : 'shrink-0'
       }`}
     >
       {!src ? (
-        <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[#64748B]">
+        <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[#5A657D]">
           <BookOpen className="w-8 h-8 text-[#94A3B8]" />
           <p className="text-xs font-semibold">Page {pageNumber} image is not available yet.</p>
         </div>
@@ -90,8 +91,15 @@ const PageFrame: React.FC<{
       ) : (
         <>
           {!loaded && (
-            <div className="absolute inset-0 bg-slate-100 animate-pulse flex items-center justify-center">
-              <div className="w-6 h-6 border-2 border-[#0145F2] border-t-transparent rounded-full animate-spin" />
+            <div
+              role="status"
+              aria-busy="true"
+              className="absolute inset-0 bg-[#FFFFFF] p-4 flex flex-col justify-between"
+            >
+              <span className="sr-only">Loading page {pageNumber}...</span>
+              <div className="h-3 w-20 rounded fv-shimmer" />
+              <div className="flex-1 my-3 rounded-lg fv-shimmer" />
+              <div className="h-2.5 w-16 mx-auto rounded fv-shimmer" />
             </div>
           )}
           <img
@@ -210,9 +218,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeBook, goNext, goPrev, onClose]);
 
-  if (!activeBook) return null;
-
-  const meta = getVisibilityMeta(activeBook);
+  const meta = activeBook ? getVisibilityMeta(activeBook) : null;
   const visiblePageNumbers = usesSinglePage
     ? [currentPage]
     : rightPage
@@ -220,12 +226,19 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
       : [leftPage ?? 1];
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex flex-col bg-[#EDF1F5]/95 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Quick preview of ${activeBook.title}`}
-    >
+    <AnimatePresence>
+      {activeBook && meta && (
+        <m.div
+          key="quick-preview-modal"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: 'easeOut' }}
+          className="fixed inset-0 z-50 flex flex-col bg-[#EDF1F5]/95 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Quick preview of ${activeBook.title}`}
+        >
       <header className="h-14 px-4 sm:px-6 bg-[#FFFFFF] border-b border-[#E2E8F0] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] flex items-center justify-center shrink-0">
@@ -240,7 +253,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
                 {meta.label}
               </span>
             </div>
-            <p className="text-[11px] text-[#64748B] tabular-nums">
+            <p className="text-[11px] text-[#5A657D] tabular-nums">
               Page {visiblePageNumbers.join('–')} of {totalPages}
               {loadingPages ? ' · Syncing pages...' : ''}
             </p>
@@ -254,7 +267,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
               onClose();
               onOpenFullReader(activeBook);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold shadow-sm transition"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] active:scale-[0.98] text-[#FFFFFF] text-xs font-bold shadow-cta transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             <span>Open Full Reader</span>
@@ -267,7 +280,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
                 onClose();
                 onEdit(activeBook);
               }}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] text-xs font-bold text-[#0F172A] hover:text-[#0145F2] transition"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2]/40 hover:bg-[#EEF3FF] active:scale-[0.98] text-xs font-bold text-[#0F172A] hover:text-[#0145F2] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
             >
               <AnimatedPenLineIcon size={14} />
               <span>Edit in Studio</span>
@@ -278,7 +291,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
             <button
               type="button"
               onClick={() => onShare(activeBook)}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2] text-xs font-bold text-[#0F172A] hover:text-[#0145F2] transition"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] hover:border-[#0145F2]/40 hover:bg-[#EEF3FF] active:scale-[0.98] text-xs font-bold text-[#0F172A] hover:text-[#0145F2] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2]"
             >
               <AnimatedShareIcon size={14} />
               <span>Share</span>
@@ -404,7 +417,7 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
                   {thumbSrc ? (
                     <img src={thumbSrc} alt={`Page ${num}`} className="w-full h-full object-cover" />
                   ) : (
-                    <div className="w-full h-full bg-[#EDF1F5] flex items-center justify-center text-[10px] font-bold text-[#64748B]">
+                    <div className="w-full h-full bg-[#EDF1F5] flex items-center justify-center text-[10px] font-bold text-[#5A657D]">
                       {num}
                     </div>
                   )}
@@ -470,6 +483,8 @@ export const QuickPreviewModal: React.FC<QuickPreviewModalProps> = ({
           </button>
         </div>
       </footer>
-    </div>
+        </m.div>
+      )}
+    </AnimatePresence>
   );
 };

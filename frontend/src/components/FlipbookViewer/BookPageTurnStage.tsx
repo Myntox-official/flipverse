@@ -223,7 +223,7 @@ export const BookPageTurnStage: React.FC<BookPageTurnStageProps> = ({
       ? 'book-hardcover-frame rounded-lg ring-1 ring-slate-900/10'
       : shadows
         ? effectMode === 'album'
-          ? 'shadow-[0_24px_60px_rgba(10,17,40,0.18)] rounded-xl'
+          ? 'shadow-[0_24px_60px_rgba(10,17,40,0.18)] rounded-lg'
           : 'book-paper-stack rounded-lg'
         : 'rounded-lg border border-[#DCE3EC]';
 

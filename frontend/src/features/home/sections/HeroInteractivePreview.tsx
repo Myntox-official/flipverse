@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion } from 'motion/react';
 import { BookOpen, ChevronLeft, ChevronRight, Lock, QrCode, Sparkles } from 'lucide-react';
 import type { Flipbook } from '../../../types';
 
@@ -72,7 +72,7 @@ export const HeroInteractivePreview: React.FC<HeroInteractivePreviewProps> = ({
             <div className="text-xs font-extrabold text-[#0F172A] truncate">
               {previewTitle}
             </div>
-            <div className="text-[11px] text-[#64748B] tabular-nums">
+            <div className="text-[11px] text-[#5A657D] tabular-nums">
               Spread {spreadIndex + 1} / {PREVIEW_SPREADS.length} · Interactive 3D Stage
             </div>
           </div>
@@ -119,7 +119,7 @@ export const HeroInteractivePreview: React.FC<HeroInteractivePreviewProps> = ({
           initial={reducedMotion ? false : { rotateY: -8, opacity: 0.85 }}
           animate={{ rotateY: 0, opacity: 1 }}
           transition={reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 260, damping: 24 }}
-          className="grid grid-cols-2 rounded-lg overflow-hidden border border-slate-200/80 bg-[#FFFFFF] shadow-[0_8px_30px_rgb(15,23,42,0.06)] min-h-[168px]"
+          className="grid grid-cols-2 rounded-lg overflow-hidden border border-slate-200/80 bg-[#FFFFFF] shadow-card min-h-[168px]"
         >
           <div className="p-4 border-r border-slate-200/80 flex flex-col justify-between bg-gradient-to-l from-[#EDF1F5]/60 to-[#FFFFFF]">
             <div className="flex items-center justify-between gap-2">
@@ -140,7 +140,7 @@ export const HeroInteractivePreview: React.FC<HeroInteractivePreviewProps> = ({
             ) : (
               <div className="my-3 space-y-1.5">
                 <div className="text-xs font-extrabold text-[#0F172A]">{activeSpread.leftTitle}</div>
-                <div className="text-[11px] text-[#64748B] leading-snug">{activeSpread.leftSubtitle}</div>
+                <div className="text-[11px] text-[#5A657D] leading-snug">{activeSpread.leftSubtitle}</div>
                 {spreadIndex === 2 && (
                   <div className="pt-1 flex items-center gap-2 text-[10px] font-bold text-[#0145F2]">
                     <QrCode className="w-4 h-4" />
@@ -156,7 +156,7 @@ export const HeroInteractivePreview: React.FC<HeroInteractivePreviewProps> = ({
 
           <div className="p-4 relative flex flex-col justify-between bg-gradient-to-r from-[#EDF1F5]/45 to-[#FFFFFF]">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] tabular-nums">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5A657D] tabular-nums">
                 Page {spreadIndex * 2 + 2}
               </span>
               <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0145F2] group-hover:translate-x-0.5 transition-transform">

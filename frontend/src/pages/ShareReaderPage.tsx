@@ -13,11 +13,13 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from '../components/ui/BrandLogo';
 import { Button } from '../components/ui/Button';
+import { ViewerSkeleton } from '../components/ui/Skeletons';
 import { FlipbookViewer } from '../components/FlipbookViewer/FlipbookViewer';
 import { TurnstileWidget } from '../components/Common/TurnstileWidget';
 import { useRbacContext } from '../features/auth';
 import { rbacApi, authFetch, type ResolveShareResponse } from '../services/rbacApi';
 import { api } from '../services/api';
+import { ensureFlipbookSettings } from '../utils/flipbookMerge';
 import type { Collection, Flipbook, LeadFormConfig } from '../types';
 
 export interface ShareReaderPageProps {
@@ -310,12 +312,7 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#EDF1F5] flex flex-col items-center justify-center p-6">
-        <div className="w-11 h-11 border-4 border-[#0145F2] border-t-transparent rounded-full animate-spin mb-4" />
-        <p className="text-sm font-medium text-[#5A657D]">Opening publication...</p>
-      </div>
-    );
+    return <ViewerSkeleton />;
   }
 
   if (collectionShare) {
@@ -404,14 +401,10 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
       allowDownload: perms.allowDownload,
       allowPrint: perms.allowPrint,
       allowAiAssistant: perms.allowAiAssistant,
-      settings: {
-        ...state.flipbook.settings,
-        navigation: {
-          ...state.flipbook.settings.navigation,
-          allowDownload: perms.allowDownload,
-          allowPrint: perms.allowPrint
-        }
-      }
+      settings: ensureFlipbookSettings(state.flipbook.settings, {
+        allowDownload: perms.allowDownload,
+        allowPrint: perms.allowPrint
+      })
     };
 
     return (
@@ -494,7 +487,7 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
                     <div key={field.id}>
                       <label className="block text-xs font-semibold text-[#5A657D] mb-1" htmlFor={`lead-${field.id}`}>
                         {field.label}
-                        {field.required && <span className="text-red-500 ml-0.5">*</span>}
+                        {field.required && <span className="text-[#BE123C] ml-0.5">*</span>}
                       </label>
                       <div className="relative">
                         {field.type === 'email' && (
@@ -523,7 +516,7 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
                   ))}
 
                   {leadError && (
-                    <p className="text-xs text-red-500">{leadError}</p>
+                    <p className="text-xs text-[#BE123C]">{leadError}</p>
                   )}
 
                   <Button
@@ -596,7 +589,7 @@ export const ShareReaderPage: React.FC<ShareReaderPageProps> = ({
               />
               <TurnstileWidget onVerify={setTurnstileToken} />
               {unlockError && (
-                <p className="text-xs font-medium text-red-600" data-turnstile={turnstileToken ? '1' : '0'}>
+                <p className="text-xs font-medium text-[#BE123C]" data-turnstile={turnstileToken ? '1' : '0'}>
                   {unlockError}
                 </p>
               )}

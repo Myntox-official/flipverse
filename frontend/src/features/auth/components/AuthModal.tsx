@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { SignIn, SignUp, useAuth } from '@clerk/react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'motion/react';
+import { POPOVER_SPRING } from '../../../lib/motion';
 import { Lock, X } from 'lucide-react';
 import { BrandLogo } from '../../../components/ui/BrandLogo';
 import { AuthModalMode } from '../../../types/auth.types';
@@ -58,8 +59,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             initial={{ opacity: 0, scale: 0.96, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 10 }}
-            transition={{ type: 'spring', damping: 26, stiffness: 340 }}
-            className="relative z-10 w-full max-w-[440px] rounded-lg bg-[#FFFFFF] border border-[#DCE3EC] p-6 sm:p-8 shadow-card my-auto"
+            transition={POPOVER_SPRING}
+            className="relative z-10 w-full max-w-[440px] rounded-lg bg-[#FFFFFF] border border-[#DCE3EC] p-6 sm:p-8 shadow-modal my-auto"
           >
 
             <div className="flex items-start justify-between gap-4 pb-5 mb-6 border-b border-[#DCE3EC]">

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'motion/react';
+import { POPOVER_SPRING } from '../../lib/motion';
 import {
   Activity,
   ArrowLeft,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { FlipbookReaderInput } from '../../types';
 import { api, type LeadSubmission } from '../../services/api';
+import { AnalyticsSkeleton } from '../ui/Skeletons';
 import { getErrorMessage } from '../../utils/errors';
 import { formatDurationClock, formatRelativeTime } from '../../utils/telemetry';
 import {
@@ -62,6 +64,17 @@ const RANGE_OPTIONS = [
 
 type RangeKey = (typeof RANGE_OPTIONS)[number]['key'];
 
+const RelativeTimeText: React.FC<{ timestamp: number | string; prefix?: string }> = React.memo(
+  ({ timestamp, prefix = '' }) => {
+    const [nowTick, setNowTick] = useState<number>(() => Date.now());
+    useEffect(() => {
+      const clockTimer = setInterval(() => setNowTick(Date.now()), 5000);
+      return () => clearInterval(clockTimer);
+    }, []);
+    return <>{prefix}{formatRelativeTime(timestamp, nowTick)}</>;
+  }
+);
+
 export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack }) => {
   const [data, setData] = useState<AnalyticsOverviewData | null>(null);
   const [leads, setLeads] = useState<LeadSubmission[]>([]);
@@ -75,7 +88,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [liveSyncEnabled, setLiveSyncEnabled] = useState<boolean>(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number>(Date.now());
-  const [nowTick, setNowTick] = useState<number>(Date.now());
   const [error, setError] = useState<string | null>(null);
 
   const selectedDays = RANGE_OPTIONS.find((r) => r.key === rangeKey)?.days ?? 14;
@@ -110,11 +122,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack
   useEffect(() => {
     void loadData(false);
   }, [loadData]);
-
-  useEffect(() => {
-    const clockTimer = setInterval(() => setNowTick(Date.now()), 5000);
-    return () => clearInterval(clockTimer);
-  }, []);
 
   useEffect(() => {
     if (!liveSyncEnabled) return;
@@ -184,18 +191,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack
   };
 
   if (isInitialLoading && !data) {
-    return (
-      <div className="w-full min-h-[60vh] flex flex-col items-center justify-center space-y-4">
-        <div className="w-10 h-10 border-4 border-[#0145F2] border-t-transparent rounded-full animate-spin" />
-        <p className="text-xs font-semibold text-[#5A657D]">Loading real-time reader telemetry...</p>
-      </div>
-    );
+    return <AnalyticsSkeleton />;
   }
 
   if (error || !data) {
     return (
-      <div className="max-w-xl mx-auto my-20 p-8 bg-[#FFFFFF] border border-red-200 rounded-lg text-center space-y-4 shadow-card">
-        <div className="w-12 h-12 bg-red-50 text-red-700 rounded-lg flex items-center justify-center mx-auto font-bold">
+      <div className="max-w-xl mx-auto my-20 p-8 bg-[#FFFFFF] border border-[#FECDD3] rounded-lg text-center space-y-4 shadow-card">
+        <div className="w-12 h-12 bg-[#FFF1F2] text-[#BE123C] rounded-lg flex items-center justify-center mx-auto font-bold">
           !
         </div>
         <h3 className="text-base font-bold text-[#0A1128]">Analytics Unavailable</h3>
@@ -265,13 +267,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack
               </button>
             </div>
             <p className="text-xs text-[#5A657D] mt-0.5">
-              Real-time reader engagement, drop-off depth, and captured leads · Updated {formatRelativeTime(lastUpdatedAt, nowTick)}
+              Real-time reader engagement, drop-off depth, and captured leads · <RelativeTimeText timestamp={lastUpdatedAt} prefix="Updated " />
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <div className="inline-flex items-center p-1 rounded-lg bg-[#FFFFFF] border border-[#DCE3EC] shadow-xs">
+          <div className="inline-flex items-center p-1 rounded-lg bg-[#FFFFFF] border border-[#DCE3EC] shadow-sm">
             {RANGE_OPTIONS.map((opt) => (
               <button
                 key={opt.key}
@@ -284,7 +286,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack
                 {rangeKey === opt.key && (
                   <motion.span
                     layoutId="analytics-range-pill"
-                    transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                    transition={POPOVER_SPRING}
                     className="absolute inset-0 rounded-md bg-[#E0E8FF]"
                   />
                 )}
@@ -297,7 +299,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack
             type="button"
             onClick={() => void loadData(true)}
             disabled={isRefreshing}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#0A1128] bg-[#FFFFFF] hover:bg-[#E0E8FF] border border-[#DCE3EC] px-4 py-2 rounded-lg shadow-xs transition disabled:opacity-70"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-[#0A1128] bg-[#FFFFFF] hover:bg-[#E0E8FF] border border-[#DCE3EC] px-4 py-2 rounded-lg shadow-sm transition disabled:opacity-70"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[#0145F2] ${isRefreshing ? 'animate-spin' : ''}`} />
             <span>{isRefreshing ? 'Syncing…' : 'Refresh'}</span>
@@ -363,7 +365,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack
               <div className="text-2xl font-extrabold text-[#0A1128] mt-0.5 tabular-nums truncate">
                 {value}
               </div>
-              <span className="text-[11px] text-[#64748B] truncate block mt-0.5">{sub}</span>
+              <span className="text-[11px] text-[#5A657D] truncate block mt-0.5">{sub}</span>
             </div>
           </motion.div>
         ))}
@@ -397,7 +399,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack
                   onClick={() => setChartType(mode.id)}
                   className={`px-3 py-1 rounded-md text-xs font-bold transition-all ${
                     chartType === mode.id
-                      ? 'bg-white text-[#0145F2] shadow-xs'
+                      ? 'bg-white text-[#0145F2] shadow-sm'
                       : 'text-[#5A657D] hover:text-[#0A1128]'
                   }`}
                 >
@@ -455,9 +457,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack
             </p>
           </div>
           <span className="text-xs text-[#5A657D] font-medium">
-            {data.summary?.lastEventAt
-              ? `Latest event ${formatRelativeTime(data.summary.lastEventAt, nowTick)}`
-              : 'Waiting for events'}
+            {data.summary?.lastEventAt ? (
+              <RelativeTimeText timestamp={data.summary.lastEventAt} prefix="Latest event " />
+            ) : (
+              'Waiting for events'
+            )}
           </span>
         </div>
 
@@ -471,7 +475,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack
               type="button"
               onClick={() => setInboxTab('leads')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition ${
-                inboxTab === 'leads' ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#5A657D] hover:text-[#0A1128]'
+                inboxTab === 'leads' ? 'bg-white text-[#0145F2] shadow-sm' : 'text-[#5A657D] hover:text-[#0A1128]'
               }`}
             >
               <Mail className="w-3.5 h-3.5" />
@@ -481,7 +485,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ flipbookId, onBack
               type="button"
               onClick={() => setInboxTab('feedback')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold transition ${
-                inboxTab === 'feedback' ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#5A657D] hover:text-[#0A1128]'
+                inboxTab === 'feedback' ? 'bg-white text-[#0145F2] shadow-sm' : 'text-[#5A657D] hover:text-[#0A1128]'
               }`}
             >
               <MessageSquare className="w-3.5 h-3.5" />

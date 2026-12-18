@@ -45,10 +45,11 @@ function normalizeExternalUrl(raw: string, requireHttps = false): string {
 }
 
 export const InteractionPayloadEditor: React.FC<InteractionPayloadEditorProps> = ({ onNotify }) => {
-  const { selectedInteractionId, interactions, pageManifest, updateInteractionLocal, ebookId } = useEditorStore(
+  const { interaction, pageManifest, updateInteractionLocal, ebookId } = useEditorStore(
     useShallow((s) => ({
-      selectedInteractionId: s.selectedInteractionId,
-      interactions: s.interactions,
+      interaction: s.selectedInteractionId
+        ? s.interactions.find((i) => i.id === s.selectedInteractionId)
+        : undefined,
       pageManifest: s.pageManifest,
       updateInteractionLocal: s.updateInteractionLocal,
       ebookId: s.ebookId
@@ -56,10 +57,6 @@ export const InteractionPayloadEditor: React.FC<InteractionPayloadEditorProps> =
   );
 
   const [uploading, setUploading] = useState(false);
-
-  const interaction: FlipbookInteraction | undefined = selectedInteractionId
-    ? interactions.find((i) => i.id === selectedInteractionId)
-    : undefined;
 
   if (!interaction) {
     return (
@@ -138,7 +135,7 @@ export const InteractionPayloadEditor: React.FC<InteractionPayloadEditorProps> =
       </div>
 
       <div className="space-y-3">
-        <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Content</p>
+        <p className="text-[11px] font-bold text-[#5A657D] uppercase tracking-wider">Content</p>
 
         {interaction.type === 'link' && (
           <>
@@ -147,7 +144,7 @@ export const InteractionPayloadEditor: React.FC<InteractionPayloadEditorProps> =
                 type="button"
                 onClick={() => updatePayloadFields({ pageNumber: undefined })}
                 className={`py-1 rounded-md text-[11px] font-bold transition-all ${
-                  !isPageLink ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#64748B] hover:text-[#0F172A]'
+                  !isPageLink ? 'bg-white text-[#0145F2] shadow-sm' : 'text-[#5A657D] hover:text-[#0F172A]'
                 }`}
               >
                 External URL
@@ -161,7 +158,7 @@ export const InteractionPayloadEditor: React.FC<InteractionPayloadEditorProps> =
                   })
                 }
                 className={`py-1 rounded-md text-[11px] font-bold transition-all ${
-                  isPageLink ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#64748B] hover:text-[#0F172A]'
+                  isPageLink ? 'bg-white text-[#0145F2] shadow-sm' : 'text-[#5A657D] hover:text-[#0F172A]'
                 }`}
               >
                 Go to Page
@@ -476,7 +473,7 @@ export const InteractionPayloadEditor: React.FC<InteractionPayloadEditorProps> =
       </div>
 
       <div className="space-y-3">
-        <p className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider">Position &amp; Size</p>
+        <p className="text-[11px] font-bold text-[#5A657D] uppercase tracking-wider">Position &amp; Size</p>
         <div className="grid grid-cols-2 gap-2">
           {(['xPct', 'yPct', 'wPct', 'hPct'] as const).map((field) => (
             <div key={field}>

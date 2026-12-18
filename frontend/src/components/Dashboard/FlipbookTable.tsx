@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { BookOpen, Check, Edit3, ExternalLink, Eye, Lock, MoreHorizontal, Share2, Trash2 } from 'lucide-react';
 import type { Collection, Flipbook } from '../../types';
-import { getVisibilityMeta } from './FlipbookGrid';
+import { getVisibilityMeta } from '../../utils/flipbookVisibility';
 import { TactileFolderIcon, getTactileColorSpec } from '../collections/TactileFolderIcon';
 import { usePrefetchFlipbook } from '../../hooks/usePrefetchFlipbook';
 
@@ -25,7 +25,7 @@ export interface FlipbookTableProps {
   onSelectFolder?: (collectionId: string) => void;
 }
 
-export const FlipbookTable: React.FC<FlipbookTableProps> = ({
+export const FlipbookTable: React.FC<FlipbookTableProps> = React.memo(({
   flipbooks,
   canManage,
   canDelete,
@@ -47,9 +47,9 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
   const menuButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const { bindPrefetch } = usePrefetchFlipbook();
   return (
-    <div className="bg-[#FFFFFF] rounded-lg border border-slate-200/80 shadow-[0_8px_24px_rgb(15,23,42,0.04)] overflow-x-auto">
+    <div className="bg-[#FFFFFF] rounded-lg border border-[#E2E8F0] shadow-card overflow-x-auto">
       <table className="w-full text-left text-xs text-[#0F172A] min-w-[720px]">
-        <thead className="bg-[#EDF1F5] border-b border-slate-200/80 text-[#64748B] font-bold uppercase tracking-wider text-[11px]">
+        <thead className="bg-[#EDF1F5] border-b border-slate-200/80 text-[#5A657D] font-bold uppercase tracking-wider text-[11px]">
           <tr>
             {selectionMode && <th className="w-10 px-4 py-3.5" />}
             <th className="sticky left-0 z-10 bg-[#EDF1F5] px-5 py-3.5 border-r border-slate-200/70">Publication</th>
@@ -70,6 +70,7 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
             const shareable = canShare ? canShare(fb) : editable;
             const isSelected = Boolean(selectedIds?.has(fb.id));
             const viewsCount = fb.viewsCount ?? fb.views ?? 0;
+            const folder = fb.collectionId && folderById ? folderById.get(fb.collectionId) : undefined;
 
             return (
               <tr
@@ -93,16 +94,18 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                     </button>
                   </td>
                 )}
-                <td className="sticky left-0 z-10 bg-[#FFFFFF] group-hover:bg-[#F5F8FF] px-5 py-3.5 border-r border-[#DCE3EC]/60">
+                <td className="sticky left-0 z-10 bg-[#FFFFFF] group-hover:bg-[#EEF3FF] px-5 py-3.5 border-r border-[#DCE3EC]/60">
                   <div className="flex items-center gap-3">
                     {coverUrl ? (
                       <img
                         src={coverUrl}
                         alt=""
-                        className="w-10 h-13 object-cover rounded-lg border border-[#DCE3EC] shrink-0"
+                        loading="lazy"
+                        decoding="async"
+                        className="w-10 h-[52px] object-cover rounded-lg border border-[#DCE3EC] shrink-0"
                       />
                     ) : (
-                      <div className="w-10 h-13 rounded-lg bg-[#E0E8FF] text-[#0145F2] flex items-center justify-center shrink-0">
+                      <div className="w-10 h-[52px] rounded-lg bg-[#E0E8FF] text-[#0145F2] flex items-center justify-center shrink-0">
                         <BookOpen className="w-4 h-4" />
                       </div>
                     )}
@@ -116,14 +119,14 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                         {fb.title}
                       </button>
                       <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                        {showFolderBadge && fb.collectionId && folderById?.get(fb.collectionId) ? (
+                        {showFolderBadge && folder ? (
                           <button
                             type="button"
-                            onClick={() => onSelectFolder?.(fb.collectionId!)}
+                            onClick={() => onSelectFolder?.(folder.id)}
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#EDF1F5] hover:bg-[#E0E8FF] text-[10px] font-bold text-[#475569] hover:text-[#0145F2] transition"
                           >
-                            <TactileFolderIcon color={folderById.get(fb.collectionId)!.color} variant="mini" size={14} className="shrink-0" />
-                            <span className="truncate max-w-[110px]">{folderById.get(fb.collectionId)!.name}</span>
+                            <TactileFolderIcon color={folder.color} variant="mini" size={14} className="shrink-0" />
+                            <span className="truncate max-w-[110px]">{folder.name}</span>
                           </button>
                         ) : null}
                         {fb.categories?.slice(0, 2).map((cat) => (
@@ -139,7 +142,7 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                           </span>
                         ))}
                         {fb.categories && fb.categories.length > 2 && (
-                          <span className="text-[10px] font-bold text-[#64748B]">+{fb.categories.length - 2}</span>
+                          <span className="text-[10px] font-bold text-[#5A657D]">+{fb.categories.length - 2}</span>
                         )}
                         <span className="text-[11px] text-[#5A657D] truncate max-w-[180px] sm:max-w-[220px]">
                           {fb.description || 'Interactive 3D flipbook publication.'}
@@ -157,9 +160,9 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                     {meta.hasPasscode && <Lock className="w-3 h-3 text-[#0A1128]" />}
                   </div>
                 </td>
-                <td className="px-4 py-3.5 font-semibold">{fb.pages.length}</td>
-                <td className="px-4 py-3.5 font-bold">{viewsCount.toLocaleString()}</td>
-                <td className="px-4 py-3.5 text-[#5A657D]">{new Date(fb.updatedAt).toLocaleDateString()}</td>
+                <td className="px-4 py-3.5 font-semibold tabular-nums">{fb.pages.length}</td>
+                <td className="px-4 py-3.5 font-bold tabular-nums">{viewsCount.toLocaleString()}</td>
+                <td className="px-4 py-3.5 text-[#5A657D] tabular-nums">{new Date(fb.updatedAt).toLocaleDateString()}</td>
                 <td className="px-5 py-3.5 text-right">
                   <div className="inline-flex items-center gap-1">
                     <button
@@ -201,7 +204,7 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                     >
                       <Share2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                       {!shareable && (
-                        <Lock className="w-2.5 h-2.5 text-[#94A3B8] absolute -bottom-0.5 -right-0.5 bg-[#FFFFFF] rounded-full" strokeWidth={2} aria-hidden="true" />
+                        <Lock className="w-2.5 h-2.5 text-[#94A3B8] absolute -bottom-0.5 -right-0.5 bg-[#FFFFFF] rounded-full" strokeWidth={1.75} aria-hidden="true" />
                       )}
                     </button>
                     {deletable && (
@@ -209,7 +212,7 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
                         type="button"
                         onClick={() => onDelete(fb)}
                         title="Delete"
-                        className="p-1.5 rounded-lg text-[#DC2626] hover:bg-[#FEF2F2] transition"
+                        className="p-1.5 rounded-lg text-[#BE123C] hover:bg-[#FFF1F2] transition"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -240,4 +243,4 @@ export const FlipbookTable: React.FC<FlipbookTableProps> = ({
       </table>
     </div>
   );
-};
+});

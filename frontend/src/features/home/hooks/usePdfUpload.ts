@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { convertPdfToFlipbookPages, ConversionProgress } from '../../../services/pdfService';
+import type { ConversionProgress } from '../../../services/pdfService';
 import { validatePdfFile } from '../../../utils/fileValidation';
 import { hasValidPdfMagicBytes, sanitizeText } from '../../../utils/security';
 import { api } from '../../../services/api';
@@ -47,6 +47,7 @@ export function usePdfUpload({
           // Best-effort for unauthenticated homepage demo; authenticated uploads persist to R2.
         }
 
+        const { convertPdfToFlipbookPages } = await import('../../../services/pdfService');
         const pages = await convertPdfToFlipbookPages(file, prog => {
           setProgress(prog);
         });

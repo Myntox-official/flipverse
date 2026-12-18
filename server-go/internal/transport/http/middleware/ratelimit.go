@@ -2,16 +2,15 @@ package middleware
 
 import (
 	"log/slog"
-	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/platform/clerk"
 	"flipbook/server-go/internal/transport/http/httpx"
+	"flipbook/server-go/internal/util"
 )
 
 type rateBucket struct {
@@ -41,22 +40,7 @@ func clientKey(r *http.Request) string {
 	if id, ok := clerk.IdentityFromContext(r.Context()); ok {
 		return "u:" + id.ClerkUserID
 	}
-	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
-		if ip := net.ParseIP(cfIP); ip != nil {
-			return "ip:" + ip.String()
-		}
-	}
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		first, _, _ := strings.Cut(xff, ",")
-		if ip := net.ParseIP(strings.TrimSpace(first)); ip != nil {
-			return "ip:" + ip.String()
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return "ip:" + r.RemoteAddr
-	}
-	return "ip:" + host
+	return "ip:" + util.ClientIP(r)
 }
 
 // Middleware returns an http.Handler middleware enforcing the configured rate limit.

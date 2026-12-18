@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence } from 'motion/react';
+import { POPOVER_SPRING } from '../../lib/motion';
 import { Show, UserButton, useUser } from '@clerk/react';
 import {
   Sparkles,
@@ -156,8 +157,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       className={cn(
         'sticky top-0 z-40 w-full transition-all duration-200',
         isScrolled
-          ? 'bg-[#FFFFFF]/95 backdrop-blur-md border-b border-slate-200/90 shadow-[0_6px_24px_rgb(15,23,42,0.06)]'
-          : 'bg-[#FFFFFF]/88 backdrop-blur-md border-b border-slate-200/75',
+          ? 'bg-[#FFFFFF]/95 backdrop-blur-md border-b border-[#E2E8F0] shadow-card'
+          : 'bg-[#FFFFFF]/88 backdrop-blur-md border-b border-[#E2E8F0]/80',
         className
       )}
     >
@@ -197,14 +198,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {isHovered && !isActive && (
                       <motion.span
                         layoutId="flipverse-nav-hover"
-                        transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                        transition={POPOVER_SPRING}
                         className="absolute inset-0 rounded-lg bg-[#EDF1F5]"
                       />
                     )}
                     {isActive && (
                       <motion.span
                         layoutId="flipverse-nav-active"
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        transition={POPOVER_SPRING}
                         className="absolute inset-0 rounded-lg bg-[#EEF3FF] border border-[#D6E2FF]"
                       />
                     )}
@@ -236,7 +237,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onUploadClick}
-                className="inline-flex items-center gap-1.5 px-4 py-2 min-h-10 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] active:scale-[0.98] text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0 shadow-[0_6px_18px_rgba(1,69,242,0.24)] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] focus-visible:ring-offset-2"
+                className="inline-flex items-center gap-1.5 px-4 py-2 min-h-10 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] active:scale-[0.98] text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0 shadow-cta transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] focus-visible:ring-offset-2"
               >
                 <Upload className="w-3.5 h-3.5 shrink-0" />
                 <span>Upload PDF</span>
@@ -263,7 +264,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <span className="max-w-[140px] truncate font-bold">{displayName}</span>
                   <ChevronDown
                     className={cn(
-                      'w-3.5 h-3.5 text-[#64748B] transition-transform duration-150',
+                      'w-3.5 h-3.5 text-[#5A657D] transition-transform duration-150',
                       isUserMenuOpen && 'rotate-180 text-[#0145F2]'
                     )}
                   />
@@ -277,7 +278,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: 6, scale: 0.98 }}
                       transition={{ duration: 0.15, ease: 'easeOut' }}
-                      className="hidden lg:block absolute right-0 top-[calc(100%+10px)] w-64 rounded-lg bg-[#FFFFFF] border border-slate-200/90 shadow-[0_16px_40px_rgba(15,23,42,0.12)] p-2 z-50"
+                      className="hidden lg:block absolute right-0 top-[calc(100%+10px)] w-64 rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] shadow-popover p-2 z-50 origin-top-right"
                     >
                       <div className="px-3 py-2 mb-1 rounded-lg bg-[#EDF1F5] border border-slate-200/80">
                         <div className="text-xs font-extrabold text-[#0F172A] truncate">
@@ -417,7 +418,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       {link.id === '3d-book' && <Sparkles className="w-4 h-4 text-[#0145F2]" />}
                       <span>{link.label}</span>
                     </span>
-                    <ChevronRight className="w-4 h-4 text-[#64748B]" />
+                    <ChevronRight className="w-4 h-4 text-[#5A657D]" />
                   </button>
                 );
               })}
@@ -433,7 +434,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <LayoutDashboard className="w-4 h-4 text-[#0145F2]" />
                       <span>Workspace Dashboard</span>
                     </span>
-                    <ChevronRight className="w-4 h-4 text-[#64748B]" />
+                    <ChevronRight className="w-4 h-4 text-[#5A657D]" />
                   </button>
                   <button
                     type="button"
@@ -444,7 +445,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <CreditCard className="w-4 h-4 text-[#0145F2]" />
                       <span>Billing &amp; Plan</span>
                     </span>
-                    <ChevronRight className="w-4 h-4 text-[#64748B]" />
+                    <ChevronRight className="w-4 h-4 text-[#5A657D]" />
                   </button>
                   <button
                     type="button"
@@ -455,7 +456,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <ShieldCheck className="w-4 h-4 text-[#0145F2]" />
                       <span>{displayName}</span>
                     </span>
-                    <ChevronRight className="w-4 h-4 text-[#64748B]" />
+                    <ChevronRight className="w-4 h-4 text-[#5A657D]" />
                   </button>
                 </div>
               </Show>

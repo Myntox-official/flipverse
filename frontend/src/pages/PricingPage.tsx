@@ -10,6 +10,7 @@ import { Button } from '../components/ui/Button';
 import { Toggle } from '../components/ui/Toggle';
 import { PlanCard } from '../components/SaaS/PlanCard';
 import { PlanComparisonMatrix } from '../components/SaaS/PlanComparisonMatrix';
+import { PricingSkeleton } from '../components/ui/Skeletons';
 
 export interface PricingPageProps {
   onBack: () => void;
@@ -186,7 +187,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({
         </div>
 
         <div className="text-center space-y-3">
-          <span className="inline-block px-3.5 py-1 rounded-full bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] text-xs font-bold uppercase tracking-wider">
+          <span className="inline-block px-3.5 py-1 rounded-md bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] text-xs font-bold uppercase tracking-wider">
             Transparent SaaS Plans
           </span>
           <h1 className="font-display text-3xl sm:text-4xl lg:text-[42px] font-extrabold text-[#0F172A] tracking-tight">
@@ -213,9 +214,9 @@ export const PricingPage: React.FC<PricingPageProps> = ({
         </div>
 
         {(error || checkoutError) && (
-          <div className="bg-[#FFFFFF] border border-red-200 rounded-lg p-6 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-[#FFFFFF] border border-[#FECDD3] rounded-lg p-6 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-lg bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-[#FFF1F2] text-[#BE123C] flex items-center justify-center shrink-0">
                 <AlertCircle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
@@ -236,11 +237,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({
         )}
 
         {loading && plans.length === 0 ? (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {[1, 2, 3].map((n) => (
-              <div key={n} className="h-[480px] rounded-lg bg-[#FFFFFF] border border-[#DCE3EC] animate-pulse" />
-            ))}
-          </div>
+          <PricingSkeleton />
         ) : plans.length > 0 ? (
           <>
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch pt-2">

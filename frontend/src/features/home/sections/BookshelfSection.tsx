@@ -121,15 +121,16 @@ export const LiveShowcase: React.FC<BookshelfSectionProps> = ({
         </div>
 
         {isLoading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div role="status" aria-busy="true" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <span className="sr-only">Loading public showcase...</span>
             {[1, 2, 3, 4].map((n) => (
               <div
                 key={n}
-                className="rounded-lg bg-[#EDF1F5] border border-[#DCE3EC] p-4 space-y-4 animate-pulse"
+                className="rounded-lg bg-[#FFFFFF] border border-[#E2E8F0] p-4 space-y-4 shadow-card"
               >
-                <div className="aspect-[3/4] rounded-lg bg-[#DCE3EC]/60" />
-                <div className="h-4 w-3/4 rounded-lg bg-[#DCE3EC]/70" />
-                <div className="h-9 w-full rounded-lg bg-[#DCE3EC]/60" />
+                <div className="aspect-[3/4] rounded-lg fv-shimmer" />
+                <div className="h-4 w-3/4 rounded fv-shimmer" />
+                <div className="h-9 w-full rounded-lg fv-shimmer" />
               </div>
             ))}
           </div>

@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion } from 'motion/react';
 import {
   AlertCircle,
   ArrowRight,
@@ -94,7 +94,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               <button
                 type="button"
                 onClick={onPrimaryCtaClick}
-                className="min-h-11 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] active:bg-[#002CA3] active:scale-[0.98] text-[#FFFFFF] text-sm font-bold shadow-[0_8px_30px_rgb(15,23,42,0.08)] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDF1F5]"
+                className="min-h-11 inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] active:bg-[#002CA3] active:scale-[0.98] text-[#FFFFFF] text-sm font-bold shadow-cta transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDF1F5]"
               >
                 <span>Create a Flipbook</span>
                 <ArrowRight className="w-4 h-4" />
@@ -103,7 +103,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               <button
                 type="button"
                 onClick={handleExplore}
-                className="min-h-11 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#FFFFFF] hover:bg-[#EEF3FF] active:scale-[0.98] border border-slate-200/80 hover:border-[#0145F2]/40 text-[#0F172A] text-sm font-bold shadow-[0_8px_30px_rgb(15,23,42,0.05)] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDF1F5]"
+                className="min-h-11 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-[#FFFFFF] hover:bg-[#EEF3FF] active:scale-[0.98] border border-[#E2E8F0] hover:border-[#0145F2]/40 text-[#0F172A] text-sm font-bold shadow-card transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0145F2] focus-visible:ring-offset-2 focus-visible:ring-offset-[#EDF1F5]"
               >
                 <Compass className="w-4 h-4 text-[#0145F2]" />
                 <span>Explore Live Showcase</span>
@@ -132,7 +132,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             transition={{ duration: 0.5, delay: 0.08, ease: 'easeOut' }}
             className="lg:col-span-6"
           >
-            <div className="bg-[#FFFFFF] border border-slate-200/80 rounded-lg p-5 sm:p-6 shadow-[0_8px_30px_rgb(15,23,42,0.05)] space-y-5">
+            <div className="bg-[#FFFFFF] border border-slate-200/80 rounded-lg p-5 sm:p-6 shadow-card space-y-5">
               <HeroInteractivePreview featuredFlipbook={featuredFlipbook} />
 
               {isSignedIn && !canGenerate ? (
@@ -152,7 +152,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     <button
                       type="button"
                       onClick={onOpenPricing}
-                      className="min-h-11 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold transition"
+                      className="min-h-11 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold transition"
                     >
                       <span>View Plans &amp; Upgrade</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -169,7 +169,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 />
               )}
 
-              <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-[#64748B]">
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] text-[#5A657D]">
                 <ShieldCheck className="w-3.5 h-3.5 text-[#0145F2]" />
                 <span>Zero watermark on Standard &amp; Enterprise · Searchable vector text · Instant 3D preview</span>
               </div>

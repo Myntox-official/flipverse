@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,16 +37,19 @@ type PlatformHandler struct {
 	repo              *repository.FlipbookRepo
 	mediaVault        *MediaVaultHandler
 	httpClient        *http.Client
+	outboundClient    *http.Client
 	shareCookieSecret string
 
-	mu         sync.RWMutex
-	jobs       map[string]map[string]any
-	analytics  []map[string]any
-	shareLinks map[string]map[string]any
-	grants     map[string][]map[string]any
-	apiKeys    map[string]map[string]any
-	webhooks   map[string]map[string]any
-	domains    map[string]map[string]any
+	mu               sync.RWMutex
+	jobs             map[string]map[string]any
+	analytics        []map[string]any
+	shareLinks       map[string]map[string]any
+	grants           map[string][]map[string]any
+	apiKeys          map[string]map[string]any
+	webhooks         map[string]map[string]any
+	domains          map[string]map[string]any
+	passcodeMu       sync.Mutex
+	passcodeFailures map[string][]time.Time
 }
 
 // SetMediaVault attaches the optional MediaVaultHandler for resolving public share editor media URLs.
@@ -58,14 +62,13 @@ func NewPlatformHandler(cfg config.Config, txm *postgres.TxManager, repo *reposi
 	shareSecret := util.RandomHex(32)
 	if cfg.ShareCookieSecret != "" {
 		shareSecret = util.HMACSignBase64URL("share-cookie-v1", cfg.ShareCookieSecret)
-	} else if cfg.ClerkSecretKey != "" {
-		shareSecret = util.HMACSignBase64URL("share-cookie-v1", cfg.ClerkSecretKey)
 	}
 	return &PlatformHandler{
 		cfg:               cfg,
 		txm:               txm,
 		repo:              repo,
 		httpClient:        util.SharedHTTPClient(10 * time.Second),
+		outboundClient:    util.SafeOutboundHTTPClient(10*time.Second, cfg.Env == "production"),
 		shareCookieSecret: shareSecret,
 		jobs:              make(map[string]map[string]any),
 		shareLinks:        make(map[string]map[string]any),
@@ -73,6 +76,7 @@ func NewPlatformHandler(cfg config.Config, txm *postgres.TxManager, repo *reposi
 		apiKeys:           make(map[string]map[string]any),
 		webhooks:          make(map[string]map[string]any),
 		domains:           make(map[string]map[string]any),
+		passcodeFailures:  make(map[string][]time.Time),
 	}
 }
 
@@ -155,6 +159,13 @@ func (h *PlatformHandler) PostAnalyticsIngest(w http.ResponseWriter, r *http.Req
 	if body.Device == "" {
 		body.Device = "desktop"
 	}
+	if _, authed := clerk.IdentityFromContext(r.Context()); !authed && h.repo != nil {
+		if fb, fErr := h.repo.GetByIDOrSlug(r.Context(), body.FlipbookID); fErr == nil {
+			if fb.Visibility == "private" || fb.PublishStatus == "draft" {
+				return apperr.NotFound("Flipbook not found.")
+			}
+		}
+	}
 	evt := map[string]any{
 		"id": util.NewUUIDv4(), "flipbookId": body.FlipbookID, "event": body.Event,
 		"pageNumber": body.PageNumber, "device": body.Device, "timestamp": time.Now().UTC().Format(time.RFC3339Nano),
@@ -171,6 +182,13 @@ func (h *PlatformHandler) PostAnalyticsIngest(w http.ResponseWriter, r *http.Req
 }
 
 func (h *PlatformHandler) PostAnalyticsFlush(w http.ResponseWriter, r *http.Request) error {
+	id, err := clerk.RequireIdentity(r)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(h.cfg.AdminUserIDs, id.ClerkUserID) {
+		return apperr.Forbidden(apperr.CodeForbidden, "Admin privileges required to flush analytics batches.")
+	}
 	h.mu.Lock()
 	batchItems := h.analytics
 	h.analytics = nil
@@ -215,6 +233,9 @@ func (h *PlatformHandler) PostAISummary(w http.ResponseWriter, r *http.Request) 
 	if fb.Visibility != "public" && fb.UserID != id.ClerkUserID {
 		return apperr.NotFound("Flipbook not found.")
 	}
+	if !fb.AllowAIAssistant && fb.UserID != id.ClerkUserID {
+		return apperr.Forbidden(apperr.CodeForbidden, "AI assistant is disabled for this publication.")
+	}
 	if h.cfg.CloudflareAccountID != "" && h.cfg.CloudflareAPIToken != "" {
 		if raw, err := h.callWorkersAI(r, []map[string]string{
 			{"role": "system", "content": `Respond ONLY with valid JSON: {"summary":"...","keyTakeaways":["..."],"readingTimeMinutes":2}`},
@@ -244,11 +265,19 @@ func (h *PlatformHandler) PostAIChat(w http.ResponseWriter, r *http.Request) err
 	if fb.Visibility != "public" && fb.UserID != id.ClerkUserID {
 		return apperr.NotFound("Flipbook not found.")
 	}
+	if !fb.AllowAIAssistant && fb.UserID != id.ClerkUserID {
+		return apperr.Forbidden(apperr.CodeForbidden, "AI assistant is disabled for this publication.")
+	}
 	body, err := httpx.DecodeJSON[struct {
 		Question string `json:"question"`
 	}](w, r, h.cfg.MaxBodyBytes, false)
 	if err != nil || strings.TrimSpace(body.Question) == "" {
 		return apperr.BadRequest("question is required.")
+	}
+	if len([]rune(strings.TrimSpace(body.Question))) > 1000 {
+		return apperr.Validation("Question must not exceed 1000 characters.", apperr.FieldError{
+			Field: "question", Code: "OUT_OF_RANGE", Message: "maximum 1000 characters",
+		})
 	}
 	if h.cfg.CloudflareAccountID != "" && h.cfg.CloudflareAPIToken != "" {
 		if ans, err := h.callWorkersAI(r, []map[string]string{
@@ -315,6 +344,9 @@ func (h *PlatformHandler) PostEnqueue(w http.ResponseWriter, r *http.Request) er
 		"r2SourceKey": body.R2SourceKey, "status": "queued", "progress": 5, "createdAt": now, "updatedAt": now,
 	}
 	h.mu.Lock()
+	if len(h.jobs) >= 4096 {
+		clear(h.jobs)
+	}
 	h.jobs[job["id"].(string)] = job
 	h.mu.Unlock()
 	if h.cfg.WorkerEnqueueURL != "" {
@@ -327,7 +359,7 @@ func (h *PlatformHandler) PostEnqueue(w http.ResponseWriter, r *http.Request) er
 		if h.cfg.WorkerSharedSecret != "" {
 			req.Header.Set("x-worker-secret", h.cfg.WorkerSharedSecret)
 		}
-		resp, doErr := h.httpClient.Do(req)
+		resp, doErr := h.outboundClient.Do(req)
 		if doErr != nil {
 			return apperr.New(http.StatusBadGateway, apperr.CodeServiceUnavailable, "Failed to enqueue conversion job.")
 		}
@@ -467,7 +499,7 @@ func (h *PlatformHandler) resolveSharePlanAndRole(ctx context.Context, userID st
 		 FROM public.profiles WHERE id = $1 LIMIT 1`, userID,
 	).Scan(&planStr, &roleStr, &isSuspended)
 	if err != nil {
-		return domain.PlanEnterprise, nil
+		return "", apperr.Forbidden(apperr.CodeForbidden, "Account profile could not be verified.")
 	}
 	if isSuspended {
 		return "", apperr.Forbidden(apperr.CodeAccountSuspended, "Account is suspended.")
@@ -589,8 +621,37 @@ func (h *PlatformHandler) UnlockShare(w http.ResponseWriter, r *http.Request) er
 		cand = body.Password
 	}
 	expectedHash, _ := link["passcodeHash"].(string)
-	if hasPass, _ := link["hasPasscode"].(bool); hasPass && !util.VerifyPasscode(cand, expectedHash) {
-		return apperr.Unauthorized("Invalid passcode.")
+	if hasPass, _ := link["hasPasscode"].(bool); hasPass {
+		rateKey := util.ClientIP(r) + "|" + tok
+		cutoff := time.Now().UTC().Add(-15 * time.Minute)
+		h.passcodeMu.Lock()
+		list := h.passcodeFailures[rateKey]
+		kept := list[:0]
+		for _, ts := range list {
+			if ts.After(cutoff) {
+				kept = append(kept, ts)
+			}
+		}
+		if len(kept) >= 5 {
+			h.passcodeFailures[rateKey] = kept
+			h.passcodeMu.Unlock()
+			return apperr.RateLimited(900, "Too many failed passcode attempts. Please wait 15 minutes and try again.")
+		}
+		h.passcodeFailures[rateKey] = kept
+		h.passcodeMu.Unlock()
+
+		if !util.VerifyPasscode(cand, expectedHash) {
+			h.passcodeMu.Lock()
+			if len(h.passcodeFailures) >= 4096 {
+				clear(h.passcodeFailures)
+			}
+			h.passcodeFailures[rateKey] = append(h.passcodeFailures[rateKey], time.Now().UTC())
+			h.passcodeMu.Unlock()
+			return apperr.Unauthorized("Invalid passcode.")
+		}
+		h.passcodeMu.Lock()
+		delete(h.passcodeFailures, rateKey)
+		h.passcodeMu.Unlock()
 	}
 	fid, _ := link["flipbookId"].(string)
 	sameSite := http.SameSiteLaxMode

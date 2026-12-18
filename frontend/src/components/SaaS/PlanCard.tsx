@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion, useReducedMotion } from 'motion/react';
+import { ICON_SPRING } from '../../lib/motion';
 import { BookOpen, Check, HardDrive, Share2, Sparkles, X } from 'lucide-react';
 import type { PlanFeatureDisplay } from '../../features/home/data/pricing.data';
 import { cn } from '../../utils/cn';
@@ -62,7 +63,7 @@ export const PlanCard: React.FC<PlanCardProps> = ({
       transition={
         prefersReducedMotion
           ? { duration: 0.1 }
-          : { type: 'spring', stiffness: 340, damping: 28, mass: 0.8 }
+          : ICON_SPRING
       }
       className={cn(
         'bg-[#FFFFFF] rounded-lg p-5 sm:p-6 flex flex-col justify-between transition-colors',
@@ -77,22 +78,22 @@ export const PlanCard: React.FC<PlanCardProps> = ({
         {/* Non-overlapping inline badge strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 min-h-[26px] mb-3">
           {isPopular ? (
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#0145F2] text-[#FFFFFF] text-[10px] font-bold uppercase tracking-wider">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#0145F2] text-[#FFFFFF] text-[10px] font-bold uppercase tracking-wider">
               <Sparkles className="w-3 h-3" strokeWidth={1.75} />
               {plan.badgeText || 'Most Popular'}
             </span>
           ) : (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F8FAFC] border border-[#DCE3EC] text-[#475569] text-[10px] font-semibold uppercase tracking-wider">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#F8FAFC] border border-[#DCE3EC] text-[#475569] text-[10px] font-semibold uppercase tracking-wider">
               {roleSummary}
             </span>
           )}
 
           {isCurrent ? (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] text-[10px] font-bold uppercase tracking-wider">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#EEF3FF] border border-[#D6E2FF] text-[#0145F2] text-[10px] font-bold uppercase tracking-wider">
               Current{currentRole ? ` · ${currentRole}` : ''}
             </span>
           ) : isPopular ? (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#F8FAFC] border border-[#DCE3EC] text-[#475569] text-[10px] font-semibold uppercase tracking-wider">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#F8FAFC] border border-[#DCE3EC] text-[#475569] text-[10px] font-semibold uppercase tracking-wider">
               {roleSummary}
             </span>
           ) : null}
@@ -114,7 +115,7 @@ export const PlanCard: React.FC<PlanCardProps> = ({
           </motion.span>
           <span className="text-xs text-[#5A657D] font-medium">/ month</span>
           {isAnnual && annualSavingsInr > 0 && (
-            <span className="ml-1 inline-flex items-center px-2 py-0.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#059669] text-[10px] font-bold tabular-nums">
+            <span className="ml-1 inline-flex items-center px-2 py-0.5 rounded-md bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857] text-[10px] font-bold tabular-nums">
               Save ₹{annualSavingsInr.toLocaleString('en-IN')}/yr
             </span>
           )}
@@ -160,11 +161,11 @@ export const PlanCard: React.FC<PlanCardProps> = ({
             <li key={feat.key} className="flex items-start gap-2.5">
               {feat.included ? (
                 <span className="mt-0.5 w-4 h-4 rounded-full bg-[#EEF3FF] text-[#0145F2] flex items-center justify-center shrink-0">
-                  <Check className="w-3 h-3" strokeWidth={2.25} />
+                  <Check className="w-3 h-3" strokeWidth={1.75} />
                 </span>
               ) : (
                 <span className="mt-0.5 w-4 h-4 rounded-full bg-[#F8FAFC] border border-[#E2E8F0] text-[#94A3B8] flex items-center justify-center shrink-0">
-                  <X className="w-2.5 h-2.5" strokeWidth={2} />
+                  <X className="w-2.5 h-2.5" strokeWidth={1.75} />
                 </span>
               )}
               <div className="min-w-0">

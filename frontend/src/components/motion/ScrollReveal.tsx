@@ -12,10 +12,10 @@ export interface ScrollRevealProps {
 }
 
 const HIDDEN_OFFSET: Record<NonNullable<ScrollRevealProps['direction']>, string> = {
-  up: 'translate-y-5 scale-[0.985]',
-  down: '-translate-y-5 scale-[0.985]',
-  left: 'translate-x-5 scale-[0.985]',
-  right: '-translate-x-5 scale-[0.985]',
+  up: 'translate-y-3 scale-[0.99]',
+  down: '-translate-y-3 scale-[0.99]',
+  left: 'translate-x-3 scale-[0.99]',
+  right: '-translate-x-3 scale-[0.99]',
   none: 'scale-[0.99]'
 };
 
@@ -23,7 +23,7 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
   children,
   direction = 'up',
   delayMs = 0,
-  durationMs = 640,
+  durationMs = 520,
   once = true,
   threshold = 0.08,
   className
@@ -39,24 +39,32 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onMotionChange = (evt: MediaQueryListEvent) => {
+      setReducedMotion(evt.matches);
+      if (evt.matches) {
+        setVisible(true);
+        setSettled(true);
+      }
+    };
+    mq.addEventListener('change', onMotionChange);
     if (mq.matches) {
       setReducedMotion(true);
       setVisible(true);
       setSettled(true);
-      return;
+      return () => mq.removeEventListener('change', onMotionChange);
     }
 
     const el = ref.current;
     if (!el || typeof IntersectionObserver === 'undefined') {
       setVisible(true);
       setSettled(true);
-      return;
+      return () => mq.removeEventListener('change', onMotionChange);
     }
 
     const rect = el.getBoundingClientRect();
     if (rect.top <= window.innerHeight * 0.94) {
       setVisible(true);
-      if (once) return;
+      if (once) return () => mq.removeEventListener('change', onMotionChange);
     }
 
     const observer = new IntersectionObserver(
@@ -75,7 +83,10 @@ export const ScrollReveal: React.FC<ScrollRevealProps> = ({
     );
 
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      mq.removeEventListener('change', onMotionChange);
+    };
   }, [once, threshold]);
 
   if (reducedMotion) {

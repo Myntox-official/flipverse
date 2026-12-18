@@ -17,6 +17,7 @@ import { useRazorpayCheckout } from '../hooks/useRazorpayCheckout';
 import type { BillingInterval, BillingOverviewResponse } from '../types/auth.types';
 import type { PlanTier } from '../types';
 import { Button } from '../components/ui/Button';
+import { BillingSkeleton } from '../components/ui/Skeletons';
 
 export interface BillingPageProps {
   onBackToDashboard: () => void;
@@ -151,7 +152,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
   return (
     <div className="min-h-screen bg-[#EDF1F5] py-8 px-4 sm:px-6 lg:px-10">
       <div className="max-w-6xl mx-auto space-y-6">
-        <div className="bg-[#FFFFFF] border border-slate-200/80 rounded-lg p-5 shadow-[0_8px_30px_rgb(15,23,42,0.04)] flex flex-wrap items-center justify-between gap-4">
+        <div className="bg-[#FFFFFF] border border-slate-200/80 rounded-lg p-5 shadow-card flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -189,9 +190,9 @@ export const BillingPage: React.FC<BillingPageProps> = ({
         </div>
 
         {error && (
-          <div className="bg-[#FFFFFF] border border-red-200 rounded-lg p-6 shadow-[0_8px_30px_rgb(15,23,42,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="bg-[#FFFFFF] border border-[#FECDD3] rounded-lg p-6 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-lg bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-[#FFF1F2] text-[#BE123C] flex items-center justify-center shrink-0">
                 <AlertCircle className="w-5 h-5" />
               </div>
               <div className="space-y-1">
@@ -221,17 +222,14 @@ export const BillingPage: React.FC<BillingPageProps> = ({
         )}
 
         {loading && !overview ? (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 h-64 rounded-lg bg-[#FFFFFF] border border-slate-200/80 animate-pulse" />
-            <div className="h-64 rounded-lg bg-[#FFFFFF] border border-slate-200/80 animate-pulse" />
-          </div>
+          <BillingSkeleton />
         ) : overview ? (
           <>
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2 bg-[#FFFFFF] rounded-lg border border-slate-200/80 p-6 shadow-[0_8px_30px_rgb(15,23,42,0.04)] space-y-5">
+              <div className="lg:col-span-2 bg-[#FFFFFF] rounded-lg border border-slate-200/80 p-6 shadow-card space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#5A657D]">
                       Current Subscription
                     </span>
                     <div className="flex flex-wrap items-center gap-2.5 mt-1.5">
@@ -274,20 +272,20 @@ export const BillingPage: React.FC<BillingPageProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-200/80">
                   <div className="rounded-lg bg-[#EDF1F5]/70 border border-slate-200/80 p-3.5">
-                    <span className="text-[11px] text-[#64748B] font-semibold block">Billing Cycle</span>
+                    <span className="text-[11px] text-[#5A657D] font-semibold block">Billing Cycle</span>
                     <span className="text-sm font-bold text-[#0F172A] capitalize mt-0.5 block">
                       {overview.plan === 'free' ? 'Free Forever' : overview.billingCycle}
                     </span>
                   </div>
                   <div className="rounded-lg bg-[#EDF1F5]/70 border border-slate-200/80 p-3.5">
-                    <span className="text-[11px] text-[#64748B] font-semibold block">Current Period Ends</span>
+                    <span className="text-[11px] text-[#5A657D] font-semibold block">Current Period Ends</span>
                     <span className="text-sm font-bold text-[#0F172A] flex items-center gap-1.5 mt-0.5 tabular-nums">
                       <Calendar className="w-3.5 h-3.5 text-[#0145F2] shrink-0" />
                       {formatDate(overview.currentEnd)}
                     </span>
                   </div>
                   <div className="rounded-lg bg-[#EDF1F5]/70 border border-slate-200/80 p-3.5">
-                    <span className="text-[11px] text-[#64748B] font-semibold block">Renewal</span>
+                    <span className="text-[11px] text-[#5A657D] font-semibold block">Renewal</span>
                     <span className="text-sm font-bold text-[#0F172A] mt-0.5 block">
                       {overview.cancelAtCycleEnd
                         ? 'Cancels at cycle end'
@@ -318,7 +316,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                 )}
               </div>
 
-              <div className="bg-[#FFFFFF] rounded-lg border border-slate-200/80 p-6 shadow-[0_8px_30px_rgb(15,23,42,0.04)] space-y-4">
+              <div className="bg-[#FFFFFF] rounded-lg border border-slate-200/80 p-6 shadow-card space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-extrabold text-[#0F172A]">Live Quota Usage</h3>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#0145F2] bg-[#EEF3FF] px-2 py-0.5 rounded-lg">
@@ -371,10 +369,10 @@ export const BillingPage: React.FC<BillingPageProps> = ({
               </div>
             </div>
 
-            <div className="bg-[#FFFFFF] rounded-lg border border-slate-200/80 p-6 shadow-[0_8px_30px_rgb(15,23,42,0.04)] space-y-4">
+            <div className="bg-[#FFFFFF] rounded-lg border border-slate-200/80 p-6 shadow-card space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-extrabold text-[#0F172A]">Payment &amp; Invoice History</h3>
-                <span className="text-xs font-semibold text-[#64748B] tabular-nums">
+                <span className="text-xs font-semibold text-[#5A657D] tabular-nums">
                   {overview.payments.length} record{overview.payments.length === 1 ? '' : 's'}
                 </span>
               </div>
@@ -386,7 +384,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-slate-200/80 text-[#64748B]">
+                      <tr className="border-b border-slate-200/80 text-[#5A657D]">
                         <th className="py-2.5 pr-4 font-bold uppercase tracking-wider text-[11px]">Date</th>
                         <th className="py-2.5 pr-4 font-bold uppercase tracking-wider text-[11px]">Payment ID</th>
                         <th className="py-2.5 pr-4 font-bold uppercase tracking-wider text-[11px]">Method</th>
@@ -408,7 +406,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                               className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase ${
                                 p.status === 'captured' || p.status === 'paid'
                                   ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-red-50 text-red-700'
+                                  : 'bg-[#FFF1F2] text-[#BE123C]'
                               }`}
                             >
                               {p.status}

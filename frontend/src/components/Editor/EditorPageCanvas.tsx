@@ -35,10 +35,10 @@ function clamp(val: number, min: number, max: number): number {
 const INTERACTION_COLORS: Record<InteractionType, string> = {
   link: 'border-[#0145F2] bg-[#0145F2]/15 text-[#0145F2]',
   image: 'border-emerald-500 bg-emerald-500/15 text-emerald-700',
-  text: 'border-violet-500 bg-violet-500/15 text-violet-700',
+  text: 'border-slate-600 bg-slate-600/15 text-slate-700',
   video: 'border-rose-500 bg-rose-500/15 text-rose-700',
   audio: 'border-amber-500 bg-amber-500/15 text-amber-700',
-  web: 'border-indigo-500 bg-indigo-500/15 text-indigo-700'
+  web: 'border-sky-600 bg-sky-600/15 text-sky-700'
 };
 
 const INTERACTION_LABELS: Record<InteractionType, string> = {
@@ -457,7 +457,7 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
           <div className="w-9 h-9 rounded-lg bg-[#E0E8FF] flex items-center justify-center text-[#0145F2] mb-2">
             <BookOpen className="w-4 h-4" />
           </div>
-          <span className="text-[11px] font-bold text-[#64748B] uppercase tracking-wider truncate max-w-[150px]">
+          <span className="text-[11px] font-bold text-[#5A657D] uppercase tracking-wider truncate max-w-[150px]">
             {styleConfig.titleCard.title || 'End Cover'}
           </span>
         </div>
@@ -500,7 +500,7 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
         }`}
       >
         {page.isBlank ? (
-          <div className="w-full h-full flex items-center justify-center bg-white text-[#64748B]">
+          <div className="w-full h-full flex items-center justify-center bg-white text-[#5A657D]">
             <span className="text-xs font-semibold">{page.label || `Blank Page ${pageNum}`}</span>
           </div>
         ) : imgUrl ? (
@@ -544,7 +544,7 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
                     : 'hover:shadow-md'
                 }`}
               >
-                <span className="text-[9px] font-extrabold leading-none px-1 py-0.5 rounded bg-white/90 shadow-xs select-none truncate max-w-full">
+                <span className="text-[9px] font-extrabold leading-none px-1 py-0.5 rounded bg-white/90 shadow-sm select-none truncate max-w-full">
                   {INTERACTION_LABELS[interaction.type]}
                   {String(interaction.payload?.label ?? interaction.payload?.title ?? '').trim()
                     ? ` · ${String(interaction.payload?.label ?? interaction.payload?.title)}`
@@ -610,7 +610,7 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
                   : 'hover:shadow-md'
               }`}
             >
-              <span className="text-[9px] font-extrabold leading-none px-1 py-0.5 rounded bg-white/90 shadow-xs select-none truncate max-w-full">
+              <span className="text-[9px] font-extrabold leading-none px-1 py-0.5 rounded bg-white/90 shadow-sm select-none truncate max-w-full">
                 {INTERACTION_LABELS[interaction.type]}
                 {String(interaction.payload?.label ?? interaction.payload?.title ?? '').trim()
                   ? ` · ${String(interaction.payload?.label ?? interaction.payload?.title)}`
@@ -663,7 +663,7 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
           <div
             className={`px-3.5 py-2 rounded-lg max-w-sm ${
               styleConfig.titleCard.showCardBackground
-                ? 'bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xs'
+                ? 'bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-sm'
                 : ''
             }`}
           >
@@ -681,7 +681,7 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
 
       {styleConfig.logo.enabled && styleConfig.logo.imageUrl && (
         <div className={`pointer-events-none absolute z-20 ${logoPositionClass}`}>
-          <div className="rounded-lg bg-white/90 p-1.5 border border-slate-200/90 shadow-xs">
+          <div className="rounded-lg bg-white/90 p-1.5 border border-slate-200/90 shadow-sm">
             <img
               src={styleConfig.logo.imageUrl}
               alt="Brand logo preview"
@@ -802,7 +802,7 @@ export const EditorPageCanvas: React.FC<EditorPageCanvasProps> = ({
         )}
       </div>
 
-      <div className="relative z-10 mt-3 px-2.5 py-0.5 rounded-lg bg-white/85 border border-slate-200/80 text-[11px] font-semibold text-[#475569] tabular-nums shadow-xs">
+      <div className="relative z-10 mt-3 px-2.5 py-0.5 rounded-lg bg-white/85 border border-slate-200/80 text-[11px] font-semibold text-[#475569] tabular-nums shadow-sm">
         {isSinglePage
           ? pageLabel
           : `Pages ${displayLeft}${displayRight ? `–${displayRight}` : ''} of ${pageManifest.length} (Editing Page ${currentPageIndex + 1})`}

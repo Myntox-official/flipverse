@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { POPOVER_SPRING } from '../../lib/motion';
 import { BookOpen, Code2, Folder, Layers, Link2, QrCode, Share2, X } from 'lucide-react';
 import { notify } from '../feedback/notify';
 import { useConfirm } from '../feedback/ConfirmDialogProvider';
@@ -246,9 +247,9 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
             transition={
               prefersReduced
                 ? { duration: 0.1 }
-                : { type: 'spring', stiffness: 380, damping: 28 }
+                : POPOVER_SPRING
             }
-            className="w-full max-w-[780px] max-h-[88vh] flex flex-col rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] overflow-hidden"
+            className="w-full max-w-[780px] max-h-[88vh] flex flex-col rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] shadow-modal overflow-hidden"
           >
             {/* Refined 2-Line Header */}
             <div className="shrink-0 px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4">
@@ -269,23 +270,23 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
                     {effectiveTarget.title}
                   </h2>
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#475569]">
-                    <span className="font-semibold text-[#64748B]">{resourceTypeLabel}</span>
+                    <span className="font-semibold text-[#5A657D]">{resourceTypeLabel}</span>
                     {effectiveTarget.type === 'chapter' &&
                       effectiveTarget.chapterStartPage &&
                       effectiveTarget.chapterEndPage && (
-                        <span className="tabular-nums text-[#64748B]">
+                        <span className="tabular-nums text-[#5A657D]">
                           · Pages {effectiveTarget.chapterStartPage}–{effectiveTarget.chapterEndPage}
                         </span>
                       )}
                     {effectiveTarget.status && (
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${statusMeta.badge}`}
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-bold ${statusMeta.badge}`}
                       >
                         <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dot}`} />
                         {statusMeta.label}
                       </span>
                     )}
-                    <span className="tabular-nums text-[#64748B]">
+                    <span className="tabular-nums text-[#5A657D]">
                       · {links.length} {links.length === 1 ? 'active link' : 'active links'}
                     </span>
                   </div>
@@ -294,23 +295,23 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
 
               <div className="flex items-center gap-2 shrink-0">
                 {isEnterprise ? (
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                  <span className="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 text-[11px] font-bold">
                     Unlimited
                   </span>
                 ) : isFreePlan ? (
                   <button
                     type="button"
                     onClick={onOpenPricing}
-                    className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-[#EEF3FF] text-slate-600 hover:text-[#0145F2] text-[11px] font-bold transition"
+                    className="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-[#EEF3FF] text-slate-600 hover:text-[#0145F2] text-[11px] font-bold transition"
                   >
                     Upgrade
                   </button>
                 ) : (
                   <span
                     title={quotaResetTitle}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold tabular-nums ${
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold tabular-nums ${
                       atQuotaLimit
-                        ? 'bg-rose-50 text-[#E11D48]'
+                        ? 'bg-[#FFF1F2] text-[#BE123C]'
                         : 'bg-[#EEF3FF] text-[#0145F2]'
                     }`}
                   >
@@ -321,7 +322,7 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
                   type="button"
                   onClick={onClose}
                   aria-label="Close share dialog"
-                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition"
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-[#5A657D] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -346,8 +347,8 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
                       {active && (
                         <motion.span
                           layoutId={prefersReduced ? undefined : 'share-studio-active-tab'}
-                          transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-                          className="absolute inset-0 rounded-md bg-[#FFFFFF] shadow-xs"
+                          transition={POPOVER_SPRING}
+                          className="absolute inset-0 rounded-md bg-[#FFFFFF] shadow-sm"
                           aria-hidden="true"
                         />
                       )}

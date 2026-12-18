@@ -46,7 +46,7 @@ export const EmbedTab: React.FC<EmbedTabProps> = ({
   const iframeCode = useMemo(() => {
     if (!embedUrl) return '';
     const p = SIZE_PRESETS.find((s) => s.id === preset) ?? SIZE_PRESETS[0];
-    return `<iframe src="${embedUrl}" title="${target.title.replace(/"/g, '&quot;')}" width="${p.w}" height="${p.h}" style="border:0;border-radius:10px;${p.style}" allow="fullscreen" loading="lazy" referrerpolicy="no-referrer"></iframe>`;
+    return `<iframe src="${embedUrl}" title="${target.title.replace(/"/g, '&quot;')}" width="${p.w}" height="${p.h}" style="border:0;border-radius:6px;${p.style}" allow="fullscreen" loading="lazy" referrerpolicy="no-referrer"></iframe>`;
   }, [embedUrl, preset, target.title]);
 
   if (target.status === 'draft') {
@@ -73,7 +73,7 @@ export const EmbedTab: React.FC<EmbedTabProps> = ({
           type="button"
           onClick={() => void onQuickCreate()}
           disabled={creating}
-          className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold transition"
+          className="px-4 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold transition"
         >
           {creating ? 'Generating…' : 'Create Embeddable Link'}
         </button>
@@ -115,7 +115,7 @@ export const EmbedTab: React.FC<EmbedTabProps> = ({
       <div className="p-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] flex items-center justify-between gap-3">
         <div>
           <p className="text-xs font-bold text-[#0F172A]">Allow iframe embedding</p>
-          <p className="text-[11px] text-[#64748B]">
+          <p className="text-[11px] text-[#5A657D]">
             Emits <code className="font-mono">Content-Security-Policy: frame-ancestors</code> headers cleanly.
           </p>
         </div>
@@ -154,7 +154,7 @@ export const EmbedTab: React.FC<EmbedTabProps> = ({
                 type="button"
                 {...bindParent}
                 onClick={() => void handleCopyEmbed()}
-                className="px-3.5 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0037C8] text-[#FFFFFF] text-xs font-bold inline-flex items-center gap-1.5 transition"
+                className="px-3.5 py-2 rounded-lg bg-[#0145F2] hover:bg-[#0035C0] text-[#FFFFFF] text-xs font-bold inline-flex items-center gap-1.5 transition"
               >
                 {copied ? <AnimatedCheckIcon ref={iconRef} size={14} active /> : <AnimatedLinkIcon ref={iconRef} size={14} />}
                 <span>{copied ? 'Copied Embed Code' : 'Copy Embed Code'}</span>

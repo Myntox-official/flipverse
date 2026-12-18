@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"slices"
 
 	"flipbook/server-go/internal/apperr"
 	"flipbook/server-go/internal/config"
@@ -60,6 +61,9 @@ func (h *WorkspaceHandler) ProvisionBilling(w http.ResponseWriter, r *http.Reque
 	req, err := httpx.DecodeAndValidate[dto.ProvisionBillingRequest](w, r, h.cfg.MaxBodyBytes)
 	if err != nil {
 		return err
+	}
+	if !slices.Contains(h.cfg.AdminUserIDs, id.ClerkUserID) {
+		return apperr.Forbidden(apperr.CodeForbidden, "Direct plan provisioning requires admin privileges or verified payment settlement.")
 	}
 	ws, created, err := h.wsSvc.ProvisionBilling(r.Context(), id, req.Plan, req.OrganizationName, req.SeatLimit, req.SubscriptionStatus, req.WorkspaceID)
 	if err != nil {

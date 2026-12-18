@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
+import { DRAWER_SPRING, POPOVER_SPRING } from '../../lib/motion';
 import {
   ArrowLeft, Palette, SlidersHorizontal, Layers, ExternalLink,
   AlertCircle, ChevronLeft, ChevronRight, ZoomIn, ZoomOut,
@@ -494,8 +495,8 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 {active && (
                   <motion.span
                     layoutId="editor-sidebar-tab-pill"
-                    transition={{ type: 'spring', stiffness: 460, damping: 32 }}
-                    className="absolute inset-0 rounded-lg bg-[#FFFFFF] border border-[#D6E2FF] shadow-xs"
+                    transition={POPOVER_SPRING}
+                    className="absolute inset-0 rounded-lg bg-[#FFFFFF] border border-[#D6E2FF] shadow-sm"
                   />
                 )}
                 <span className="relative z-10 flex items-center gap-1.5">
@@ -556,7 +557,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 type="button"
                 onClick={() => void handleAddCustomDomain()}
                 disabled={isDomainLoading || !customDomainInput.trim()}
-                className="px-3 py-1.5 text-xs font-bold bg-[#0145F2] hover:bg-[#0037C8] disabled:opacity-50 text-white rounded-lg transition-all active:scale-95"
+                className="px-3 py-1.5 text-xs font-bold bg-[#0145F2] hover:bg-[#0035C0] disabled:opacity-50 text-white rounded-lg transition-all active:scale-95"
               >
                 {isDomainLoading ? '…' : 'Connect'}
               </button>
@@ -589,7 +590,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                     type="button"
                     onClick={() => void handleRemoveCustomDomain()}
                     disabled={isDomainLoading}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#DC2626] hover:underline"
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#BE123C] hover:underline"
                   >
                     <Trash2 size={10} />
                     <span>Disconnect</span>
@@ -608,7 +609,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
               type="button"
               onClick={() => void handleSyncToR2()}
               disabled={isSyncingR2}
-              className="text-xs font-bold text-[#0145F2] hover:text-[#0037C8] hover:underline disabled:opacity-50 inline-flex items-center gap-1 active:scale-95 transition-all"
+              className="text-xs font-bold text-[#0145F2] hover:text-[#0035C0] hover:underline disabled:opacity-50 inline-flex items-center gap-1 active:scale-95 transition-all"
             >
               <Cloud size={12} className={isSyncingR2 ? 'animate-bounce' : ''} />
               <span>{isSyncingR2 ? 'Syncing…' : 'Sync Pages'}</span>
@@ -622,7 +623,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
 
   return (
     <div className="flex flex-col h-screen bg-[#EDF1F5] overflow-hidden">
-      <header className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.03)] flex-shrink-0 z-30">
+      <header className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] shadow-card flex-shrink-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -646,7 +647,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
             {storeFlipbook?.title || initialFlipbook.title}
           </span>
           {fetchError && (
-            <span className="text-xs text-amber-600 flex items-center gap-1 font-semibold">
+            <span className="text-xs text-[#B45309] flex items-center gap-1 font-semibold">
               <AlertCircle size={12} />
               Offline mode
             </span>
@@ -699,7 +700,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 initial={{ opacity: 0, y: 2 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -2 }}
-                className="text-xs font-semibold text-[#DC2626] hover:text-rose-700 flex items-center gap-1.5 px-2"
+                className="text-xs font-semibold text-[#BE123C] hover:text-[#9F1239] flex items-center gap-1.5 px-2"
               >
                 <AlertCircle size={13} />
                 <span>Save failed — Retry</span>
@@ -721,7 +722,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 initial={{ opacity: 0, y: 2 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -2 }}
-                className="text-xs font-semibold text-emerald-600 flex items-center gap-1.5 px-2"
+                className="text-xs font-semibold text-[#047857] flex items-center gap-1.5 px-2"
               >
                 <AnimatedCheckIcon size={14} active />
                 <span className="hidden sm:inline">Saved</span>
@@ -735,7 +736,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
               onClick={() => void handleTogglePreviewMode('edit')}
               aria-pressed={studioMode === 'edit'}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold transition-all ${
-                studioMode === 'edit' ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#475569] hover:text-[#0F172A]'
+                studioMode === 'edit' ? 'bg-white text-[#0145F2] shadow-sm' : 'text-[#475569] hover:text-[#0F172A]'
               }`}
             >
               <AnimatedPenLineIcon size={13} />
@@ -746,7 +747,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
               onClick={() => void handleTogglePreviewMode('preview')}
               aria-pressed={studioMode === 'preview'}
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold transition-all ${
-                studioMode === 'preview' ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#475569] hover:text-[#0F172A]'
+                studioMode === 'preview' ? 'bg-white text-[#0145F2] shadow-sm' : 'text-[#475569] hover:text-[#0F172A]'
               }`}
             >
               <AnimatedEyeIcon size={13} />
@@ -778,7 +779,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
             type="button"
             onClick={() => void handleSaveNow()}
             disabled={saveStatus.isSaving}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-[#0145F2] hover:bg-[#0037C8] px-4 py-1.5 rounded-lg transition-all active:scale-95 shadow-[0_6px_18px_rgba(1,69,242,0.22)] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-[#0145F2] hover:bg-[#0035C0] px-4 py-1.5 rounded-lg transition-all active:scale-95 shadow-cta disabled:opacity-50"
           >
             <Save size={13} />
             <span className="hidden sm:inline">Save</span>
@@ -796,13 +797,13 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.18 }}
                 onClick={() => setMobileToolsOpen(false)}
-                className="fixed inset-0 bg-[#0F172A]/25 backdrop-blur-xs"
+                className="fixed inset-0 bg-[#0F172A]/25 backdrop-blur-sm"
               />
               <motion.aside
                 initial={{ x: '-100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '-100%' }}
-                transition={{ type: 'spring', stiffness: 420, damping: 36 }}
+                transition={DRAWER_SPRING}
                 className="relative z-10 w-80 max-w-[85vw] bg-white border-r border-slate-200/90 flex flex-col h-full shadow-2xl"
               >
                 <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-slate-200/80">
@@ -811,7 +812,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                     type="button"
                     onClick={() => setMobileToolsOpen(false)}
                     aria-label="Close studio tools"
-                    className="p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition-colors active:scale-95"
+                    className="p-1.5 rounded-lg text-[#5A657D] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition-colors active:scale-95"
                   >
                     <X size={16} />
                   </button>
@@ -835,7 +836,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 exit={{ opacity: 0, y: -10, scale: 0.97 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                 className={`absolute top-3 left-1/2 -translate-x-1/2 z-40 px-3.5 py-2 rounded-lg text-white text-xs font-semibold shadow-lg pointer-events-none ${
-                  syncR2Kind === 'error' ? 'bg-[#DC2626]' : 'bg-[#0F172A]'
+                  syncR2Kind === 'error' ? 'bg-[#E11D48]' : 'bg-[#0F172A]'
                 }`}
               >
                 {syncR2Message}
@@ -849,8 +850,8 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                 fallback={
                   <div className="w-full h-full flex items-center justify-center p-6 bg-[#EDF1F5]">
                     <div className="w-full max-w-3xl aspect-[16/10] rounded-lg border border-[#E2E8F0] bg-[#FFFFFF] p-4 grid grid-cols-2 gap-4">
-                      <div className="rounded-md bg-slate-200/70 animate-pulse" />
-                      <div className="rounded-md bg-slate-200/70 animate-pulse" />
+                      <div className="rounded-md fv-shimmer" />
+                      <div className="rounded-md fv-shimmer" />
                     </div>
                   </div>
                 }
@@ -887,7 +888,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                         aria-pressed={isSingleView}
                         title="Single page view"
                         className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all ${
-                          isSingleView ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#64748B] hover:text-[#0F172A]'
+                          isSingleView ? 'bg-white text-[#0145F2] shadow-sm' : 'text-[#5A657D] hover:text-[#0F172A]'
                         }`}
                       >
                         1P
@@ -899,7 +900,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                         aria-pressed={!isSingleView}
                         title="Two-page book spread view"
                         className={`px-2 py-0.5 rounded text-[11px] font-bold transition-all disabled:opacity-40 ${
-                          !isSingleView ? 'bg-white text-[#0145F2] shadow-xs' : 'text-[#64748B] hover:text-[#0F172A]'
+                          !isSingleView ? 'bg-white text-[#0145F2] shadow-sm' : 'text-[#5A657D] hover:text-[#0F172A]'
                         }`}
                       >
                         2P Book
@@ -980,7 +981,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                         {page?.imageUrl ?? page.highResUrl ? (
                           <img src={page?.imageUrl ?? page.highResUrl} alt={`Page ${idx + 1}`} className="w-full h-full object-cover" />
                         ) : (
-                          <div className="w-full h-full bg-[#EDF1F5] flex items-center justify-center text-[9px] font-bold text-[#64748B] tabular-nums">
+                          <div className="w-full h-full bg-[#EDF1F5] flex items-center justify-center text-[9px] font-bold text-[#5A657D] tabular-nums">
                             {idx + 1}
                           </div>
                         )}
@@ -1006,7 +1007,7 @@ export const EditorStudio: React.FC<EditorStudioProps> = ({
                       type="button"
                       onClick={() => setSelectedInteractionId(null)}
                       aria-label="Close hotspot properties"
-                      className="p-1 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition-colors active:scale-95"
+                      className="p-1 rounded-lg text-[#5A657D] hover:text-[#0F172A] hover:bg-[#EDF1F5] transition-colors active:scale-95"
                     >
                       <X size={14} />
                     </button>

@@ -34,6 +34,7 @@ import type {
 import { resolveApiUrl, type ResilientFetchOptions } from './httpClient';
 import { authFetch, ensureOkOrThrow, parseJsonOrThrow } from './rbacApi';
 import { detectDeviceType } from '../utils/telemetry';
+import { normalizeFlipbookPayload } from '../utils/flipbookMerge';
 
 const API_BASE = '/api';
 
@@ -68,19 +69,33 @@ function jsonBody(method: string, payload: unknown, extraHeaders?: Record<string
 
 const FLIPBOOKS_CACHE_KEY = 'fv:swr:flipbooks:v1';
 const PLANS_CACHE_KEY = 'fv:swr:plans:v1';
+let cachedFlipbooksScope = 'anon';
 let memFlipbooksCache: Flipbook[] | null = null;
 let memPlansCache: Record<PlanTier, PlanLimits> | null = null;
+
+function flipbooksStorageKey(): string {
+  return `${FLIPBOOKS_CACHE_KEY}:${cachedFlipbooksScope}`;
+}
+
+export function setCachedFlipbooksScope(userId: string | null): void {
+  const nextScope = userId ? userId : 'anon';
+  if (nextScope !== cachedFlipbooksScope) {
+    memFlipbooksCache = null;
+    cachedFlipbooksScope = nextScope;
+  }
+}
 
 export function getCachedFlipbooks(): Flipbook[] | null {
   if (memFlipbooksCache) return memFlipbooksCache;
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.sessionStorage.getItem(FLIPBOOKS_CACHE_KEY);
+    const raw = window.sessionStorage.getItem(flipbooksStorageKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Flipbook[];
     if (Array.isArray(parsed)) {
-      memFlipbooksCache = parsed;
-      return parsed;
+      const normalized = parsed.map(normalizeFlipbookPayload);
+      memFlipbooksCache = normalized;
+      return normalized;
     }
   } catch {
     // Ignore storage access errors
@@ -100,7 +115,7 @@ export function setCachedFlipbooks(books: Flipbook[]): void {
         imageUrl: p.imageUrl?.startsWith('data:') ? '' : p.imageUrl
       })) || []
     }));
-    window.sessionStorage.setItem(FLIPBOOKS_CACHE_KEY, JSON.stringify(slim));
+    window.sessionStorage.setItem(flipbooksStorageKey(), JSON.stringify(slim));
   } catch {
     // Ignore storage quota errors
   }
@@ -111,6 +126,7 @@ export function clearCachedFlipbooks(): void {
   if (typeof window === 'undefined') return;
   try {
     window.sessionStorage.removeItem(FLIPBOOKS_CACHE_KEY);
+    window.sessionStorage.removeItem(flipbooksStorageKey());
   } catch {
     // Ignore storage errors
   }
@@ -150,7 +166,9 @@ export const api = {
     if (search) params.append('search', search);
     if (sort) params.append('sort', sort);
     if (mine) params.append('mine', 'true');
-    const books = await requestJson<Flipbook[]>(`${API_BASE}/ebooks?${params.toString()}`);
+    const books = (await requestJson<Flipbook[]>(`${API_BASE}/ebooks?${params.toString()}`)).map(
+      normalizeFlipbookPayload
+    );
     if (!filter && !search && !sort) {
       setCachedFlipbooks(books);
     }
@@ -158,18 +176,24 @@ export const api = {
   },
 
   async getFlipbookById(id: string): Promise<Flipbook> {
-    return requestJson<Flipbook>(`${API_BASE}/ebooks/${encodeURIComponent(id)}`);
+    return normalizeFlipbookPayload(
+      await requestJson<Flipbook>(`${API_BASE}/ebooks/${encodeURIComponent(id)}`)
+    );
   },
 
   async createFlipbook(flipbook: Partial<Flipbook>): Promise<Flipbook> {
-    return requestJson<Flipbook>(`${API_BASE}/ebooks`, jsonBody('POST', flipbook));
+    return normalizeFlipbookPayload(
+      await requestJson<Flipbook>(`${API_BASE}/ebooks`, jsonBody('POST', flipbook))
+    );
   },
 
   async updateFlipbook(id: string, updates: Partial<Flipbook>, expectedVersion?: number): Promise<Flipbook> {
     const ver = expectedVersion ?? updates.version;
     const headers: Record<string, string> | undefined =
       typeof ver === 'number' && ver > 0 ? { 'If-Match': `"v${ver}"` } : undefined;
-    return requestJson<Flipbook>(`${API_BASE}/ebooks/${encodeURIComponent(id)}`, jsonBody('PUT', updates, headers));
+    return normalizeFlipbookPayload(
+      await requestJson<Flipbook>(`${API_BASE}/ebooks/${encodeURIComponent(id)}`, jsonBody('PUT', updates, headers))
+    );
   },
 
   async deleteFlipbook(id: string): Promise<boolean> {
@@ -178,7 +202,9 @@ export const api = {
   },
 
   async duplicateFlipbook(id: string): Promise<Flipbook> {
-    return requestJson<Flipbook>(`${API_BASE}/flipbooks/${encodeURIComponent(id)}/duplicate`, { method: 'POST' });
+    return normalizeFlipbookPayload(
+      await requestJson<Flipbook>(`${API_BASE}/flipbooks/${encodeURIComponent(id)}/duplicate`, { method: 'POST' })
+    );
   },
 
   async getUser(): Promise<User> {
@@ -678,9 +704,11 @@ export const api = {
       allowAiAssistant?: boolean;
     }
   ): Promise<Flipbook> {
-    return requestJson<Flipbook>(
-      `${API_BASE}/ebooks/${encodeURIComponent(ebookId)}/publish-settings`,
-      jsonBody('PATCH', payload)
+    return normalizeFlipbookPayload(
+      await requestJson<Flipbook>(
+        `${API_BASE}/ebooks/${encodeURIComponent(ebookId)}/publish-settings`,
+        jsonBody('PATCH', payload)
+      )
     );
   },
 

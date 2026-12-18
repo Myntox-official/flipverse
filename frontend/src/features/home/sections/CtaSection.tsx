@@ -14,7 +14,7 @@ export const CtaSection: React.FC<CtaSectionProps> = ({
   return (
     <section className="py-16 sm:py-24 bg-[#EDF1F5] px-4 sm:px-6 lg:px-10 xl:px-12">
       <ScrollReveal className="max-w-[1440px] mx-auto">
-        <div className="bg-[#0145F2] text-[#FFFFFF] rounded-lg p-8 sm:p-14 lg:p-16 shadow-[0_8px_30px_rgb(15,23,42,0.08)] relative overflow-hidden">
+        <div className="bg-[#0145F2] text-[#FFFFFF] rounded-lg p-8 sm:p-14 lg:p-16 shadow-modal relative overflow-hidden">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-lg bg-[#FFFFFF]/10 blur-2xl"
@@ -47,7 +47,7 @@ export const CtaSection: React.FC<CtaSectionProps> = ({
               <button
                 type="button"
                 onClick={onOpenPricing}
-                className="inline-flex items-center px-6 py-3 min-h-11 rounded-lg bg-[#0037C8] hover:bg-[#002CA3] border border-[#FFFFFF]/30 text-[#FFFFFF] text-sm font-bold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFFFFF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0145F2]"
+                className="inline-flex items-center px-6 py-3 min-h-11 rounded-lg bg-[#0035C0] hover:bg-[#002CA3] border border-[#FFFFFF]/30 text-[#FFFFFF] text-sm font-bold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFFFFF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0145F2]"
               >
                 View Plans &amp; Quotas
               </button>
