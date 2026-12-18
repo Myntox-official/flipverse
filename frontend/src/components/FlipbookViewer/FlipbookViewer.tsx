@@ -226,6 +226,11 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
   const naturalCurlRef = useRef<NaturalPageTurnHandle | null>(null);
   const [isCanvasCurling, setIsCanvasCurling] = useState(false);
 
+  const [pageViewOverride, setPageViewOverride] = useState<'single' | 'double' | null>(null);
+  useEffect(() => {
+    setPageViewOverride(null);
+  }, [sourceFlipbook.id]);
+
   const rawMode = sourceFlipbook.styleConfig?.pageEffect?.mode;
   const legacyEffect = flipbook.settings.lookAndFeel.flipEffect;
   const flipEffect =
@@ -233,7 +238,9 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     (legacyEffect === 'webgl' || legacyEffect === 'fade' ? legacyEffect : undefined) ||
     legacyEffect ||
     'magazine';
-  const isSinglePageMode = flipEffect === 'onepage' || flipEffect === 'one_page';
+  const defaultSinglePageMode = flipEffect === 'onepage' || flipEffect === 'one_page';
+  const isSinglePageMode =
+    pageViewOverride !== null ? pageViewOverride === 'single' : defaultSinglePageMode;
   const flipSpeedMs = Math.max(150, Math.min(2000, effectiveStyle.pageEffect.flipSpeedMs || 620));
 
   const firstPage = flipbook.pages[0];
@@ -255,7 +262,10 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
       flipEffect === 'album' ||
       flipEffect === 'one_page' ||
       flipEffect === 'onepage');
-  const effectiveSinglePage = isSinglePageMode || (usesNaturalCurlCanvas && viewportWidth < 768);
+  const effectiveSinglePage =
+    pageViewOverride !== null
+      ? pageViewOverride === 'single'
+      : defaultSinglePageMode || (usesNaturalCurlCanvas && viewportWidth < 768);
 
   const [bookSize, setBookSize] = useState<{ width: number; height: number }>({
     width: 800,
@@ -277,7 +287,9 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
       const availH = Math.max(160, rect.height - verticalPad);
 
       const use1P =
-        isSinglePageMode || (usesNaturalCurlCanvas && rect.width < 768);
+        pageViewOverride !== null
+          ? pageViewOverride === 'single'
+          : defaultSinglePageMode || (usesNaturalCurlCanvas && rect.width < 768);
       if (use1P) {
         setBookSize(computeSinglePageDimensions(availW, availH, pageRatio));
       } else {
@@ -289,7 +301,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [pageRatio, isSinglePageMode, usesNaturalCurlCanvas]);
+  }, [pageRatio, defaultSinglePageMode, pageViewOverride, usesNaturalCurlCanvas]);
 
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -1585,13 +1597,13 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                 readingDirection={effectiveStyle.pageEffect.readingDirection}
                 paperHardness={effectiveStyle.pageEffect.paperHardness}
                 paperFinish={effectiveStyle.pageEffect.paperFinish}
-                isSinglePage={isSinglePageMode}
+                isSinglePage={effectiveSinglePage}
                 currentPage={currentPage}
                 currentLeft={currentLeft}
                 currentRight={currentRight}
                 flipAnim={flipAnim}
                 slideDirection={transitionDirection}
-                transitionKey={isSinglePageMode ? `single-${currentPage}` : `spread-${currentLeft ?? 1}-${currentRight ?? 'end'}`}
+                transitionKey={effectiveSinglePage ? `single-${currentPage}` : `spread-${currentLeft ?? 1}-${currentRight ?? 'end'}`}
                 canGoPrev={canGoPrev}
                 canGoNext={canGoNext}
                 onPrevSpread={prevPage}
@@ -2320,6 +2332,39 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
               </button>
             </>
           )}
+
+          <div
+            className="inline-flex items-center rounded-lg bg-[#EDF1F5] p-0.5 border border-[#DCE3EC]"
+            role="group"
+            aria-label="Page layout mode"
+          >
+            <button
+              type="button"
+              onClick={() => setPageViewOverride('single')}
+              aria-pressed={effectiveSinglePage}
+              title="Single page view"
+              className={`px-2 py-1 rounded-md text-[11px] font-bold transition ${
+                effectiveSinglePage
+                  ? 'bg-[#0145F2] text-[#FFFFFF] shadow-xs'
+                  : 'text-[#5A657D] hover:text-[#0A1128]'
+              }`}
+            >
+              1 Page
+            </button>
+            <button
+              type="button"
+              onClick={() => setPageViewOverride('double')}
+              aria-pressed={!effectiveSinglePage}
+              title="Two-page spread view"
+              className={`px-2 py-1 rounded-md text-[11px] font-bold transition ${
+                !effectiveSinglePage
+                  ? 'bg-[#0145F2] text-[#FFFFFF] shadow-xs'
+                  : 'text-[#5A657D] hover:text-[#0A1128]'
+              }`}
+            >
+              2 Pages
+            </button>
+          </div>
 
           <button
             type="button"
