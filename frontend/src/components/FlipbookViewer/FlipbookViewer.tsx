@@ -1128,7 +1128,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
               toggleBookmark(pageNum);
             }}
             title={isBookmarked ? 'Remove Bookmark' : 'Bookmark this page'}
-            className="absolute top-3 right-3 z-20 p-2 rounded-lg bg-[#FFFFFF]/95 hover:bg-[#E0E8FF] border border-[#DCE3EC] text-[#0A1128] transition shadow-card"
+            className={`absolute top-0 ${isLeft ? 'left-0 rounded-br-lg border-t-0 border-l-0' : 'right-0 rounded-bl-lg border-t-0 border-r-0'} z-20 p-1.5 bg-[#FFFFFF]/95 hover:bg-[#E0E8FF] border border-[#DCE3EC] text-[#0A1128] transition shadow-card`}
           >
             {isBookmarked ? (
               <BookmarkCheck className="w-4 h-4 text-[#0145F2] fill-[#0145F2]" />
@@ -1221,12 +1221,16 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     );
   };
 
-  const renderInteractiveOverlay = (pageNum: number | null) => {
+  const renderInteractiveOverlay = (pageNum: number | null, side: 'left' | 'right' | 'single' = 'single') => {
     if (!pageNum) return null;
     const pageMeta = pageMetaByNumber.get(pageNum);
     const pageId = pageMeta?.pageId ?? `page-${pageNum}`;
     const pageInteractions = (flipbook.interactions || []).filter((i) => i.pageId === pageId);
     const isBookmarked = bookmarks.includes(pageNum);
+    const cornerPosClass =
+      side === 'left'
+        ? '-top-2 -left-2 md:top-0 md:-left-10'
+        : '-top-2 -right-2 md:top-0 md:-right-10';
 
     return (
       <>
@@ -1237,7 +1241,7 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
             toggleBookmark(pageNum);
           }}
           title={isBookmarked ? 'Remove Bookmark' : 'Bookmark this page'}
-          className="pointer-events-auto absolute top-3 right-3 z-20 p-2 rounded-lg bg-[#FFFFFF]/95 hover:bg-[#E0E8FF] border border-[#DCE3EC] text-[#0A1128] transition shadow-card"
+          className={`pointer-events-auto absolute ${cornerPosClass} z-20 p-1.5 rounded-lg bg-[#FFFFFF]/95 hover:bg-[#E0E8FF] border border-[#DCE3EC] text-[#0A1128] transition shadow-card`}
         >
           {isBookmarked ? (
             <BookmarkCheck className="w-4 h-4 text-[#0145F2] fill-[#0145F2]" />
@@ -1573,15 +1577,15 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
                   <div className="absolute inset-0 pointer-events-none flex">
                     {effectiveSinglePage ? (
                       <div className="relative w-full h-full">
-                        {renderInteractiveOverlay(currentPage)}
+                        {renderInteractiveOverlay(currentPage, 'single')}
                       </div>
                     ) : (
                       <>
                         <div className="relative w-1/2 h-full">
-                          {renderInteractiveOverlay(currentLeft)}
+                          {renderInteractiveOverlay(currentLeft, 'left')}
                         </div>
                         <div className="relative w-1/2 h-full">
-                          {renderInteractiveOverlay(currentRight)}
+                          {renderInteractiveOverlay(currentRight, 'right')}
                         </div>
                       </>
                     )}
