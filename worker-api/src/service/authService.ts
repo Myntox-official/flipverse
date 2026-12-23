@@ -1,7 +1,7 @@
 import { ErrorCodes } from '../apperr/codes';
 import { AppError, forbidden, serviceUnavailable } from '../apperr/error';
 import type { AppConfig } from '../config/env';
-import { Plans, Roles, STANDARD_DAILY_SHARE_LIMIT, type AuthIdentity, type Plan, type Role } from '../domain/user';
+import { FREE_DAILY_SHARE_LIMIT, Plans, Roles, STANDARD_DAILY_SHARE_LIMIT, type AuthIdentity, type Plan, type Role } from '../domain/user';
 import { isWorkspaceFrozen, WorkspaceTypes } from '../domain/workspace';
 import { ClerkApiClient, type ClerkOAuthTokenInfo } from '../platform/clerk/client';
 import { withTx, type PgExecutor } from '../platform/postgres/tx';
@@ -28,7 +28,7 @@ export interface AccessSnapshot {
 }
 
 export function authSnapshotCacheKey(userId: string, orgId: string): string {
-  return `cache:auth:${userId}:${orgId || 'personal'}`;
+  return `cache:auth:v2:${userId}:${orgId || 'personal'}`;
 }
 
 export async function invalidateUserAuthCache(
@@ -63,7 +63,7 @@ export function effectivePermissionsForPlanAndRole(plan: Plan, role: Role): stri
   if (plan === Plans.Standard || plan === Plans.Enterprise) {
     return ['ebook:view', 'ebook:generate', 'ebook:edit', 'ebook:delete', 'ebook:share'];
   }
-  return ['ebook:view', 'ebook:generate', 'ebook:edit', 'ebook:delete'];
+  return ['ebook:view', 'ebook:generate', 'ebook:edit', 'ebook:delete', 'ebook:share'];
 }
 
 export class AuthService {
@@ -147,7 +147,7 @@ export class AuthService {
 
     const organizations: Array<Record<string, unknown>> = [];
     let activeOrg: Record<string, unknown> | null = null;
-    let effectiveRole: Role = user.role;
+    let effectiveRole: Role = Roles.Admin;
 
     for (const summary of summaries) {
       if (summary.workspace.type !== WorkspaceTypes.Enterprise) continue;
@@ -176,7 +176,7 @@ export class AuthService {
     const plan: Plan = user.plan && user.plan !== Plans.Free ? user.plan : personalWs.plan;
     const permissions = effectivePermissionsForPlanAndRole(plan, effectiveRole);
 
-    let dailyLimit: number | null = 0;
+    let dailyLimit: number | null = FREE_DAILY_SHARE_LIMIT;
     let maxLifetimeEbooks: number | null = 3;
     let storageLimitBytes = 1024 * 1024 * 1024;
     if (plan === Plans.Standard) {
@@ -213,7 +213,7 @@ export class AuthService {
       },
       planConfig: {
         slug: plan,
-        canShareLinks: plan !== Plans.Free,
+        canShareLinks: true,
         dailyShareLimit: dailyLimit
       },
       organization: activeOrg,

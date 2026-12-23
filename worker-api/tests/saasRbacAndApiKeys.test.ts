@@ -17,6 +17,7 @@ import {
   PLAN_ENTITLEMENTS,
   resolveEffectivePermissions
 } from '../src/service/rbacPolicy';
+import { effectivePermissionsForPlanAndRole } from '../src/service/authService';
 
 describe('Phase B: SaaS RBAC, workspace_id writes & API keys', () => {
   it('enforces the revised 3-plan x 3-role policy matrix including generous Free tier', () => {
@@ -41,6 +42,8 @@ describe('Phase B: SaaS RBAC, workspace_id writes & API keys', () => {
     expect(canPerform(freeAdmin, 'shares:invite_only')).toBe(false);
     expect(canPerform(freeAdmin, 'leads:export')).toBe(false);
     expect(canPerform(freeAdmin, 'developer_keys:manage')).toBe(false);
+    expect(effectivePermissionsForPlanAndRole('free', 'admin')).toContain('ebook:share');
+    expect(effectivePermissionsForPlanAndRole('free', 'admin')).toContain('ebook:generate');
 
     const frozenAdmin = resolveEffectivePermissions({
       plan: 'enterprise',

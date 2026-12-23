@@ -57,12 +57,12 @@ export const UnifiedShareModal: React.FC<UnifiedShareModalProps> = ({
     updateLink,
     rotateLink,
     revokeLink
-  } = useResourceSharing(target.type, target.id, isOpen && canShare && !isFreePlan);
+  } = useResourceSharing(target.type, target.id, isOpen && canShare);
 
   const effectiveQuota = liveShareQuota ?? shareQuota;
   const usedToday = effectiveQuota?.usedToday ?? quotas?.sharesUsedToday ?? 0;
   const dailyLimit = effectiveQuota?.dailyLimit ?? quotas?.dailyShareLimit ?? null;
-  const atQuotaLimit = plan === 'standard' && dailyLimit !== null && usedToday >= dailyLimit;
+  const atQuotaLimit = dailyLimit !== null && usedToday >= dailyLimit;
 
   const [activeTab, setActiveTab] = useState<ShareTabId>('links');
   const [selectedLinkId, setSelectedLinkId] = useState<string | null>(null);
