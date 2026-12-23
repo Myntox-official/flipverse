@@ -1,7 +1,7 @@
 import { badRequest, notFound } from '../apperr/error';
 import { STANDARD_DAILY_SHARE_LIMIT } from '../domain/user';
 import { mapPostgresError } from '../platform/postgres/errorMap';
-import type { PgExecutor } from '../platform/postgres/tx';
+import { toPgTextArray, type PgExecutor } from '../platform/postgres/tx';
 import { isUUID, newUUIDv4, randomHex, sha256Hex } from '../util/crypto';
 
 export interface ConversionJob {
@@ -269,7 +269,7 @@ export class PlatformRepo {
         INSERT INTO public.developer_api_keys (
           id, workspace_id, owner_id, name, key_prefix, key_hash, scopes, created_at
         ) VALUES (
-          ${id}::uuid, ${wsId}::uuid, ${ownerId}, ${name}, ${prefix}, ${keyHash}, ${scopes}::text[], ${now}::timestamptz
+          ${id}::uuid, ${wsId}::uuid, ${ownerId}, ${name}, ${prefix}, ${keyHash}, ${toPgTextArray(scopes)}::text[], ${now}::timestamptz
         )
       `;
       return { id, name, apiKey: rawKey, prefix, scopes, createdAt: now };
@@ -334,7 +334,7 @@ export class PlatformRepo {
         INSERT INTO public.developer_webhooks (
           id, workspace_id, owner_id, url, events, secret_hash, active, created_at
         ) VALUES (
-          ${id}::uuid, ${wsId}::uuid, ${ownerId}, ${url}, ${events}::text[], ${secretHash}, true, ${now}::timestamptz
+          ${id}::uuid, ${wsId}::uuid, ${ownerId}, ${url}, ${toPgTextArray(events)}::text[], ${secretHash}, true, ${now}::timestamptz
         )
       `;
       return {

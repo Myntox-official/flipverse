@@ -52,3 +52,20 @@ export async function acquireAdvisoryXactLock(
 ): Promise<void> {
   await tx`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
 }
+
+export function toPgTextArray(values?: readonly string[] | null): string {
+  if (!values || values.length === 0) return '{}';
+  const escaped = values.map((v) => `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`);
+  return `{${escaped.join(',')}}`;
+}
+
+export function toPgUuidArray(values?: readonly string[] | null): string {
+  if (!values || values.length === 0) return '{}';
+  return `{${values.join(',')}}`;
+}
+
+export function toPgIntArray(values?: readonly number[] | null): string {
+  if (!values || values.length === 0) return '{}';
+  const safe = values.map((v) => Math.trunc(v)).filter((v) => Number.isFinite(v));
+  return `{${safe.join(',')}}`;
+}

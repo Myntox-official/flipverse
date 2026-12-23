@@ -14,7 +14,7 @@ import {
 } from '../domain/sharing';
 import { Plans, Roles, STANDARD_DAILY_SHARE_LIMIT, type Plan, type Role } from '../domain/user';
 import { mapPostgresError } from '../platform/postgres/errorMap';
-import type { PgExecutor } from '../platform/postgres/tx';
+import { toPgTextArray, type PgExecutor } from '../platform/postgres/tx';
 import { hashPasscode, isUUID, newUUIDv4, normalizeOrigin, randomHex, verifyPasscode } from '../util/crypto';
 
 export interface CreateShareInput {
@@ -442,9 +442,9 @@ export class SharingRepo {
           ${flipbookId}::uuid, ${input.resourceType}, ${input.resourceId}, ${input.userId},
           NULLIF(${input.orgId}, '')::uuid, ${token}, ${label}, ${accessMode},
           NULLIF(${passHash}, ''), ${input.allowDownload}, ${input.allowPrint},
-          ${input.allowEmbed}, ${allowedEmbedOrigins}::text[], ${input.includeSubfolders},
+          ${input.allowEmbed}, ${toPgTextArray(allowedEmbedOrigins)}::text[], ${input.includeSubfolders},
           ${input.chapterStartPage ?? null}, ${input.chapterEndPage ?? null},
-          ${allowedEmails}::text[], ${input.expiresAt ?? null}::timestamptz,
+          ${toPgTextArray(allowedEmails)}::text[], ${input.expiresAt ?? null}::timestamptz,
           ${input.maxViews ?? null}
         )
         RETURNING id::text AS id, token, resource_type, resource_id, organization_id::text AS organization_id,
@@ -573,8 +573,8 @@ export class SharingRepo {
         UPDATE public.share_links
         SET label = ${label}, access_mode = ${accessMode}, passcode_hash = NULLIF(${passHash}, ''),
             allow_download = ${allowDownload}, allow_print = ${allowPrint}, allow_embed = ${allowEmbed},
-            allowed_embed_origins = ${allowedEmbedOrigins}::text[],
-            allowed_emails = ${allowedEmails}::text[],
+            allowed_embed_origins = ${toPgTextArray(allowedEmbedOrigins)}::text[],
+            allowed_emails = ${toPgTextArray(allowedEmails)}::text[],
             include_subfolders = ${includeSubfolders},
             expires_at = ${expiresAt}::timestamptz,
             max_views = ${maxViews},

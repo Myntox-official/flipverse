@@ -19,7 +19,6 @@ export default defineConfig({
         manualChunks(id) {
           if (id.includes('node_modules/pdfjs-dist')) return 'vendor-pdf';
           if (id.includes('node_modules/@clerk')) return 'vendor-clerk';
-          if (id.includes('node_modules/@supabase')) return 'vendor-supabase';
           if (id.includes('node_modules/motion')) return 'vendor-motion';
           if (
             id.includes('/node_modules/react/') ||

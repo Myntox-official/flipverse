@@ -26,7 +26,7 @@ async function run(): Promise<void> {
   }
 
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-  const migrationsDir = path.resolve(scriptDir, '../../server-go/migrations');
+  const migrationsDir = path.resolve(scriptDir, '../migrations');
   const entries = await fs.readdir(migrationsDir);
   const sqlFiles = sortMigrationFiles(entries);
 

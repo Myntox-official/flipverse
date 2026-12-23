@@ -4,7 +4,7 @@ set -euo pipefail
 MODE="dry-run"
 FORCE="false"
 DUMP_FILE=""
-MIGRATIONS_DIR="server-go/migrations"
+MIGRATIONS_DIR="worker-api/migrations"
 
 for arg in "$@"; do
   case "$arg" in

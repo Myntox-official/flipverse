@@ -2,7 +2,7 @@ import { ErrorCodes } from '../apperr/codes';
 import { badRequest, forbidden, notFound, validationError } from '../apperr/error';
 import type { Category, Flipbook } from '../domain/flipbook';
 import { mapPostgresError } from '../platform/postgres/errorMap';
-import type { PgExecutor } from '../platform/postgres/tx';
+import { toPgUuidArray, type PgExecutor } from '../platform/postgres/tx';
 import { isUUID } from '../util/crypto';
 
 export const VALID_COLLECTION_COLORS = new Set([
@@ -230,7 +230,7 @@ export class CategoryRepo {
         SELECT id::text AS id, user_id, organization_id::text AS organization_id,
                name, slug, color, created_at::text AS created_at
         FROM public.categories
-        WHERE id = ANY(${dedup}::uuid[]) AND (
+        WHERE id = ANY(${toPgUuidArray(dedup)}::uuid[]) AND (
           (${orgId} <> '' AND organization_id = NULLIF(${orgId}, '')::uuid)
           OR (${orgId} = '' AND user_id = ${userId} AND organization_id IS NULL)
         )
@@ -262,7 +262,7 @@ export class CategoryRepo {
         SELECT ec.ebook_id::text AS ebook_id, c.id::text AS id, c.name, c.slug, c.color
         FROM public.ebook_categories ec
         JOIN public.categories c ON c.id = ec.category_id
-        WHERE ec.ebook_id = ANY(${ids}::uuid[])
+        WHERE ec.ebook_id = ANY(${toPgUuidArray(ids)}::uuid[])
         ORDER BY lower(c.name) ASC
       `) as unknown as Array<{ ebook_id: string; id: string; name: string; slug: string; color: string }>;
       const byBook = new Map<string, Category[]>();

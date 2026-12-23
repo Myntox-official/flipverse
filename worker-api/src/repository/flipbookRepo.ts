@@ -2,7 +2,7 @@ import { ErrorCodes } from '../apperr/codes';
 import { AppError, badRequest, forbidden, notFound, staleVersion } from '../apperr/error';
 import type { Category, Flipbook } from '../domain/flipbook';
 import { mapPostgresError } from '../platform/postgres/errorMap';
-import type { PgExecutor } from '../platform/postgres/tx';
+import { toPgIntArray, toPgTextArray, toPgUuidArray, type PgExecutor } from '../platform/postgres/tx';
 import { isUUID, newUUIDv4 } from '../util/crypto';
 import { slugify } from '../util/slug';
 
@@ -526,7 +526,7 @@ export class FlipbookRepo {
           ${fb.visibility},
           ${fb.publishStatus ?? 'draft'},
           ${fb.accessMode ?? 'public_link'},
-          ${fb.allowedEmbedOrigins ?? []}::text[],
+          ${toPgTextArray(fb.allowedEmbedOrigins)}::text[],
           NULLIF(${passwordHash}, ''),
           ${fb.passwordProtected},
           ${!fb.allowDownload},
@@ -620,7 +620,7 @@ export class FlipbookRepo {
           visibility = ${draft.visibility},
           publish_status = ${draft.publishStatus ?? 'draft'},
           access_mode = ${draft.accessMode ?? 'public_link'},
-          allowed_embed_origins = ${draft.allowedEmbedOrigins ?? []}::text[],
+          allowed_embed_origins = ${toPgTextArray(draft.allowedEmbedOrigins)}::text[],
           passcode_hash = NULLIF(${nextPasswordHash}, ''),
           password_protected = ${draft.passwordProtected},
           disable_download = ${!draft.allowDownload},
@@ -672,7 +672,7 @@ export class FlipbookRepo {
               publish_status = COALESCE(${patch.publishStatus ?? null}, publish_status),
               disable_download = CASE WHEN ${patch.allowDownload ?? null}::boolean IS NULL THEN disable_download ELSE NOT ${patch.allowDownload ?? null}::boolean END,
               disable_print = CASE WHEN ${patch.allowPrint ?? null}::boolean IS NULL THEN disable_print ELSE NOT ${patch.allowPrint ?? null}::boolean END,
-              allowed_embed_origins = COALESCE(${patch.allowedEmbedOrigins ?? null}::text[], allowed_embed_origins),
+              allowed_embed_origins = COALESCE(${patch.allowedEmbedOrigins !== undefined ? toPgTextArray(patch.allowedEmbedOrigins) : null}::text[], allowed_embed_origins),
               version = COALESCE(version, 1) + 1,
               updated_at = now()
             WHERE deleted_at IS NULL AND user_id = ${userId} AND id = ${clean}::uuid
@@ -707,7 +707,7 @@ export class FlipbookRepo {
               publish_status = COALESCE(${patch.publishStatus ?? null}, publish_status),
               disable_download = CASE WHEN ${patch.allowDownload ?? null}::boolean IS NULL THEN disable_download ELSE NOT ${patch.allowDownload ?? null}::boolean END,
               disable_print = CASE WHEN ${patch.allowPrint ?? null}::boolean IS NULL THEN disable_print ELSE NOT ${patch.allowPrint ?? null}::boolean END,
-              allowed_embed_origins = COALESCE(${patch.allowedEmbedOrigins ?? null}::text[], allowed_embed_origins),
+              allowed_embed_origins = COALESCE(${patch.allowedEmbedOrigins !== undefined ? toPgTextArray(patch.allowedEmbedOrigins) : null}::text[], allowed_embed_origins),
               version = COALESCE(version, 1) + 1,
               updated_at = now()
             WHERE deleted_at IS NULL AND user_id = ${userId} AND slug = ${clean}
@@ -774,7 +774,7 @@ export class FlipbookRepo {
       const rows = (await db`
         UPDATE public.flipbooks
         SET deleted_at = now(), updated_at = now()
-        WHERE id = ANY(${validIds}::uuid[]) AND user_id = ${userId} AND deleted_at IS NULL
+        WHERE id = ANY(${toPgUuidArray(validIds)}::uuid[]) AND user_id = ${userId} AND deleted_at IS NULL
         RETURNING id::text AS id, r2_prefix, org_id::text AS org_id
       `) as unknown as Array<{ id: string; r2_prefix: string | null; org_id: string | null }>;
       return rows.map((r) => ({ id: r.id, r2Prefix: r.r2_prefix, orgId: r.org_id }));
@@ -1110,7 +1110,7 @@ export class FlipbookRepo {
     try {
       await db`
         INSERT INTO public.reader_states (user_id, flipbook_id, bookmarks, last_page, updated_at)
-        VALUES (${userId}, ${flipbookId}::uuid, ${safeBookmarks}::int[], ${safePage}, now())
+        VALUES (${userId}, ${flipbookId}::uuid, ${toPgIntArray(safeBookmarks)}::int[], ${safePage}, now())
         ON CONFLICT (user_id, flipbook_id) DO UPDATE SET
           bookmarks = EXCLUDED.bookmarks,
           last_page = EXCLUDED.last_page,

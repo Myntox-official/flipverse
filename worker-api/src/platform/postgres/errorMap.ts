@@ -1,10 +1,12 @@
-import { ErrorCodes } from '../../apperr/codes';
+  import { ErrorCodes } from '../../apperr/codes';
 import { AppError, badRequest, conflict, internalError, notFound, serviceUnavailable, staleVersion } from '../../apperr/error';
+import { logStructured } from '../logger/logger';
 
 interface PostgresLikeError {
   code?: string;
   name?: string;
   message?: string;
+  detail?: string;
 }
 
 export function mapPostgresError(err: unknown, notFoundMsg = 'Resource not found.'): AppError {
@@ -12,6 +14,13 @@ export function mapPostgresError(err: unknown, notFoundMsg = 'Resource not found
   if (err instanceof AppError) return err;
 
   const pgErr = err as PostgresLikeError;
+  if (pgErr.code) {
+    logStructured('warn', 'postgres_error', {
+      pg_code: pgErr.code,
+      pg_message: (pgErr.message ?? '').slice(0, 200),
+      pg_detail: (pgErr.detail ?? '').slice(0, 200)
+    });
+  }
   if (pgErr.name === 'AbortError' || pgErr.name === 'TimeoutError') {
     return new AppError({
       status: 504,

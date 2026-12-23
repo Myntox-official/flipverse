@@ -2,7 +2,7 @@ import { ErrorCodes } from '../apperr/codes';
 import { badRequest, forbidden, notFound, validationError } from '../apperr/error';
 import type { Collection, CollectionListResponse } from '../domain/flipbook';
 import { mapPostgresError } from '../platform/postgres/errorMap';
-import type { PgExecutor } from '../platform/postgres/tx';
+import { toPgUuidArray, type PgExecutor } from '../platform/postgres/tx';
 import { isUUID } from '../util/crypto';
 import { VALID_COLLECTION_COLORS } from './categoryRepo';
 
@@ -341,7 +341,7 @@ export class CollectionRepo {
       const res = await tx`
         UPDATE public.flipbooks
         SET collection_id = ${cleanTarget}::uuid, updated_at = now()
-        WHERE id = ANY(${flipbookIds}::uuid[]) AND deleted_at IS NULL AND (
+        WHERE id = ANY(${toPgUuidArray(flipbookIds)}::uuid[]) AND deleted_at IS NULL AND (
           (${orgId} <> '' AND (workspace_id = NULLIF(${orgId}, '')::uuid OR org_id = NULLIF(${orgId}, '')::uuid))
           OR (${orgId} = '' AND user_id = ${userId} AND org_id IS NULL)
         )

@@ -106,7 +106,7 @@ describe('Unified Sharing, 200/day Quota, Turnstile & KV Lockout', () => {
     });
     expect(created.id).toBe(linkId);
     expect(quotaCount).toBe(200);
-    expect(lastAllowedEmailsParam).toEqual([]);
+    expect(lastAllowedEmailsParam).toBe('{}');
 
     let quotaErr: unknown;
     try {

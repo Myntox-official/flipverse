@@ -1,7 +1,5 @@
 export interface ClientEnv {
   clerkPublishableKey: string;
-  supabaseUrl: string;
-  supabaseAnonKey: string;
   appOrigin: string;
   apiBaseUrl: string;
   turnstileSiteKey: string;
@@ -20,8 +18,6 @@ const metaEnv = (import.meta as unknown as { env?: Record<string, string | undef
 
 export const clientEnv: ClientEnv = {
   clerkPublishableKey: readPublicEnv(metaEnv.VITE_CLERK_PUBLISHABLE_KEY, 'VITE_CLERK_PUBLISHABLE_KEY'),
-  supabaseUrl: readPublicEnv(metaEnv.VITE_SUPABASE_URL, 'VITE_SUPABASE_URL'),
-  supabaseAnonKey: readPublicEnv(metaEnv.VITE_SUPABASE_ANON_KEY, 'VITE_SUPABASE_ANON_KEY'),
   appOrigin: readPublicEnv(metaEnv.VITE_APP_ORIGIN, 'VITE_APP_ORIGIN'),
   apiBaseUrl: readPublicEnv(metaEnv.VITE_API_BASE_URL, 'VITE_API_BASE_URL').replace(/\/+$/, ''),
   turnstileSiteKey: readPublicEnv(metaEnv.VITE_TURNSTILE_SITE_KEY, 'VITE_TURNSTILE_SITE_KEY'),
