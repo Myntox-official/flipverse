@@ -104,13 +104,6 @@ export async function handleMediaVaultPresign(c: Context<AppEnv>): Promise<Respo
     }
   );
 
-  if (
-    identity.orgRole.toLowerCase() === 'org:viewer' ||
-    identity.orgRole.toLowerCase() === 'viewer'
-  ) {
-    throw forbidden(ErrorCodes.Forbidden, 'Viewers have read-only access.');
-  }
-
   const raw = await decodeJson(c.req.raw, cfg.maxBodyBytes, true);
   const parsed = presignSchema.safeParse(raw);
   const req = parsed.success
@@ -145,12 +138,13 @@ export async function handleMediaVaultComplete(c: Context<AppEnv>): Promise<Resp
   const cfg = c.get('config');
   const orgId = resolveEffectiveOrgId(c, identity);
 
-  if (
-    identity.orgRole.toLowerCase() === 'org:viewer' ||
-    identity.orgRole.toLowerCase() === 'viewer'
-  ) {
-    throw forbidden(ErrorCodes.Forbidden, 'Viewers have read-only access.');
-  }
+  await withWorkspaceTx(
+    c.get('getSql')(),
+    { userId: identity.clerkUserId, workspaceId: orgId || undefined },
+    async (tx) => {
+      await authorizeScope(tx, identity.clerkUserId, orgId, true);
+    }
+  );
 
   const raw = await decodeJson(c.req.raw, cfg.maxBodyBytes, true);
   const parsed = completeSchema.safeParse(raw);

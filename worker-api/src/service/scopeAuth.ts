@@ -21,13 +21,8 @@ export async function authorizeScope(
       LIMIT 1
     `) as unknown as Array<{ role: string; is_suspended: boolean }>;
     const profile = profileRows[0];
-    if (profile) {
-      if (profile.is_suspended) {
-        throw forbidden(ErrorCodes.AccountSuspended, 'Account is suspended.');
-      }
-      if (!orgId && requireEdit && profile.role === Roles.Viewer) {
-        throw forbidden(ErrorCodes.Forbidden, 'Viewers have read-only access.');
-      }
+    if (profile && profile.is_suspended) {
+      throw forbidden(ErrorCodes.AccountSuspended, 'Account is suspended.');
     }
 
     if (orgId) {

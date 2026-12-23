@@ -66,7 +66,7 @@ export class PrivacyService {
               page: 1,
               limit: 200
             })
-            .then((r) => r.items)
+            .then((r) => r.items.filter((item) => item.userId === identity.clerkUserId))
             .catch(() => []);
           return [p, w, b] as const;
         }

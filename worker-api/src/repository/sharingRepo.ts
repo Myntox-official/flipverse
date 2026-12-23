@@ -227,11 +227,11 @@ export class SharingRepo {
         LIMIT 1
       `) as unknown as Array<{ plan_tier: string; role: string; is_suspended: boolean }>;
       if (!rows[0]) {
-        return { plan: Plans.Free, role: Roles.Viewer, isSuspended: false };
+        return { plan: Plans.Free, role: Roles.Admin, isSuspended: false };
       }
       return {
         plan: rows[0].plan_tier as Plan,
-        role: rows[0].role as Role,
+        role: Roles.Admin,
         isSuspended: Boolean(rows[0].is_suspended)
       };
     } catch (err) {

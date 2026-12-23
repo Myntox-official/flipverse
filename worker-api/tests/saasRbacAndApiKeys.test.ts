@@ -18,6 +18,7 @@ import {
   resolveEffectivePermissions
 } from '../src/service/rbacPolicy';
 import { effectivePermissionsForPlanAndRole } from '../src/service/authService';
+import { authorizeScope } from '../src/service/scopeAuth';
 
 describe('Phase B: SaaS RBAC, workspace_id writes & API keys', () => {
   it('enforces the revised 3-plan x 3-role policy matrix including generous Free tier', () => {
@@ -229,5 +230,32 @@ describe('Phase B: SaaS RBAC, workspace_id writes & API keys', () => {
     });
     expect(og).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(og).not.toContain('<script>alert(1)</script>');
+  });
+
+  it('allows Free Personal Workspace owners with legacy profiles.role=viewer to edit while blocking Enterprise viewers', async () => {
+    const personalDb = (async (strings: TemplateStringsArray) => {
+      const q = strings.join('?');
+      if (q.includes('FROM public.profiles')) {
+        return [{ role: 'viewer', is_suspended: false }];
+      }
+      return [];
+    }) as never;
+
+    await expect(authorizeScope(personalDb, 'u_free', '', true)).resolves.toBeUndefined();
+
+    const orgViewerDb = (async (strings: TemplateStringsArray) => {
+      const q = strings.join('?');
+      if (q.includes('FROM public.profiles')) {
+        return [{ role: 'viewer', is_suspended: false }];
+      }
+      if (q.includes('FROM public.workspace_members')) {
+        return [{ role: 'viewer', status: 'active' }];
+      }
+      return [];
+    }) as never;
+
+    await expect(
+      authorizeScope(orgViewerDb, 'u_viewer', '33333333-3333-4333-8333-333333333333', true)
+    ).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN_ROLE' });
   });
 });

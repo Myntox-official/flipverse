@@ -145,8 +145,9 @@ function applyShareSecurityHeaders(c: Context<AppEnv>, res: ShareResolution): Sh
       allowedEmails: undefined
     }
   };
-  if (sanitized.shareLink.accessMode !== ShareAccessModes.Public) {
-    c.header('Cache-Control', 'private, no-store');
+  if (sanitized.shareLink.accessMode !== ShareAccessModes.Public || sanitized.requiresPasscode) {
+    c.header('Cache-Control', 'private, no-store, max-age=0');
+    c.header('Pragma', 'no-cache');
     c.header('Referrer-Policy', 'no-referrer');
     c.header('X-Robots-Tag', 'noindex, nofollow');
   }
