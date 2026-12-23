@@ -6,6 +6,7 @@ export const Plans = {
 
 export type Plan = (typeof Plans)[keyof typeof Plans];
 
+export const FREE_DAILY_SHARE_LIMIT = 10;
 export const STANDARD_DAILY_SHARE_LIMIT = 200;
 
 export function isValidPlan(value: string): value is Plan {

@@ -1,6 +1,6 @@
 import { notFound } from '../apperr/error';
 import { mapPostgresError } from '../platform/postgres/errorMap';
-import type { PgExecutor } from '../platform/postgres/tx';
+import { toPgUuidArray, type PgExecutor } from '../platform/postgres/tx';
 import { isUUID, newUUIDv4 } from '../util/crypto';
 
 export interface PrivacyExport {
@@ -157,6 +157,40 @@ export class PrivacyExportRepo {
         LIMIT ${safeLimit}
       `) as unknown as PrivacyExportRow[];
       return rows.map(mapExportRow);
+    } catch (err) {
+      throw mapPostgresError(err);
+    }
+  }
+
+  async listExpired(
+    db: PgExecutor,
+    nowIso: string,
+    limit = 50
+  ): Promise<Array<{ id: string; objectKey: string | null }>> {
+    const safeLimit = limit > 0 ? Math.min(limit, 200) : 50;
+    try {
+      const rows = (await db`
+        SELECT id::text AS id, object_key
+        FROM public.privacy_exports
+        WHERE expires_at IS NOT NULL AND expires_at < ${nowIso}::timestamptz AND status <> 'expired'
+        LIMIT ${safeLimit}
+      `) as unknown as Array<{ id: string; object_key: string | null }>;
+      return rows.map((r) => ({ id: r.id, objectKey: r.object_key }));
+    } catch (err) {
+      throw mapPostgresError(err);
+    }
+  }
+
+  async markExpiredByIds(db: PgExecutor, ids: string[]): Promise<number> {
+    const valid = ids.filter((id) => isUUID(id));
+    if (valid.length === 0) return 0;
+    try {
+      const res = await db`
+        UPDATE public.privacy_exports
+        SET status = 'expired', payload_json = NULL, updated_at = now()
+        WHERE id = ANY(${toPgUuidArray(valid)}::uuid[])
+      `;
+      return (res as unknown as { count: number }).count ?? valid.length;
     } catch (err) {
       throw mapPostgresError(err);
     }

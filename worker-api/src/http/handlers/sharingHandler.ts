@@ -3,10 +3,10 @@ import { z } from 'zod';
 import { ErrorCodes } from '../../apperr/codes';
 import { AppError, badRequest, forbidden, notFound, rateLimited, unauthorized } from '../../apperr/error';
 import { ShareAccessModes, ShareResourceTypes, type ShareAccessMode, type ShareResolution, type ShareResourceType } from '../../domain/sharing';
+import { deleteEdgeCacheKey, readEdgeCacheJson, writeEdgeCacheJson } from '../../platform/cache/edgeCache';
 import { requireAuthIdentity } from '../../platform/clerk/verifier';
 import { withWorkspaceTx } from '../../platform/postgres/tx';
 import { SharingRepo } from '../../repository/sharingRepo';
-import { deleteKvKey, readKvJson, writeKvJson } from '../../service/scopeAuth';
 import { verifyTurnstileToken } from '../../service/turnstileService';
 import {
   constantTimeEqual,
@@ -14,6 +14,7 @@ import {
   hmacSignBase64Url,
   isUUID,
   normalizeOrigin,
+  sha256Hex,
   verifyPasscode
 } from '../../util/crypto';
 import type { AppEnv } from '../context';
@@ -60,12 +61,31 @@ function shareCacheKey(token: string): string {
 }
 
 function passcodeLockoutKey(c: Context<AppEnv>, target: string): string {
-  return `lockout:passcode:${getClientIp(c.req.raw.headers)}:${target}`;
+  return `lockout:passcode:${getClientIp(c.req.raw.headers, c.get('config').env === 'production')}:${target}`;
 }
 
-async function signUnlockCookieValue(secret: string, token: string): Promise<string> {
+export async function computePasscodeFingerprint(passcodeHash?: string): Promise<string> {
+  if (!passcodeHash) return 'none';
+  const digest = await sha256Hex(passcodeHash);
+  return digest.slice(0, 16);
+}
+
+export async function signUnlockCookieValue(
+  secret: string,
+  token: string,
+  passcodeHash = '',
+  isProduction = false
+): Promise<string> {
+  if (!secret && isProduction) {
+    throw new AppError({
+      status: 500,
+      code: ErrorCodes.Internal,
+      message: 'Share cookie signing secret is not configured.'
+    });
+  }
   const effectiveSecret = secret || 'dev-ephemeral-share-secret';
-  return hmacSignBase64Url(`share:${token}`, effectiveSecret);
+  const fingerprint = await computePasscodeFingerprint(passcodeHash);
+  return hmacSignBase64Url(`share:${token}:${fingerprint}`, effectiveSecret);
 }
 
 function readCookie(headers: Headers, name: string): string {
@@ -80,16 +100,35 @@ function readCookie(headers: Headers, name: string): string {
   return '';
 }
 
-async function hasValidUnlockCookie(c: Context<AppEnv>, token: string): Promise<boolean> {
+async function hasValidUnlockCookie(
+  c: Context<AppEnv>,
+  token: string,
+  passcodeHash = ''
+): Promise<boolean> {
   const cookieVal = readCookie(c.req.raw.headers, `fv_share_${token}`);
   if (!cookieVal) return false;
-  const expected = await signUnlockCookieValue(c.get('config').shareCookieSecret, token);
+  const cfg = c.get('config');
+  const expected = await signUnlockCookieValue(
+    cfg.shareCookieSecret,
+    token,
+    passcodeHash,
+    cfg.env === 'production'
+  );
   return constantTimeEqual(cookieVal, expected);
 }
 
-async function setUnlockCookieHeader(c: Context<AppEnv>, token: string): Promise<void> {
+async function setUnlockCookieHeader(
+  c: Context<AppEnv>,
+  token: string,
+  passcodeHash = ''
+): Promise<void> {
   const cfg = c.get('config');
-  const val = await signUnlockCookieValue(cfg.shareCookieSecret, token);
+  const val = await signUnlockCookieValue(
+    cfg.shareCookieSecret,
+    token,
+    passcodeHash,
+    cfg.env === 'production'
+  );
   const secure = cfg.env === 'production' ? '; Secure' : '';
   const sameSite = cfg.env === 'production' ? 'None' : 'Lax';
   c.header(
@@ -133,7 +172,7 @@ export async function handleVerifyTurnstile(c: Context<AppEnv>): Promise<Respons
   const result = await verifyTurnstileToken(
     cfg,
     String(body.token ?? ''),
-    getClientIp(c.req.raw.headers)
+    getClientIp(c.req.raw.headers, cfg.env === 'production')
   );
   return writeJson(c, 200, result);
 }
@@ -203,7 +242,7 @@ export async function handleCreateShare(c: Context<AppEnv>): Promise<Response> {
       })
   );
 
-  await deleteKvKey(c.env.CACHE_KV, shareCacheKey(shareLink.token));
+  await deleteEdgeCacheKey('share', shareCacheKey(shareLink.token));
   return writeJson(c, 201, {
     shareLink,
     shareToken: shareLink.token,
@@ -251,8 +290,8 @@ export async function handleUpdateShare(c: Context<AppEnv>): Promise<Response> {
   );
 
   await Promise.all([
-    deleteKvKey(c.env.CACHE_KV, shareCacheKey(oldToken)),
-    deleteKvKey(c.env.CACHE_KV, shareCacheKey(shareLink.token))
+    deleteEdgeCacheKey('share', shareCacheKey(oldToken)),
+    deleteEdgeCacheKey('share', shareCacheKey(shareLink.token))
   ]);
   return writeJson(c, 200, { shareLink });
 }
@@ -268,7 +307,7 @@ export async function handleRevokeShare(c: Context<AppEnv>): Promise<Response> {
     { userId: identity.clerkUserId, workspaceId: orgId || undefined },
     (tx) => sharingRepo.revoke(tx, identity.clerkUserId, orgId, linkId)
   );
-  await deleteKvKey(c.env.CACHE_KV, shareCacheKey(revokedToken));
+  await deleteEdgeCacheKey('share', shareCacheKey(revokedToken));
   return writeJson(c, 200, { revoked: true });
 }
 
@@ -284,8 +323,8 @@ export async function handleRotateShare(c: Context<AppEnv>): Promise<Response> {
     (tx) => sharingRepo.rotate(tx, identity.clerkUserId, orgId, linkId)
   );
   await Promise.all([
-    deleteKvKey(c.env.CACHE_KV, shareCacheKey(oldToken)),
-    deleteKvKey(c.env.CACHE_KV, shareCacheKey(shareLink.token))
+    deleteEdgeCacheKey('share', shareCacheKey(oldToken)),
+    deleteEdgeCacheKey('share', shareCacheKey(shareLink.token))
   ]);
   return writeJson(c, 200, { shareLink });
 }
@@ -302,7 +341,7 @@ export async function handleAddShareInvite(c: Context<AppEnv>): Promise<Response
     { userId: identity.clerkUserId, workspaceId: orgId || undefined },
     (tx) => sharingRepo.addInvite(tx, identity.clerkUserId, orgId, linkId, String(body.email ?? ''))
   );
-  await deleteKvKey(c.env.CACHE_KV, shareCacheKey(oldToken));
+  await deleteEdgeCacheKey('share', shareCacheKey(oldToken));
   return writeJson(c, 200, { shareLink });
 }
 
@@ -318,7 +357,7 @@ export async function handleRemoveShareInvite(c: Context<AppEnv>): Promise<Respo
     { userId: identity.clerkUserId, workspaceId: orgId || undefined },
     (tx) => sharingRepo.removeInvite(tx, identity.clerkUserId, orgId, linkId, email)
   );
-  await deleteKvKey(c.env.CACHE_KV, shareCacheKey(oldToken));
+  await deleteEdgeCacheKey('share', shareCacheKey(oldToken));
   return writeJson(c, 200, { shareLink });
 }
 
@@ -328,7 +367,7 @@ export async function handleResolveShare(c: Context<AppEnv>): Promise<Response> 
   const passcodeVerified = await hasValidUnlockCookie(c, token);
 
   if (!identity?.clerkUserId && !passcodeVerified) {
-    const cached = await readKvJson<ShareResolution>(c.env.CACHE_KV, shareCacheKey(token));
+    const cached = await readEdgeCacheJson<ShareResolution>('share', shareCacheKey(token));
     if (cached && cached.shareLink.accessMode === ShareAccessModes.Public && !cached.requiresPasscode) {
       return writeJson(c, 200, applyShareSecurityHeaders(c, cached));
     }
@@ -343,7 +382,7 @@ export async function handleResolveShare(c: Context<AppEnv>): Promise<Response> 
 
   const sanitized = applyShareSecurityHeaders(c, res);
   if (sanitized.shareLink.accessMode === ShareAccessModes.Public && !sanitized.requiresPasscode) {
-    await writeKvJson(c.env.CACHE_KV, shareCacheKey(token), sanitized, 30);
+    await writeEdgeCacheJson('share', shareCacheKey(token), sanitized, 30, 60);
   }
   return writeJson(c, 200, sanitized);
 }
@@ -433,7 +472,7 @@ export async function handleVerifyFlipbookPasscode(c: Context<AppEnv>): Promise<
     throw badRequest('Flipbook ID and passcode are required.');
   }
 
-  const clientIp = getClientIp(c.req.raw.headers);
+  const clientIp = getClientIp(c.req.raw.headers, cfg.env === 'production');
   const botCheck = await verifyTurnstileToken(cfg, body.turnstileToken ?? '', clientIp);
   if (!botCheck.success) {
     throw forbidden(ErrorCodes.Forbidden, botCheck.error || 'Bot verification failed.');

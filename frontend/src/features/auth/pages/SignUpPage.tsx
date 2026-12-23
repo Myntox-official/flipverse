@@ -3,6 +3,7 @@ import { SignUp, useAuth } from '@clerk/react';
 import { AuthLayout } from '../components/AuthLayout';
 import { AuthSkeleton } from '../components/AuthSkeleton';
 import { flipverseClerkAppearance } from '../config/clerkAppearance';
+import { sanitizeRedirectPath } from '../../../utils/safeUrl';
 
 export interface SignUpPageProps {
   onBackHome: () => void;
@@ -12,11 +13,12 @@ export interface SignUpPageProps {
 function getSafeReturnTo(): string | undefined {
   try {
     const rt = new URLSearchParams(window.location.search).get('returnTo');
-    if (rt && rt.startsWith('/') && !rt.startsWith('//')) return rt;
+    if (!rt) return undefined;
+    const safe = sanitizeRedirectPath(rt, '');
+    return safe || undefined;
   } catch {
-
+    return undefined;
   }
-  return undefined;
 }
 
 export const SignUpPage: React.FC<SignUpPageProps> = ({

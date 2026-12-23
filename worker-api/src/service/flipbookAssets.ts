@@ -2,9 +2,10 @@ import { ErrorCodes } from '../apperr/codes';
 import { badRequest, forbidden } from '../apperr/error';
 import type { Flipbook } from '../domain/flipbook';
 import type { AuthIdentity } from '../domain/user';
+import { deleteEdgeCacheKey } from '../platform/cache/edgeCache';
 import type { PgExecutor } from '../platform/postgres/tx';
 import type { R2Client } from '../platform/r2/client';
-import { MediaVaultRepo } from '../repository/mediaVaultRepo';
+import { MediaVaultRepo, type MediaAsset } from '../repository/mediaVaultRepo';
 import { constantTimeEqual, hmacSignBase64Url, isDisallowedHost, isUUID } from '../util/crypto';
 
 const mediaVaultRepo = new MediaVaultRepo();
@@ -15,7 +16,8 @@ export const PENDING_UPLOAD_TTL_SECONDS = 1800;
 export async function resolveR2AssetUrl(
   r2: R2Client,
   bucketName: string,
-  raw: string
+  raw: string,
+  preferPublic = false
 ): Promise<string> {
   const trimmed = raw.trim();
   if (
@@ -35,6 +37,10 @@ export async function resolveR2AssetUrl(
     key = key.slice(bucketName.length + 1);
   }
   if (!key || trimmed.startsWith('/uploads/')) return raw;
+  if (preferPublic) {
+    const pub = r2.publicUrl(key);
+    if (pub) return pub;
+  }
   if (r2.isPresignConfigured()) {
     try {
       const signed = await r2.presignGetObject(key, 900);
@@ -48,53 +54,15 @@ export async function resolveR2AssetUrl(
   return pub || raw;
 }
 
-export async function resolveFlipbookAssetUrls(
-  db: PgExecutor | null,
-  r2: R2Client,
-  fb: Flipbook,
-  allowPublicMedia = false
-): Promise<void> {
-  const bucket = r2.bucketName;
-  if (fb.thumbnailUrl) {
-    fb.thumbnailUrl = await resolveR2AssetUrl(r2, bucket, fb.thumbnailUrl);
-  }
-  if (fb.storagePath) {
-    fb.storagePath = await resolveR2AssetUrl(r2, bucket, fb.storagePath);
-  }
-  if (fb.manifestUrl) {
-    fb.manifestUrl = await resolveR2AssetUrl(r2, bucket, fb.manifestUrl);
-  }
-
-  const pageFields = ['imageUrl', 'lowResUrl', 'highResUrl'];
-  const patchList = async (items?: unknown[]) => {
-    if (!Array.isArray(items)) return;
-    for (const item of items) {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-      const obj = item as Record<string, unknown>;
-      for (const field of pageFields) {
-        const val = obj[field];
-        if (typeof val === 'string' && val) {
-          obj[field] = await resolveR2AssetUrl(r2, bucket, val);
-        }
-      }
-    }
-  };
-
-  await patchList(fb.pages);
-  await patchList(fb.pageManifest);
-
-  if (db && fb.styleConfig && typeof fb.styleConfig === 'object') {
-    await resolveStyleMediaRefs(db, r2, fb.styleConfig, allowPublicMedia);
-  }
+interface StyleMediaTask {
+  target: Record<string, unknown>;
+  field: string;
+  assetId: string;
 }
 
-async function resolveStyleMediaRefs(
-  db: PgExecutor,
-  r2: R2Client,
-  style: Record<string, unknown>,
-  allowPublic: boolean
-): Promise<void> {
-  const tasks: Array<{ target: Record<string, unknown>; field: string; assetId: string }> = [];
+function collectStyleMediaTasks(style?: Record<string, unknown>): StyleMediaTask[] {
+  if (!style || typeof style !== 'object') return [];
+  const tasks: StyleMediaTask[] = [];
   const logo = style.logo;
   if (logo && typeof logo === 'object' && !Array.isArray(logo)) {
     const m = logo as Record<string, unknown>;
@@ -116,10 +84,19 @@ async function resolveStyleMediaRefs(
       tasks.push({ target: m, field: 'audioUrl', assetId: m.assetId });
     }
   }
+  return tasks;
+}
 
+async function applyStyleMediaUrls(
+  r2: R2Client,
+  tasks: StyleMediaTask[],
+  assetMap: Map<string, MediaAsset>,
+  allowPublic: boolean
+): Promise<void> {
   for (const task of tasks) {
+    const asset = assetMap.get(task.assetId);
+    if (!asset) continue;
     try {
-      const asset = await mediaVaultRepo.getById(db, task.assetId);
       if (allowPublic) {
         const pub = r2.publicUrl(asset.r2Key);
         if (pub) {
@@ -133,6 +110,81 @@ async function resolveStyleMediaRefs(
     } catch {
       continue;
     }
+  }
+}
+
+export async function resolveFlipbookAssetUrls(
+  db: PgExecutor | null,
+  r2: R2Client,
+  fb: Flipbook,
+  allowPublicMedia = false,
+  preloadedAssets?: Map<string, MediaAsset>
+): Promise<void> {
+  const bucket = r2.bucketName;
+  const resolveTop = [
+    fb.thumbnailUrl ? resolveR2AssetUrl(r2, bucket, fb.thumbnailUrl, allowPublicMedia).then((u) => { fb.thumbnailUrl = u; }) : Promise.resolve(),
+    fb.storagePath ? resolveR2AssetUrl(r2, bucket, fb.storagePath, allowPublicMedia).then((u) => { fb.storagePath = u; }) : Promise.resolve(),
+    fb.manifestUrl ? resolveR2AssetUrl(r2, bucket, fb.manifestUrl, allowPublicMedia).then((u) => { fb.manifestUrl = u; }) : Promise.resolve()
+  ];
+
+  const pageFields = ['imageUrl', 'lowResUrl', 'highResUrl'];
+  const patchList = async (items?: unknown[]) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const ops: Array<Promise<void>> = [];
+    for (const item of items) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const obj = item as Record<string, unknown>;
+      for (const field of pageFields) {
+        const val = obj[field];
+        if (typeof val === 'string' && val) {
+          ops.push(
+            resolveR2AssetUrl(r2, bucket, val, allowPublicMedia).then((u) => {
+              obj[field] = u;
+            })
+          );
+        }
+      }
+    }
+    if (ops.length > 0) await Promise.all(ops);
+  };
+
+  await Promise.all([...resolveTop, patchList(fb.pages), patchList(fb.pageManifest)]);
+
+  const tasks = collectStyleMediaTasks(fb.styleConfig);
+  if (tasks.length === 0) return;
+
+  let assetMap = preloadedAssets;
+  if (!assetMap && db) {
+    assetMap = await mediaVaultRepo.getByIds(
+      db,
+      tasks.map((t) => t.assetId)
+    );
+  }
+  if (assetMap && assetMap.size > 0) {
+    await applyStyleMediaUrls(r2, tasks, assetMap, allowPublicMedia);
+  }
+}
+
+export async function resolveFlipbookListAssetUrls(
+  db: PgExecutor | null,
+  r2: R2Client,
+  items: Flipbook[],
+  isPublic: (item: Flipbook) => boolean
+): Promise<void> {
+  if (items.length === 0) return;
+  const allAssetIds: string[] = [];
+  for (const item of items) {
+    const tasks = collectStyleMediaTasks(item.styleConfig);
+    for (const task of tasks) {
+      allAssetIds.push(task.assetId);
+    }
+  }
+  const assetMap =
+    db && allAssetIds.length > 0
+      ? await mediaVaultRepo.getByIds(db, allAssetIds)
+      : new Map<string, MediaAsset>();
+  for (const item of items) {
+    await resolveFlipbookAssetUrls(null, r2, item, isPublic(item), assetMap);
   }
 }
 
@@ -402,24 +454,20 @@ export function formatLeadsCsv(leads: Array<Record<string, unknown>>): string {
 }
 
 export async function invalidateFlipbookCaches(
-  kv: KVNamespace | undefined,
+  _kv: KVNamespace | undefined,
   bookId?: string,
   slug?: string
 ): Promise<void> {
-  if (!kv) return;
-  const tasks: Array<Promise<unknown>> = [kv.put('fb_list_ver', String(Date.now()))];
-  if (bookId) tasks.push(kv.delete(`fb_pub:v1:${bookId}`));
-  if (slug && slug !== bookId) tasks.push(kv.delete(`fb_pub:v1:${slug}`));
-  await Promise.all(tasks.map((p) => p.catch(() => undefined)));
+  const tasks: Array<Promise<unknown>> = [];
+  if (bookId) tasks.push(deleteEdgeCacheKey('fb_pub', bookId));
+  if (slug && slug !== bookId) tasks.push(deleteEdgeCacheKey('fb_pub', slug));
+  if (tasks.length > 0) {
+    await Promise.all(tasks.map((p) => p.catch(() => undefined)));
+  }
 }
 
-export async function getFlipbookListVersion(kv: KVNamespace | undefined): Promise<string> {
-  if (!kv) return '0';
-  try {
-    return (await kv.get('fb_list_ver')) ?? '0';
-  } catch {
-    return '0';
-  }
+export async function getFlipbookListVersion(_kv: KVNamespace | undefined): Promise<string> {
+  return 'v1';
 }
 
 export function parseExpectedVersion(ifMatch: string | undefined, bodyVersion?: unknown): number {

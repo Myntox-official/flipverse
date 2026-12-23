@@ -4,7 +4,7 @@ export type PgClient = Sql<Record<string, unknown>>;
 
 export function createPostgresClient(connectionString: string): PgClient {
   return postgres(connectionString, {
-    max: 5,
+    max: 2,
     prepare: false,
     fetch_types: false,
     idle_timeout: 5,

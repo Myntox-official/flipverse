@@ -4,14 +4,10 @@
   "private": true,
   "description": "Heyzine-inspired 3D Flipbook Digital Publishing SaaS Platform",
   "scripts": {
-    "build": "cd server-go && go build -o bin/api ./cmd/api && go build -o bin/migrate ./cmd/migrate && cd .. && npm --prefix frontend run build",
-    "start": "cd server-go && ./bin/api",
-    "dev:server": "cd server-go && go run ./cmd/api",
+    "build": "npm --prefix worker-api run typecheck && npm --prefix frontend run build",
+    "dev:api": "npm --prefix worker-api run dev",
     "dev:frontend": "npm --prefix frontend run dev",
-    "test": "cd server-go && go test -race -count=1 ./... && cd .. && npm --prefix frontend test"
-  },
-  "dependencies": {
-    "@neon/config": "^1.14.13",
-    "@neon/env": "^2.1.16"
+    "test": "npm --prefix worker-api test && npm --prefix frontend test",
+    "deploy:api": "npm --prefix worker-api run deploy"
   }
 }

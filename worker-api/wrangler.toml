@@ -6,6 +6,9 @@ compatibility_flags = ["nodejs_compat"]
 [observability]
 enabled = true
 
+[placement]
+mode = "smart"
+
 [[hyperdrive]]
 binding = "HYPERDRIVE"
 id = "6e84c4330d454575970ebc5fe85c1c3d"
@@ -61,3 +64,18 @@ CLOUDFLARE_ACCOUNT_ID = "7e2533667b44a2d8ce0467fff5030b51"
 [[env.staging.r2_buckets]]
 binding = "R2_BUCKET"
 bucket_name = "flipverse"
+
+[env.staging.ai]
+binding = "AI"
+
+[[env.staging.unsafe.bindings]]
+name = "RATE_LIMITER_STD"
+type = "ratelimit"
+namespace_id = "2001"
+simple = { limit = 120, period = 60 }
+
+[[env.staging.unsafe.bindings]]
+name = "RATE_LIMITER_SENSITIVE"
+type = "ratelimit"
+namespace_id = "2002"
+simple = { limit = 15, period = 60 }

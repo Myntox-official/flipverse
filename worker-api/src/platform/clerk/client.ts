@@ -126,4 +126,33 @@ export class ClerkApiClient {
       scopes
     };
   }
+
+  async revokeUserSessions(clerkUserId: string): Promise<number> {
+    if (!clerkUserId || !this.secretKey) return 0;
+    const listRes = await fetch(
+      `${this.baseUrl}/sessions?user_id=${encodeURIComponent(clerkUserId)}&status=active`,
+      {
+        headers: this.authHeaders(),
+        signal: AbortSignal.timeout(5000)
+      }
+    );
+    if (!listRes.ok) return 0;
+    const sessions = (await listRes.json()) as Array<{ id?: string }>;
+    if (!Array.isArray(sessions) || sessions.length === 0) return 0;
+    let revoked = 0;
+    await Promise.all(
+      sessions
+        .map((s) => s.id)
+        .filter((id): id is string => Boolean(id))
+        .map(async (sid) => {
+          const res = await fetch(`${this.baseUrl}/sessions/${encodeURIComponent(sid)}/revoke`, {
+            method: 'POST',
+            headers: this.authHeaders(),
+            signal: AbortSignal.timeout(5000)
+          });
+          if (res.ok) revoked += 1;
+        })
+    );
+    return revoked;
+  }
 }

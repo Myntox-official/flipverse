@@ -75,9 +75,13 @@ export class PlatformRepo {
     try {
       await db`
         INSERT INTO public.conversion_jobs (
-          id, flipbook_id, user_id, org_id, r2_source_key, status, progress, created_at, updated_at
+          id, flipbook_id, user_id, org_id, workspace_id, r2_source_key, status, progress, created_at, updated_at
         ) VALUES (
           ${id}::uuid, ${input.flipbookId}::uuid, ${input.userId}, ${orgId}::uuid,
+          COALESCE(
+            ${orgId}::uuid,
+            (SELECT workspace_id FROM public.flipbooks WHERE id = ${input.flipbookId}::uuid LIMIT 1)
+          ),
           ${input.r2SourceKey}, 'queued', 5, ${now}::timestamptz, ${now}::timestamptz
         )
       `;
@@ -259,17 +263,22 @@ export class PlatformRepo {
     scopes: string[]
   ): Promise<{ id: string; name: string; apiKey: string; prefix: string; scopes: string[]; createdAt: string }> {
     const id = newUUIDv4();
-    const rawKey = `fb_live_${randomHex(20)}`;
-    const prefix = rawKey.slice(0, 14);
+    const rawKey = `fv_live_${randomHex(20)}`;
+    const prefix = rawKey.slice(0, 12);
     const keyHash = await sha256Hex(rawKey);
     const wsId = workspaceId && isUUID(workspaceId) ? workspaceId : null;
     const now = new Date().toISOString();
     try {
       await db`
         INSERT INTO public.developer_api_keys (
-          id, workspace_id, owner_id, name, key_prefix, key_hash, scopes, created_at
+          id, workspace_id, owner_id, created_by, name, key_prefix, key_hash, scopes, created_at
         ) VALUES (
-          ${id}::uuid, ${wsId}::uuid, ${ownerId}, ${name}, ${prefix}, ${keyHash}, ${toPgTextArray(scopes)}::text[], ${now}::timestamptz
+          ${id}::uuid,
+          COALESCE(
+            ${wsId}::uuid,
+            (SELECT id FROM public.workspaces WHERE owner_user_id = ${ownerId} AND type = 'personal' AND deleted_at IS NULL LIMIT 1)
+          ),
+          ${ownerId}, ${ownerId}, ${name}, ${prefix}, ${keyHash}, ${toPgTextArray(scopes)}::text[], ${now}::timestamptz
         )
       `;
       return { id, name, apiKey: rawKey, prefix, scopes, createdAt: now };
@@ -278,14 +287,49 @@ export class PlatformRepo {
     }
   }
 
-  async deleteDeveloperKey(db: PgExecutor, ownerId: string, keyId: string): Promise<void> {
-    if (!isUUID(keyId)) return;
+  async deleteDeveloperKey(db: PgExecutor, ownerId: string, keyId: string): Promise<string | null> {
+    if (!isUUID(keyId)) return null;
     try {
-      await db`
+      const rows = (await db`
         UPDATE public.developer_api_keys
-        SET revoked_at = now()
+        SET revoked_at = now(), revoked_by = ${ownerId}
         WHERE id = ${keyId}::uuid AND owner_id = ${ownerId} AND revoked_at IS NULL
-      `;
+        RETURNING key_hash
+      `) as unknown as Array<{ key_hash: string }>;
+      return rows[0]?.key_hash ?? null;
+    } catch (err) {
+      throw mapPostgresError(err);
+    }
+  }
+
+  async rotateDeveloperKey(
+    db: PgExecutor,
+    ownerId: string,
+    workspaceId: string,
+    keyId: string
+  ): Promise<{
+    oldKeyHash: string;
+    created: { id: string; name: string; apiKey: string; prefix: string; scopes: string[]; createdAt: string };
+  }> {
+    if (!isUUID(keyId)) throw notFound('API key not found.');
+    try {
+      const revoked = (await db`
+        UPDATE public.developer_api_keys
+        SET revoked_at = now(), revoked_by = ${ownerId}
+        WHERE id = ${keyId}::uuid AND owner_id = ${ownerId} AND revoked_at IS NULL
+        RETURNING key_hash, name, scopes, workspace_id::text AS workspace_id
+      `) as unknown as Array<{
+        key_hash: string;
+        name: string;
+        scopes: string[] | null;
+        workspace_id: string | null;
+      }>;
+      const old = revoked[0];
+      if (!old) throw notFound('API key not found.');
+      const nextScopes = Array.isArray(old.scopes) && old.scopes.length > 0 ? old.scopes : ['flipbooks:read'];
+      const targetWs = old.workspace_id || workspaceId;
+      const created = await this.createDeveloperKey(db, ownerId, targetWs, old.name, nextScopes);
+      return { oldKeyHash: old.key_hash, created };
     } catch (err) {
       throw mapPostgresError(err);
     }
@@ -334,7 +378,12 @@ export class PlatformRepo {
         INSERT INTO public.developer_webhooks (
           id, workspace_id, owner_id, url, events, secret_hash, active, created_at
         ) VALUES (
-          ${id}::uuid, ${wsId}::uuid, ${ownerId}, ${url}, ${toPgTextArray(events)}::text[], ${secretHash}, true, ${now}::timestamptz
+          ${id}::uuid,
+          COALESCE(
+            ${wsId}::uuid,
+            (SELECT id FROM public.workspaces WHERE owner_user_id = ${ownerId} AND type = 'personal' AND deleted_at IS NULL LIMIT 1)
+          ),
+          ${ownerId}, ${url}, ${toPgTextArray(events)}::text[], ${secretHash}, true, ${now}::timestamptz
         )
       `;
       return {
@@ -382,8 +431,12 @@ export class PlatformRepo {
     const now = new Date().toISOString();
     try {
       const rows = (await db`
-        INSERT INTO public.custom_domains (id, domain, flipbook_id, owner_id, status, cname_target, created_at)
-        VALUES (${id}::uuid, ${cleanDomain}, ${flipbookId}::uuid, ${ownerId}, 'pending', 'cname.flipbook.app', ${now}::timestamptz)
+        INSERT INTO public.custom_domains (id, domain, flipbook_id, workspace_id, owner_id, status, cname_target, created_at)
+        VALUES (
+          ${id}::uuid, ${cleanDomain}, ${flipbookId}::uuid,
+          (SELECT workspace_id FROM public.flipbooks WHERE id = ${flipbookId}::uuid LIMIT 1),
+          ${ownerId}, 'pending', 'domains.flipverse.app', ${now}::timestamptz
+        )
         ON CONFLICT (domain) DO UPDATE SET
           flipbook_id = EXCLUDED.flipbook_id
         WHERE public.custom_domains.owner_id = ${ownerId}

@@ -15,9 +15,7 @@ export interface Env {
     get: (key: string) => Promise<string | null>;
     put: (key: string, value: string, options?: { expirationTtl?: number }) => Promise<void>;
   };
-  WORKER_API_PREFIXES?: string;
   ENVIRONMENT?: string;
-  API_BACKEND_URL?: string;
   SPA_ORIGIN?: string;
   R2_PUBLIC_URL?: string;
   DEFAULT_OG_IMAGE?: string;
@@ -47,41 +45,6 @@ export interface FlipbookMetadata {
     };
   };
 }
-
-const DEFAULT_WORKER_API_PREFIXES = [
-  '/api/categories',
-  '/api/collections',
-  '/api/media',
-  '/api/v1/media',
-  '/api/auth',
-  '/api/v1/auth',
-  '/api/workspaces',
-  '/api/invitations',
-  '/api/shares',
-  '/api/public/shares',
-  '/api/shared',
-  '/api/read',
-  '/api/share-links',
-  '/api/security/verify-turnstile',
-  '/api/flipbooks',
-  '/api/ebooks',
-  '/api/upload',
-  '/api/uploads',
-  '/api/assets/r2',
-  '/api/jobs',
-  '/api/analytics',
-  '/api/plans',
-  '/api/billing',
-  '/api/developer',
-  '/api/custom-domains',
-  '/api/orgs',
-  '/webhooks/clerk',
-  '/api/webhooks/clerk',
-  '/webhooks/razorpay',
-  '/api/webhooks/razorpay',
-  '/api/webhooks/dead-letters',
-  '/api/privacy'
-];
 
 const FORWARDED_REQUEST_HEADERS = [
   'authorization',
@@ -116,35 +79,16 @@ const SOCIAL_BOT_PATTERNS: RegExp[] = [
   /redditbot/i
 ];
 
-export function parseWorkerApiPrefixes(raw?: string): string[] {
-  if (raw === undefined) return DEFAULT_WORKER_API_PREFIXES;
-  const trimmed = raw.trim();
-  if (!trimmed) return [];
-  if (trimmed === '*') return ['*'];
-  return trimmed
-    .split(',')
-    .map((entry) => entry.trim().replace(/\/+$/, ''))
-    .filter((entry) => entry === '*' || entry.startsWith('/'));
-}
-
-export function shouldRouteToWorkerApi(pathname: string, prefixes: string[]): boolean {
-  if (prefixes.includes('*')) {
-    return (
-      pathname.startsWith('/api/') ||
-      pathname === '/api' ||
-      pathname.startsWith('/v1/') ||
-      pathname.startsWith('/uploads/') ||
-      pathname.startsWith('/webhooks/') ||
-      pathname === '/healthz' ||
-      pathname === '/readyz'
-    );
-  }
-  for (const prefix of prefixes) {
-    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
-      return true;
-    }
-  }
-  return false;
+export function isWorkerApiPath(pathname: string): boolean {
+  return (
+    pathname.startsWith('/api/') ||
+    pathname === '/api' ||
+    pathname.startsWith('/v1/') ||
+    pathname.startsWith('/uploads/') ||
+    pathname.startsWith('/webhooks/') ||
+    pathname === '/healthz' ||
+    pathname === '/readyz'
+  );
 }
 
 export function buildProxyRequest(request: Request, targetUrl: string): Request {
@@ -237,47 +181,74 @@ export function generateOpenGraphHtml(params: {
 </html>`;
 }
 
+const EDGE_CACHE_ORIGIN = 'https://cache.flipverse.internal';
+
+function getEdgeCache(): Cache | null {
+  try {
+    const store = (globalThis as unknown as { caches?: { default?: Cache } }).caches;
+    return store?.default ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function buildEdgeCacheRequest(namespace: string, key: string): Request {
+  return new Request(
+    `${EDGE_CACHE_ORIGIN}/${encodeURIComponent(namespace)}/${encodeURIComponent(key)}`,
+    { method: 'GET' }
+  );
+}
+
 export async function fetchFlipbookMetadata(
   id: string,
   env: Env,
-  requestOrigin: string
+  requestOrigin: string,
+  ctx?: ExecutionContext
 ): Promise<FlipbookMetadata | null> {
-  const cacheKey = `edge_fb_meta:v1:${id}`;
-  if (env.CACHE_KV) {
+  const cache = getEdgeCache();
+  const cacheReq = buildEdgeCacheRequest('edge_fb_meta', id);
+  if (cache) {
     try {
-      const hit = await env.CACHE_KV.get(cacheKey);
-      if (hit) return JSON.parse(hit) as FlipbookMetadata;
+      const hit = await cache.match(cacheReq);
+      if (hit) return (await hit.json()) as FlipbookMetadata;
     } catch {
       void 0;
     }
   }
 
   const endpointPath = `/api/flipbooks/${encodeURIComponent(id)}`;
-  const workerPrefixes = parseWorkerApiPrefixes(env.WORKER_API_PREFIXES);
-  const useWorker = Boolean(env.API_WORKER && shouldRouteToWorkerApi(endpointPath, workerPrefixes));
+  if (!env.API_WORKER) return null;
 
   try {
-    const res = useWorker
-      ? await env.API_WORKER!.fetch(
-          new Request(`${requestOrigin}${endpointPath}`, {
-            headers: {
-              Accept: 'application/json',
-              'User-Agent': 'Cloudflare-Edge-Worker/1.0'
-            }
-          })
-        )
-      : await fetch(`${(env.API_BACKEND_URL || requestOrigin).replace(/\/$/, '')}${endpointPath}`, {
-          headers: {
-            Accept: 'application/json',
-            'User-Agent': 'Cloudflare-Edge-Worker/1.0'
-          },
-          signal: AbortSignal.timeout(5000)
-        });
+    const res = await env.API_WORKER.fetch(
+      new Request(`${requestOrigin}${endpointPath}`, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'Cloudflare-Edge-Worker/1.0'
+        }
+      })
+    );
 
     if (res.ok) {
       const meta = (await res.json()) as FlipbookMetadata;
-      if (env.CACHE_KV) {
-        await env.CACHE_KV.put(cacheKey, JSON.stringify(meta), { expirationTtl: 60 }).catch(() => undefined);
+      if (cache) {
+        const putPromise = cache
+          .put(
+            cacheReq,
+            new Response(JSON.stringify(meta), {
+              status: 200,
+              headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300'
+              }
+            })
+          )
+          .catch(() => undefined);
+        if (ctx) {
+          ctx.waitUntil(putPromise);
+        } else {
+          await putPromise;
+        }
       }
       return meta;
     }
@@ -291,14 +262,14 @@ export async function fetchFlipbookMetadata(
 export async function handleRequest(
   request: Request,
   env: Env,
-  _ctx?: ExecutionContext
+  ctx?: ExecutionContext
 ): Promise<Response> {
   const url = new URL(request.url);
   const flipbookId = extractFlipbookId(url.pathname);
   const userAgent = request.headers.get('User-Agent');
 
   if (flipbookId && isSocialBot(userAgent)) {
-    const metadata = await fetchFlipbookMetadata(flipbookId, env, url.origin);
+    const metadata = await fetchFlipbookMetadata(flipbookId, env, url.origin, ctx);
 
     const title =
       metadata?.title ||
@@ -341,20 +312,22 @@ export async function handleRequest(
     });
   }
 
-  const workerPrefixes = parseWorkerApiPrefixes(env.WORKER_API_PREFIXES);
-  if (env.API_WORKER && shouldRouteToWorkerApi(url.pathname, workerPrefixes)) {
-    return env.API_WORKER.fetch(buildProxyRequest(request, request.url));
-  }
-
-  if (
-    (url.pathname.startsWith('/api/') ||
-      url.pathname.startsWith('/v1/') ||
-      url.pathname.startsWith('/uploads/') ||
-      url.pathname.startsWith('/webhooks/')) &&
-    env.API_BACKEND_URL
-  ) {
-    const targetUrl = new URL(url.pathname + url.search, env.API_BACKEND_URL);
-    return fetch(buildProxyRequest(request, targetUrl.toString()));
+  if (isWorkerApiPath(url.pathname)) {
+    if (env.API_WORKER) {
+      return env.API_WORKER.fetch(buildProxyRequest(request, request.url));
+    }
+    return new Response(
+      JSON.stringify({
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'API worker binding is not configured.'
+        }
+      }),
+      {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' }
+      }
+    );
   }
 
   if (env.ASSETS) {
@@ -378,14 +351,14 @@ export function applySecurityHeaders(
   response: Response,
   pathname: string,
   allowedEmbedOrigins?: string[],
-  apiBackendUrl?: string
+  isHttps = true
 ): Response {
   const headers = new Headers(response.headers);
   const isEmbed = pathname.startsWith('/embed/');
   const validOrigins = (allowedEmbedOrigins || [])
     .map((raw) => {
       const s = (raw || '').trim();
-      if (!s || /[;\s]/.test(s)) return null;
+      if (!s || !/^https?:\/\/[a-zA-Z0-9.-]+(:\d+)?$/.test(s)) return null;
       try {
         const u = new URL(s);
         if (
@@ -410,18 +383,16 @@ export function applySecurityHeaders(
       : 'frame-ancestors *;'
     : "frame-ancestors 'self';";
 
-  let apiConnectOrigin = '';
-  if (apiBackendUrl) {
-    try {
-      apiConnectOrigin = new URL(apiBackendUrl).origin;
-    } catch {
-      apiConnectOrigin = '';
-    }
-  }
-
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  if (isHttps) {
+    headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  if (!isEmbed) {
+    headers.set('X-Frame-Options', 'SAMEORIGIN');
+  }
   headers.set(
     'Content-Security-Policy',
     [
@@ -432,7 +403,7 @@ export function applySecurityHeaders(
       "img-src 'self' data: blob: https: https://img.clerk.com",
       "worker-src 'self' blob:",
       "frame-src 'self' https://*.clerk.accounts.dev https://challenges.cloudflare.com https://www.youtube.com https://player.vimeo.com",
-      `connect-src 'self' ${apiConnectOrigin} https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com`.replace(/\s+/g, ' '),
+      "connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com",
       frameAncestors
     ].join('; ')
   );
@@ -452,44 +423,56 @@ export function extractEmbedFlipbookId(pathname: string): string | null {
 export async function resolveCustomDomainFlipbookId(
   hostname: string,
   env: Env,
-  requestOrigin: string
+  requestOrigin: string,
+  ctx?: ExecutionContext
 ): Promise<string | null> {
   const normalized = hostname.trim().toLowerCase();
-  const cacheKey = `edge_cdom:v1:${normalized}`;
-  if (env.CACHE_KV) {
+  const cache = getEdgeCache();
+  const cacheReq = buildEdgeCacheRequest('edge_cdom', normalized);
+  if (cache) {
     try {
-      const hit = await env.CACHE_KV.get(cacheKey);
-      if (hit) return hit;
+      const hit = await cache.match(cacheReq);
+      if (hit) {
+        const cached = (await hit.json()) as { flipbookId?: string };
+        if (cached.flipbookId) return cached.flipbookId;
+      }
     } catch {
       void 0;
     }
   }
 
   const endpointPath = `/api/custom-domains/resolve?domain=${encodeURIComponent(normalized)}`;
-  const workerPrefixes = parseWorkerApiPrefixes(env.WORKER_API_PREFIXES);
-  const useWorker = Boolean(env.API_WORKER && shouldRouteToWorkerApi('/api/custom-domains/resolve', workerPrefixes));
+  if (!env.API_WORKER) return null;
 
   try {
-    const res = useWorker
-      ? await env.API_WORKER!.fetch(
-          new Request(`${requestOrigin}${endpointPath}`, {
+    const res = await env.API_WORKER.fetch(
+      new Request(`${requestOrigin}${endpointPath}`, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'Cloudflare-Edge-Worker/1.0'
+        }
+      })
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { flipbookId?: string };
+    if (data.flipbookId && cache) {
+      const putPromise = cache
+        .put(
+          cacheReq,
+          new Response(JSON.stringify({ flipbookId: data.flipbookId }), {
+            status: 200,
             headers: {
-              Accept: 'application/json',
-              'User-Agent': 'Cloudflare-Edge-Worker/1.0'
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300'
             }
           })
         )
-      : await fetch(`${(env.API_BACKEND_URL || requestOrigin).replace(/\/$/, '')}${endpointPath}`, {
-          headers: {
-            Accept: 'application/json',
-            'User-Agent': 'Cloudflare-Edge-Worker/1.0'
-          },
-          signal: AbortSignal.timeout(5000)
-        });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { flipbookId?: string };
-    if (data.flipbookId && env.CACHE_KV) {
-      await env.CACHE_KV.put(cacheKey, data.flipbookId, { expirationTtl: 60 }).catch(() => undefined);
+        .catch(() => undefined);
+      if (ctx) {
+        ctx.waitUntil(putPromise);
+      } else {
+        await putPromise;
+      }
     }
     return data.flipbookId || null;
   } catch {
@@ -505,10 +488,10 @@ export default {
 
     const embedId = extractEmbedFlipbookId(url.pathname);
     if (embedId) {
-      const meta = await fetchFlipbookMetadata(embedId, env, url.origin);
+      const meta = await fetchFlipbookMetadata(embedId, env, url.origin, ctx);
       allowedEmbedOrigins = meta?.allowedEmbedOrigins;
     }
 
-    return applySecurityHeaders(res, url.pathname, allowedEmbedOrigins, env.API_BACKEND_URL);
+    return applySecurityHeaders(res, url.pathname, allowedEmbedOrigins, url.protocol === 'https:');
   }
 };

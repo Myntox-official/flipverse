@@ -1,4 +1,4 @@
-import { scryptSync, timingSafeEqual } from 'node:crypto';
+import { scryptSync } from 'node:crypto';
 
 const textEncoder = new TextEncoder();
 const PASSCODE_PBKDF2_ITERATIONS = 100000;
@@ -55,14 +55,15 @@ export async function generateTokenPair(): Promise<{ raw: string; hash: string }
 
 export function constantTimeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
 }
 
 export function constantTimeEqual(a: string, b: string): boolean {
-  const ba = textEncoder.encode(a);
-  const bb = textEncoder.encode(b);
-  if (ba.length !== bb.length) return false;
-  return timingSafeEqual(ba, bb);
+  return constantTimeEqualBytes(textEncoder.encode(a), textEncoder.encode(b));
 }
 
 export async function hmacSignBase64Url(message: string, secret: string): Promise<string> {
@@ -253,9 +254,10 @@ export function validateOutboundUrl(rawUrl: string, requireHttps: boolean): void
   }
 }
 
-export function getClientIp(headers: Headers): string {
+export function getClientIp(headers: Headers, isProduction = false): string {
   const cfIp = headers.get('cf-connecting-ip')?.trim();
   if (cfIp) return cfIp;
+  if (isProduction) return 'unknown';
   const xff = headers.get('x-forwarded-for');
   if (xff) {
     const first = xff.split(',')[0]?.trim();

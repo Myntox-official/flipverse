@@ -103,17 +103,35 @@ describe('Workspaces RBAC & Auth snapshot cache', () => {
     expect(freeShareErr).toMatchObject({ status: 403, code: 'FORBIDDEN_PLAN' });
   });
 
-  it('computes canonical permission sets and invalidates KV auth snapshots', async () => {
+  it('computes canonical permission sets and invalidates edge auth snapshots', async () => {
     expect(effectivePermissionsForPlanAndRole('free', 'viewer')).toEqual(['ebook:view']);
     expect(effectivePermissionsForPlanAndRole('standard', 'editor')).toContain('ebook:share');
     expect(effectivePermissionsForPlanAndRole('standard', 'editor')).not.toContain('org:create');
     expect(effectivePermissionsForPlanAndRole('enterprise', 'admin')).toContain('org:manage_members');
 
-    const { kv, store } = createFakeKv();
-    store.set(authSnapshotCacheKey('u1', ''), '{"cached":true}');
-    store.set(authSnapshotCacheKey('u1', 'org_1'), '{"cached":true}');
-    await invalidateUserAuthCache(kv, 'u1', ['org_1']);
-    expect(store.size).toBe(0);
+    const store = new Map<string, Response>();
+    (globalThis as unknown as { caches?: { default?: Cache } }).caches = {
+      default: {
+        match: async (req: Request | string) => {
+          const hit = store.get(typeof req === 'string' ? req : req.url);
+          return hit ? hit.clone() : undefined;
+        },
+        put: async (req: Request | string, res: Response) => {
+          store.set(typeof req === 'string' ? req : req.url, res.clone());
+        },
+        delete: async (req: Request | string) => store.delete(typeof req === 'string' ? req : req.url)
+      } as Cache
+    };
+    const { writeEdgeCacheJson } = await import('../src/platform/cache/edgeCache');
+    await writeEdgeCacheJson('auth_snap', authSnapshotCacheKey('u1', ''), { cached: true });
+    await writeEdgeCacheJson('auth_snap', authSnapshotCacheKey('u1', 'org_1'), { cached: true });
+    const { kv } = createFakeKv();
+    try {
+      await invalidateUserAuthCache(kv, 'u1', ['org_1']);
+      expect(store.size).toBe(0);
+    } finally {
+      delete (globalThis as unknown as { caches?: unknown }).caches;
+    }
   });
 
   it('enforces auth gates across /api/auth and /api/workspaces routes', async () => {

@@ -7,6 +7,7 @@ import { withWorkspaceTx } from '../../platform/postgres/tx';
 import { invalidateUserAuthCache } from '../../service/authService';
 import { WorkspaceService } from '../../service/workspaceService';
 import type { AppEnv } from '../context';
+import { invalidateApiKeyCache, revokeCreatorKeysInWorkspace } from '../middleware/apiKeyAuth';
 import { decodeAndValidate } from '../httpx/decode';
 import { parseOffsetPage } from '../httpx/pagination';
 import { writeJson, writeNoContent } from '../httpx/respond';
@@ -415,7 +416,7 @@ export async function handleUpdateOrgMemberStatusAlias(c: Context<AppEnv>): Prom
     updateOrgMemberStatusSchema,
     c.get('config').maxBodyBytes
   );
-  const updated = await withWorkspaceTx(
+  const { updated, revokedKeyHashes } = await withWorkspaceTx(
     c.get('getSql')(),
     { userId: identity.clerkUserId, workspaceId: orgId },
     async (tx) => {
@@ -439,10 +440,17 @@ export async function handleUpdateOrgMemberStatusAlias(c: Context<AppEnv>): Prom
       `) as unknown as Array<{ id: string; user_id: string; role: string; status: string }>;
       const row = rows[0];
       if (!row) throw badRequest('Organization member not found.');
-      return row;
+      const hashes =
+        req.status === 'suspended'
+          ? await revokeCreatorKeysInWorkspace(tx, orgId, row.user_id, identity.clerkUserId)
+          : [];
+      return { updated: row, revokedKeyHashes: hashes };
     }
   );
-  await invalidateUserAuthCache(c.env.CACHE_KV, updated.user_id, [orgId]);
+  await Promise.all([
+    invalidateUserAuthCache(c.env.CACHE_KV, updated.user_id, [orgId]),
+    ...revokedKeyHashes.map((h) => invalidateApiKeyCache(h))
+  ]);
   return writeJson(c, 200, { member: updated });
 }
 

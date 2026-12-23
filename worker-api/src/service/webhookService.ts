@@ -184,8 +184,12 @@ export class WebhookService {
             break;
           }
           case 'session.revoked':
-          case 'session.removed': {
-            outcome = 'session_revoked_logged';
+          case 'session.removed':
+          case 'session.ended': {
+            if (entityId && kv) {
+              await kv.put(`revoked_sid:${entityId}`, '1', { expirationTtl: 300 }).catch(() => undefined);
+            }
+            outcome = 'session_revoked';
             break;
           }
           default:
@@ -212,7 +216,7 @@ export class WebhookService {
       throw err;
     }
 
-    if (processed && kv) {
+    if (processed) {
       if (evt.type.startsWith('user.') && entityId) {
         await invalidateUserAuthCache(kv, entityId);
       } else if (evt.type.startsWith('organizationMembership.')) {

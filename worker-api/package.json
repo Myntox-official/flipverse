@@ -10,9 +10,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:verify-parity": "tsx scripts/verify-db-parity.ts",
-    "ops:reconcile-clerk": "tsx scripts/reconcile-clerk.ts",
-    "ops:verify-api-parity": "tsx scripts/verify-api-parity.ts"
+    "ops:reconcile-clerk": "tsx scripts/reconcile-clerk.ts"
   },
   "dependencies": {
     "aws4fetch": "^1.0.20",

@@ -163,7 +163,6 @@ export class UserRepo {
       await db`DELETE FROM public.media_objects WHERE workspace_id IN (SELECT id FROM public.workspaces WHERE owner_user_id = ${userId} AND type = 'personal')`;
       await db`DELETE FROM public.workspace_members WHERE user_id = ${userId}`;
       await db`DELETE FROM public.workspaces WHERE owner_user_id = ${userId} AND type = 'personal'`;
-      await db`DELETE FROM public.organizations WHERE admin_user_id = ${userId}`;
       await db`DELETE FROM public.profiles WHERE id = ${userId}`;
     } catch (err) {
       throw mapPostgresError(err);

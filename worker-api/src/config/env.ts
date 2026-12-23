@@ -31,7 +31,7 @@ export interface Env {
 
   CLOUDFLARE_ACCOUNT_ID?: string;
   CLOUDFLARE_API_TOKEN?: string;
-  CLOUDFLARE_ZONE_ID?: string;
+  AI_GATEWAY_ID?: string;
   TURNSTILE_SECRET_KEY?: string;
 
   RAZORPAY_KEY_ID?: string;
@@ -62,7 +62,7 @@ export interface AppConfig {
   r2Region: string;
   cloudflareAccountId: string;
   cloudflareApiToken: string;
-  cloudflareZoneId: string;
+  aiGatewayId: string;
   turnstileSecretKey: string;
   razorpayKeyId: string;
   razorpayKeySecret: string;
@@ -143,7 +143,7 @@ export function loadConfig(env: Env): AppConfig {
     r2Region: (env.R2_REGION ?? 'auto').trim() || 'auto',
     cloudflareAccountId: (env.CLOUDFLARE_ACCOUNT_ID ?? '').trim(),
     cloudflareApiToken: (env.CLOUDFLARE_API_TOKEN ?? '').trim(),
-    cloudflareZoneId: (env.CLOUDFLARE_ZONE_ID ?? '').trim(),
+    aiGatewayId: (env.AI_GATEWAY_ID ?? '').trim(),
     turnstileSecretKey: (env.TURNSTILE_SECRET_KEY ?? '').trim(),
     razorpayKeyId: (env.RAZORPAY_KEY_ID ?? '').trim(),
     razorpayKeySecret: (env.RAZORPAY_KEY_SECRET ?? '').trim(),

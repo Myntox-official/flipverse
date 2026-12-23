@@ -1,7 +1,7 @@
 import { badRequest, notFound } from '../apperr/error';
 import { MediaStatuses, type MediaObject, type MediaStatus } from '../domain/media';
 import { mapPostgresError } from '../platform/postgres/errorMap';
-import type { PgExecutor } from '../platform/postgres/tx';
+import { toPgUuidArray, type PgExecutor } from '../platform/postgres/tx';
 import { isUUID, newUUIDv4 } from '../util/crypto';
 
 interface MediaObjectRow {
@@ -112,6 +112,21 @@ export class MediaRepo {
         SET status = 'deleted', updated_at = now()
         WHERE id = ${mediaId}::uuid AND workspace_id = ${workspaceId}::uuid
       `;
+    } catch (err) {
+      throw mapPostgresError(err);
+    }
+  }
+
+  async markDeletedBatch(db: PgExecutor, ids: string[]): Promise<number> {
+    const valid = ids.filter((id) => isUUID(id));
+    if (valid.length === 0) return 0;
+    try {
+      const res = await db`
+        UPDATE public.media_objects
+        SET status = 'deleted', updated_at = now()
+        WHERE id = ANY(${toPgUuidArray(valid)}::uuid[])
+      `;
+      return (res as unknown as { count: number }).count ?? valid.length;
     } catch (err) {
       throw mapPostgresError(err);
     }

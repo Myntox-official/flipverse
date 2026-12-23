@@ -1,7 +1,7 @@
 import { ErrorCodes } from '../apperr/codes';
 import { badRequest, forbidden, notFound } from '../apperr/error';
 import { mapPostgresError } from '../platform/postgres/errorMap';
-import type { PgExecutor } from '../platform/postgres/tx';
+import { toPgUuidArray, type PgExecutor } from '../platform/postgres/tx';
 import { isUUID, newUUIDv4 } from '../util/crypto';
 
 export interface MediaAsset {
@@ -73,11 +73,18 @@ export class MediaVaultRepo {
     try {
       const rows = (await db`
         INSERT INTO public.media_assets (
-          id, user_id, organization_id, asset_kind, r2_key, original_filename,
+          id, user_id, organization_id, workspace_id, asset_kind, r2_key, original_filename,
           mime_type, size_bytes, duration_ms, width, height
         )
         VALUES (
-          ${id}::uuid, ${input.userId}, NULLIF(${orgId}, '')::uuid, ${input.assetKind},
+          ${id}::uuid,
+          ${input.userId},
+          NULLIF(${orgId}, '')::uuid,
+          COALESCE(
+            NULLIF(${orgId}, '')::uuid,
+            (SELECT id FROM public.workspaces WHERE owner_user_id = ${input.userId} AND type = 'personal' AND deleted_at IS NULL LIMIT 1)
+          ),
+          ${input.assetKind},
           ${input.r2Key}, ${input.originalFilename}, ${input.mimeType}, ${input.sizeBytes},
           ${input.durationMs ?? null}, ${input.width ?? null}, ${input.height ?? null}
         )
@@ -111,6 +118,34 @@ export class MediaVaultRepo {
       return mapAssetRow(row);
     } catch (err) {
       throw mapPostgresError(err, 'Media asset not found.');
+    }
+  }
+
+  async getByIds(db: PgExecutor, ids: string[]): Promise<Map<string, MediaAsset>> {
+    const uniqueIds: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of ids) {
+      const id = raw.trim();
+      if (!isUUID(id) || seen.has(id)) continue;
+      seen.add(id);
+      uniqueIds.push(id);
+    }
+    const result = new Map<string, MediaAsset>();
+    if (uniqueIds.length === 0) return result;
+    try {
+      const rows = (await db`
+        SELECT id::text AS id, user_id, organization_id::text AS organization_id,
+               asset_kind, r2_key, original_filename, mime_type, size_bytes,
+               duration_ms, width, height, created_at
+        FROM public.media_assets
+        WHERE id = ANY(${toPgUuidArray(uniqueIds)}::uuid[])
+      `) as unknown as MediaAssetRow[];
+      for (const row of rows) {
+        result.set(row.id, mapAssetRow(row));
+      }
+      return result;
+    } catch (err) {
+      throw mapPostgresError(err);
     }
   }
 

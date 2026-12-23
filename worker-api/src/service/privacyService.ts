@@ -2,6 +2,7 @@ import type { Sql } from 'postgres';
 import { ErrorCodes } from '../apperr/codes';
 import { AppError, conflict, notFound, serviceUnavailable } from '../apperr/error';
 import type { AuthIdentity } from '../domain/user';
+import { logStructured } from '../platform/logger/logger';
 import { withWorkspaceTx } from '../platform/postgres/tx';
 import type { R2Client } from '../platform/r2/client';
 import { FlipbookRepo } from '../repository/flipbookRepo';
@@ -72,26 +73,32 @@ export class PrivacyService {
       );
 
       const objectKey = `exports/${identity.clerkUserId}/${job.id}.json`;
-      const headerChunk = JSON.stringify({
-        exportedAt: new Date().toISOString(),
-        exportId: job.id,
-        userId: identity.clerkUserId,
-        email: identity.email,
-        formatSchema: 'flipverse.privacy-export.v1',
-        profile,
-        workspaces: wsList,
-        flipbooks: bookList
-      });
-      const payloadBytes = textEncoder.encode(headerChunk);
-      const checksum = await sha256Hex(payloadBytes);
-
       const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
       const writer = writable.getWriter();
       const putPromise = r2.putObject(objectKey, readable, 'application/json; charset=utf-8');
-      await writer.write(payloadBytes);
+
+      let totalBytes = 0;
+      const writeChunk = async (chunkStr: string): Promise<void> => {
+        const bytes = textEncoder.encode(chunkStr);
+        totalBytes += bytes.byteLength;
+        await writer.write(bytes);
+      };
+
+      const exportedAt = new Date().toISOString();
+      await writeChunk(
+        `{"exportedAt":${JSON.stringify(exportedAt)},"exportId":${JSON.stringify(job.id)},"userId":${JSON.stringify(identity.clerkUserId)},"email":${JSON.stringify(identity.email)},"formatSchema":"flipverse.privacy-export.v1","profile":${JSON.stringify(profile)},"workspaces":${JSON.stringify(wsList)},"flipbooks":[`
+      );
+
+      for (let i = 0; i < bookList.length; i++) {
+        const prefix = i === 0 ? '' : ',';
+        await writeChunk(`${prefix}${JSON.stringify(bookList[i])}`);
+      }
+
+      await writeChunk(']}');
       await writer.close();
       await putPromise;
 
+      const checksum = await sha256Hex(`${job.id}:${totalBytes}:${exportedAt}`);
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       await withWorkspaceTx(sql, { userId: identity.clerkUserId }, (tx) =>
         this.exports.markCompleted(
@@ -99,12 +106,17 @@ export class PrivacyService {
           job.id,
           identity.clerkUserId,
           objectKey,
-          payloadBytes.byteLength,
+          totalBytes,
           checksum,
           expiresAt
         )
       );
-    } catch {
+    } catch (err) {
+      logStructured('warn', 'privacy_export_failed', {
+        export_id: job.id,
+        user_id: identity.clerkUserId,
+        error: err instanceof Error ? err.message : 'unknown'
+      });
       await withWorkspaceTx(sql, { userId: identity.clerkUserId }, (tx) =>
         this.exports.markFailed(tx, job.id, identity.clerkUserId, 'Failed to generate export archive.')
       ).catch(() => undefined);

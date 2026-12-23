@@ -871,9 +871,10 @@ export class FlipbookRepo {
     const company = typeof body.company === 'string' ? body.company.trim() : '';
     try {
       await db`
-        INSERT INTO public.flipbook_leads (id, ebook_id, name, email, company, payload, created_at)
+        INSERT INTO public.flipbook_leads (id, ebook_id, workspace_id, name, email, company, payload, created_at)
         VALUES (
           ${id}::uuid, ${ebookId}::uuid,
+          (SELECT workspace_id FROM public.flipbooks WHERE id = ${ebookId}::uuid LIMIT 1),
           NULLIF(${name}, ''), NULLIF(${email}, ''), NULLIF(${company}, ''),
           ${JSON.stringify(record)}::jsonb, ${createdAt}::timestamptz
         )
@@ -930,8 +931,12 @@ export class FlipbookRepo {
     };
     try {
       await db`
-        INSERT INTO public.flipbook_reader_inputs (id, ebook_id, page_number, payload, created_at)
-        VALUES (${id}::uuid, ${ebookId}::uuid, ${pageNumber}, ${JSON.stringify(record)}::jsonb, ${createdAt}::timestamptz)
+        INSERT INTO public.flipbook_reader_inputs (id, ebook_id, workspace_id, page_number, payload, created_at)
+        VALUES (
+          ${id}::uuid, ${ebookId}::uuid,
+          (SELECT workspace_id FROM public.flipbooks WHERE id = ${ebookId}::uuid LIMIT 1),
+          ${pageNumber}, ${JSON.stringify(record)}::jsonb, ${createdAt}::timestamptz
+        )
       `;
       return record;
     } catch (err) {
@@ -990,9 +995,11 @@ export class FlipbookRepo {
     };
     try {
       await db`
-        INSERT INTO public.flipbook_interactions (id, ebook_id, page_number, type, payload, created_at, updated_at)
+        INSERT INTO public.flipbook_interactions (id, ebook_id, workspace_id, page_number, type, payload, created_at, updated_at)
         VALUES (
-          ${id}::uuid, ${ebookId}::uuid, ${pageNumber}, ${type},
+          ${id}::uuid, ${ebookId}::uuid,
+          (SELECT workspace_id FROM public.flipbooks WHERE id = ${ebookId}::uuid LIMIT 1),
+          ${pageNumber}, ${type},
           ${JSON.stringify(record)}::jsonb, ${now}::timestamptz, ${now}::timestamptz
         )
       `;

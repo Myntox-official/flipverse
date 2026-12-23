@@ -112,8 +112,16 @@ export class CategoryRepo {
     const slug = slugifyCategory(trimmed);
     try {
       const rows = (await db`
-        INSERT INTO public.categories (user_id, organization_id, name, slug, color)
-        VALUES (${userId}, NULLIF(${orgId}, '')::uuid, ${trimmed}, ${slug}, ${resolvedColor})
+        INSERT INTO public.categories (user_id, organization_id, workspace_id, name, slug, color)
+        VALUES (
+          ${userId},
+          NULLIF(${orgId}, '')::uuid,
+          COALESCE(
+            NULLIF(${orgId}, '')::uuid,
+            (SELECT id FROM public.workspaces WHERE owner_user_id = ${userId} AND type = 'personal' AND deleted_at IS NULL LIMIT 1)
+          ),
+          ${trimmed}, ${slug}, ${resolvedColor}
+        )
         RETURNING id::text AS id, user_id, organization_id::text AS organization_id,
                   name, slug, color, created_at::text AS created_at
       `) as unknown as CategoryRow[];
@@ -241,12 +249,13 @@ export class CategoryRepo {
           'One or more categories do not belong to this workspace.'
         );
       }
-      for (const cid of dedup) {
-        await tx`
-          INSERT INTO public.ebook_categories (ebook_id, category_id)
-          VALUES (${ebookId}::uuid, ${cid}::uuid)
-        `;
-      }
+      await tx`
+        INSERT INTO public.ebook_categories (ebook_id, category_id, workspace_id)
+        SELECT f.id, unnest(${toPgUuidArray(dedup)}::uuid[]), f.workspace_id
+        FROM public.flipbooks f
+        WHERE f.id = ${ebookId}::uuid
+        ON CONFLICT (ebook_id, category_id) DO NOTHING
+      `;
       return rows.map(mapCategoryRow);
     } catch (err) {
       throw mapPostgresError(err);

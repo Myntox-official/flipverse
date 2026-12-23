@@ -89,57 +89,90 @@ describe('platform routes and Phase 3B wiring', () => {
     expect(keyHash).not.toContain('fb_live_');
   });
 
-  it('serves custom domain resolution from CACHE_KV without hitting Postgres', async () => {
+  it('serves custom domain resolution from caches.default without hitting Postgres or CACHE_KV', async () => {
     const app = createApp();
-    const { kv, store } = createMockKv();
-    store.set(
-      'cdom:v1:books.acme.com',
-      JSON.stringify({ domain: 'books.acme.com', flipbookId: '123e4567-e89b-12d3-a456-426614174000' })
-    );
+    const store = new Map<string, Response>();
+    (globalThis as unknown as { caches?: { default?: Cache } }).caches = {
+      default: {
+        match: async (req: Request | string) => {
+          const hit = store.get(typeof req === 'string' ? req : req.url);
+          return hit ? hit.clone() : undefined;
+        },
+        put: async (req: Request | string, res: Response) => {
+          store.set(typeof req === 'string' ? req : req.url, res.clone());
+        },
+        delete: async (req: Request | string) => store.delete(typeof req === 'string' ? req : req.url)
+      } as Cache
+    };
+    const { writeEdgeCacheJson } = await import('../src/platform/cache/edgeCache');
+    await writeEdgeCacheJson('cdom', 'books.acme.com', {
+      domain: 'books.acme.com',
+      flipbookId: '123e4567-e89b-12d3-a456-426614174000'
+    });
+    const { kv } = createMockKv();
     const env = makeEnv({ CACHE_KV: kv });
 
-    const res = await app.fetch(
-      new Request('https://api.example.com/api/custom-domains/resolve?domain=books.acme.com'),
-      env
-    );
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { domain: string; flipbookId: string };
-    expect(body.domain).toBe('books.acme.com');
-    expect(body.flipbookId).toBe('123e4567-e89b-12d3-a456-426614174000');
+    try {
+      const res = await app.fetch(
+        new Request('https://api.example.com/api/custom-domains/resolve?domain=books.acme.com'),
+        env
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { domain: string; flipbookId: string };
+      expect(body.domain).toBe('books.acme.com');
+      expect(body.flipbookId).toBe('123e4567-e89b-12d3-a456-426614174000');
+    } finally {
+      delete (globalThis as unknown as { caches?: unknown }).caches;
+    }
   });
 
-  it('serves public flipbook metadata from CACHE_KV with ETag 304 support', async () => {
+  it('serves public flipbook metadata from caches.default with ETag 304 support', async () => {
     const app = createApp();
-    const { kv, store } = createMockKv();
-    store.set(
-      'fb_pub:v1:demo-book',
-      JSON.stringify({
-        id: '123e4567-e89b-12d3-a456-426614174000',
-        slug: 'demo-book',
-        title: 'Demo',
-        visibility: 'public',
-        passwordProtected: false,
-        version: 5,
-        pages: [],
-        settings: {}
-      })
-    );
+    const store = new Map<string, Response>();
+    (globalThis as unknown as { caches?: { default?: Cache } }).caches = {
+      default: {
+        match: async (req: Request | string) => {
+          const hit = store.get(typeof req === 'string' ? req : req.url);
+          return hit ? hit.clone() : undefined;
+        },
+        put: async (req: Request | string, res: Response) => {
+          store.set(typeof req === 'string' ? req : req.url, res.clone());
+        },
+        delete: async (req: Request | string) => store.delete(typeof req === 'string' ? req : req.url)
+      } as Cache
+    };
+    const { writeEdgeCacheJson } = await import('../src/platform/cache/edgeCache');
+    await writeEdgeCacheJson('fb_pub', 'demo-book', {
+      id: '123e4567-e89b-12d3-a456-426614174000',
+      slug: 'demo-book',
+      title: 'Demo',
+      visibility: 'public',
+      passwordProtected: false,
+      version: 5,
+      pages: [],
+      settings: {}
+    });
+    const { kv } = createMockKv();
     const env = makeEnv({ CACHE_KV: kv });
 
-    const res = await app.fetch(
-      new Request('https://api.example.com/api/flipbooks/demo-book'),
-      env
-    );
-    expect(res.status).toBe(200);
-    expect(res.headers.get('etag')).toBe('"v5"');
+    try {
+      const res = await app.fetch(
+        new Request('https://api.example.com/api/flipbooks/demo-book'),
+        env
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get('etag')).toBe('"v5"');
 
-    const res304 = await app.fetch(
-      new Request('https://api.example.com/api/flipbooks/demo-book', {
-        headers: { 'If-None-Match': '"v5"' }
-      }),
-      env
-    );
-    expect(res304.status).toBe(304);
+      const res304 = await app.fetch(
+        new Request('https://api.example.com/api/flipbooks/demo-book', {
+          headers: { 'If-None-Match': '"v5"' }
+        }),
+        env
+      );
+      expect(res304.status).toBe(304);
+    } finally {
+      delete (globalThis as unknown as { caches?: unknown }).caches;
+    }
   });
 
   it('handles native R2 range streaming on GET /api/assets/r2/* with 206 Partial Content', async () => {

@@ -3,6 +3,7 @@ import { ErrorCodes } from '../../apperr/codes';
 import { unauthorized } from '../../apperr/error';
 import type { AppConfig } from '../../config/env';
 import type { AuthIdentity } from '../../domain/user';
+import { readEdgeCacheJson, writeEdgeCacheJson } from '../cache/edgeCache';
 
 interface CachedJwks {
   keySet: JSONWebKeySet;
@@ -12,8 +13,9 @@ interface CachedJwks {
 
 const JWKS_TTL_MS = 15 * 60 * 1000;
 const JWKS_STALE_MS = 4 * 60 * 1000;
+const JWKS_MISS_COOLDOWN_MS = 30 * 1000;
 
-export type VerifyFailureReason = 'missing' | 'expired' | 'invalid';
+export type VerifyFailureReason = 'missing' | 'expired' | 'invalid' | 'revoked';
 
 export interface VerifyTokenResult {
   ok: boolean;
@@ -23,6 +25,7 @@ export interface VerifyTokenResult {
 
 interface ClerkJwtPayload extends JWTPayload {
   sid?: string;
+  sts?: string;
   azp?: string;
   org_id?: string;
   org_role?: string;
@@ -79,6 +82,7 @@ export class ClerkJwtVerifier {
   private readonly authorizedParties: Set<string>;
   private readonly cache = new Map<string, CachedJwks>();
   private readonly inFlight = new Map<string, Promise<JSONWebKeySet>>();
+  private readonly lastMissRefreshAt = new Map<string, number>();
 
   constructor(cfg: Pick<AppConfig, 'clerkIssuerUrl' | 'clerkJwksUrl' | 'clerkAuthorizedParties'>) {
     this.issuerUrl = (cfg.clerkIssuerUrl ?? '').trim().replace(/\/+$/, '');
@@ -129,6 +133,7 @@ export class ClerkJwtVerifier {
         etag: res.headers.get('etag'),
         fetchedAt: Date.now()
       });
+      await writeEdgeCacheJson('jwks', url, keySet, 900, 300);
       return keySet;
     })();
 
@@ -150,6 +155,25 @@ export class ClerkJwtVerifier {
           void this.refreshJwks(url, entry.etag).catch(() => undefined);
         }
         return entry.keySet;
+      }
+    }
+    const edgeCached = await readEdgeCacheJson<JSONWebKeySet>('jwks', url);
+    if (edgeCached && edgeCached.keys?.some((k) => k.kid === kid)) {
+      this.cache.set(url, {
+        keySet: edgeCached,
+        etag: null,
+        fetchedAt: Date.now()
+      });
+      return edgeCached;
+    }
+    if (entry) {
+      const hasKid = entry.keySet.keys?.some((k) => k.kid === kid);
+      const lastMiss = this.lastMissRefreshAt.get(url) ?? 0;
+      if (!hasKid && Date.now() - lastMiss < JWKS_MISS_COOLDOWN_MS) {
+        return entry.keySet;
+      }
+      if (!hasKid) {
+        this.lastMissRefreshAt.set(url, Date.now());
       }
     }
     return this.refreshJwks(url, entry?.etag ?? null);
@@ -180,11 +204,20 @@ export class ClerkJwtVerifier {
     try {
       const localJwks = createLocalJWKSet(keySet);
       const { payload } = await jwtVerify<ClerkJwtPayload>(token, localJwks, {
+        algorithms: ['RS256'],
         clockTolerance: 30,
         issuer: this.issuerUrl || undefined
       });
-      if (!payload.sub) return { ok: false, reason: 'invalid' };
-      if (this.authorizedParties.size > 0 && payload.azp !== undefined) {
+      if (typeof payload.sub !== 'string' || !payload.sub.trim()) {
+        return { ok: false, reason: 'invalid' };
+      }
+      if (payload.sts === 'revoked' || payload.sts === 'ended') {
+        return { ok: false, reason: 'revoked' };
+      }
+      if (this.authorizedParties.size > 0) {
+        if (typeof payload.azp !== 'string' || !payload.azp.trim()) {
+          return { ok: false, reason: 'invalid' };
+        }
         const normalizedAzp = payload.azp.trim().replace(/\/+$/, '');
         if (!this.authorizedParties.has(normalizedAzp)) {
           return { ok: false, reason: 'invalid' };
@@ -223,6 +256,8 @@ export class ClerkJwtVerifier {
   }
 
   static failureCode(reason: VerifyFailureReason | undefined): string {
-    return reason === 'expired' ? ErrorCodes.AuthTokenExpired : ErrorCodes.AuthInvalidSignature;
+    if (reason === 'expired') return ErrorCodes.AuthTokenExpired;
+    if (reason === 'revoked') return ErrorCodes.AuthSessionRevoked;
+    return ErrorCodes.AuthInvalidSignature;
   }
 }

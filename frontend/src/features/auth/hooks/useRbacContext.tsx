@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { useQuery } from '@tanstack/react-query';
 import { rbacApi, setActiveOrgIdGetter, setAuthTokenGetter } from '../../../services/rbacApi';
 import { clearCachedFlipbooks, setCachedFlipbooksScope } from '../../../services/api';
+import { setActiveWorkspaceId } from '../../../services/workspaceClient';
 import { broadcastCrossTabEvent } from '../../../hooks/useNetworkSync';
 import { useStableAuthToken } from '../../../hooks/useStableAuthToken';
 import { queryClient, queryKeys } from '../../../lib/query-client';
@@ -69,6 +70,8 @@ export const RbacProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } else if (clerkLoaded && !isSignedIn) {
       setAuthTokenGetter(null);
       setActiveOrgIdGetter(null);
+      setActiveWorkspaceId(null);
+      clearCachedFlipbooks();
     }
   }, [clerkLoaded, isSignedIn, getAuthToken]);
 

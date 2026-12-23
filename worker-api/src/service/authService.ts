@@ -9,7 +9,9 @@ import type { R2Client } from '../platform/r2/client';
 import { SharingRepo } from '../repository/sharingRepo';
 import { UserRepo } from '../repository/userRepo';
 import { WorkspaceRepo } from '../repository/workspaceRepo';
-import { deleteKvKey, readKvJson, writeKvJson } from './scopeAuth';
+import { invalidateApiKeyCache } from '../http/middleware/apiKeyAuth';
+import { deleteEdgeCacheKey, readEdgeCacheJson, writeEdgeCacheJson } from '../platform/cache/edgeCache';
+import { logStructured } from '../platform/logger/logger';
 import type { Sql } from 'postgres';
 
 const AUTH_SNAPSHOT_TTL_SECONDS = 180;
@@ -30,14 +32,16 @@ export function authSnapshotCacheKey(userId: string, orgId: string): string {
 }
 
 export async function invalidateUserAuthCache(
-  kv: KVNamespace | undefined,
+  _kv: KVNamespace | undefined,
   userId: string,
   orgIds: string[] = []
 ): Promise<void> {
-  if (!kv || !userId) return;
+  if (!userId) return;
   const targets = new Set(['', ...orgIds.map((o) => o.trim()).filter(Boolean)]);
   await Promise.all(
-    Array.from(targets).map((orgId) => deleteKvKey(kv, authSnapshotCacheKey(userId, orgId)))
+    Array.from(targets).map((orgId) =>
+      deleteEdgeCacheKey('auth_snap', authSnapshotCacheKey(userId, orgId))
+    )
   );
 }
 
@@ -76,13 +80,13 @@ export class AuthService {
 
   async getAccessSnapshot(
     sql: Sql<Record<string, unknown>>,
-    kv: KVNamespace | undefined,
+    _kv: KVNamespace | undefined,
     identity: AuthIdentity,
     requestedOrgId = ''
   ): Promise<AccessSnapshot> {
     const orgId = requestedOrgId.trim();
     const cacheKey = authSnapshotCacheKey(identity.clerkUserId, orgId);
-    const cached = await readKvJson<AccessSnapshot>(kv, cacheKey);
+    const cached = await readEdgeCacheJson<AccessSnapshot>('auth_snap', cacheKey);
     if (cached) {
       return cached;
     }
@@ -92,7 +96,7 @@ export class AuthService {
       async (tx) => this.buildSnapshot(tx, identity, orgId),
       identity
     );
-    await writeKvJson(kv, cacheKey, snap, AUTH_SNAPSHOT_TTL_SECONDS);
+    await writeEdgeCacheJson('auth_snap', cacheKey, snap, AUTH_SNAPSHOT_TTL_SECONDS, 60);
     return snap;
   }
 
@@ -254,22 +258,42 @@ export class AuthService {
     clerkUserId: string,
     waitUntil?: (promise: Promise<unknown>) => void
   ): Promise<void> {
-    const r2Keys = await withTx(
+    const { r2Keys, revokedKeyHashes } = await withTx(
       sql,
       async (tx) => {
         const keys = await this.users.collectOwnedR2Keys(tx, clerkUserId);
+        const keyRows = (await tx`
+          UPDATE public.developer_api_keys
+          SET revoked_at = now(), revoked_by = ${clerkUserId}
+          WHERE (created_by = ${clerkUserId} OR owner_id = ${clerkUserId})
+            AND revoked_at IS NULL
+          RETURNING key_hash
+        `.catch(() => [])) as unknown as Array<{ key_hash: string }>;
         await this.users.deleteAccountCascade(tx, clerkUserId);
-        return keys;
+        return {
+          r2Keys: keys,
+          revokedKeyHashes: keyRows.map((r) => r.key_hash).filter(Boolean)
+        };
       },
       { clerkUserId }
     );
 
     const cleanupTask = (async () => {
-      await invalidateUserAuthCache(kv, clerkUserId);
+      await Promise.all([
+        invalidateUserAuthCache(kv, clerkUserId),
+        ...revokedKeyHashes.map((h) => invalidateApiKeyCache(h)),
+        kv ? kv.put(`revoked_uid:${clerkUserId}`, '1', { expirationTtl: 300 }).catch(() => undefined) : Promise.resolve()
+      ]);
       if (r2.hasBucket() && r2Keys.length > 0) {
         await r2.deleteObjects(r2Keys).catch(() => undefined);
       }
       if (this.cfg.clerkSecretKey) {
+        await this.clerkApi.revokeUserSessions(clerkUserId).catch((err) => {
+          logStructured('warn', 'clerk_session_revoke_failed', {
+            user_id: clerkUserId,
+            error: err instanceof Error ? err.message : 'unknown'
+          });
+        });
         await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(clerkUserId)}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${this.cfg.clerkSecretKey}` },
@@ -282,10 +306,6 @@ export class AuthService {
       waitUntil(cleanupTask);
     } else {
       await cleanupTask;
-    }
-
-    if (r2Keys.length === 0) {
-      return;
     }
   }
 

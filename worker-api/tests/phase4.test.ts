@@ -144,10 +144,9 @@ describe('Phase 4 webhooks, privacy, cron, and ops scripts', () => {
     );
     r2.deletePrefix = deletePrefix;
 
-    let call = 0;
-    const mockSql = vi.fn(async () => {
-      call += 1;
-      if (call === 1) {
+    const mockSql = vi.fn(async (strings: TemplateStringsArray) => {
+      const q = strings.join('?').replace(/\s+/g, ' ').trim();
+      if (q.includes('SELECT id::text AS id, org_id::text')) {
         return [
           {
             id: 'book-123',
@@ -157,7 +156,21 @@ describe('Phase 4 webhooks, privacy, cron, and ops scripts', () => {
           }
         ];
       }
-      return [{ id: 'exp-1', object_key: 'exports/user_1/exp-1.json' }];
+      if (q.includes('DELETE FROM public.flipbooks')) {
+        return [];
+      }
+      if (q.includes('SELECT id::text AS id, object_key')) {
+        return [
+          {
+            id: '33333333-3333-4333-8333-333333333333',
+            object_key: 'exports/user_1/exp-1.json'
+          }
+        ];
+      }
+      if (q.includes('UPDATE public.privacy_exports')) {
+        return { count: 1 };
+      }
+      return [];
     }) as unknown as Sql<Record<string, unknown>>;
 
     const summary = await runCascadePurge(mockSql, r2);

@@ -8,7 +8,7 @@ import { writeError } from '../httpx/respond';
 function resolveClientKey(c: Parameters<MiddlewareHandler<AppEnv>>[0]): string {
   const identity = c.get('identity');
   if (identity?.clerkUserId) return `u:${identity.clerkUserId}`;
-  return `ip:${getClientIp(c.req.raw.headers)}`;
+  return `ip:${getClientIp(c.req.raw.headers, c.get('config').env === 'production')}`;
 }
 
 export function createRateLimitMiddleware(

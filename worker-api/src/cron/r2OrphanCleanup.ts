@@ -30,7 +30,7 @@ export async function runR2OrphanCleanup(
     return { scanned: 0, deleted: 0, failed: 0 };
   }
 
-  let deleted = 0;
+  const deletedIds: string[] = [];
   let failed = 0;
   let cursor = 0;
 
@@ -41,8 +41,7 @@ export async function runR2OrphanCleanup(
       if (!item) continue;
       try {
         await r2.deleteObject(item.objectKey);
-        await mediaRepo.markDeleted(sql, item.workspaceId, item.id);
-        deleted += 1;
+        deletedIds.push(item.id);
       } catch (err) {
         failed += 1;
         logStructured('warn', 'r2_orphan_delete_failed', {
@@ -56,11 +55,15 @@ export async function runR2OrphanCleanup(
   const workers = Array.from({ length: Math.min(CONCURRENCY, stale.length) }, () => worker());
   await Promise.all(workers);
 
+  if (deletedIds.length > 0) {
+    await mediaRepo.markDeletedBatch(sql, deletedIds);
+  }
+
   logStructured('info', 'r2_orphan_cleanup_complete', {
     scanned: stale.length,
-    deleted,
+    deleted: deletedIds.length,
     failed
   });
 
-  return { scanned: stale.length, deleted, failed };
+  return { scanned: stale.length, deleted: deletedIds.length, failed };
 }

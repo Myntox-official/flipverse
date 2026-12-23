@@ -81,6 +81,7 @@ import {
   handleDeleteCustomDomain,
   handleDeleteDeveloperKey,
   handleDeleteDeveloperWebhook,
+  handleRotateDeveloperKey,
   handleEnqueueConversion,
   handleGetBillingOverview,
   handleGetBillingPlans,
@@ -148,6 +149,7 @@ import {
   handleUpdateOrgMemberStatusAlias
 } from './http/handlers/workspaceHandler';
 import { writeError, writeJson } from './http/httpx/respond';
+import { blockApiKeySessionOnly, optionalApiKeyAuth } from './http/middleware/apiKeyAuth';
 import { optionalClerkAuth, requireClerkAuth } from './http/middleware/clerkAuth';
 import { corsSecurityMiddleware } from './http/middleware/corsSecurity';
 import { accessLoggerMiddleware } from './http/middleware/logger';
@@ -207,8 +209,28 @@ export function createApp(): Hono<AppEnv> {
   app.use('*', recoverMiddleware);
   app.use('*', corsSecurityMiddleware);
   app.use('*', async (c, next) => {
-    const verifier = getClerkVerifier(c.get('config'));
-    return optionalClerkAuth(verifier)(c, next);
+    if (c.req.method === 'OPTIONS') {
+      await next();
+      return;
+    }
+    const pathname = new URL(c.req.url).pathname;
+    if (
+      pathname === '/healthz' ||
+      pathname === '/readyz' ||
+      pathname === '/api/plans' ||
+      pathname.startsWith('/webhooks/')
+    ) {
+      await next();
+      return;
+    }
+    return optionalApiKeyAuth(c, async () => {
+      if (c.get('apiKey')) {
+        await next();
+        return;
+      }
+      const verifier = getClerkVerifier(c.get('config'));
+      await optionalClerkAuth(verifier)(c, next);
+    });
   });
   app.use('*', accessLoggerMiddleware);
 
@@ -233,6 +255,7 @@ export function createApp(): Hono<AppEnv> {
   app.get('/api/storage/status', authRequired, handleStorageStatus);
   app.post('/api/security/verify-turnstile', sensitiveRateLimit, handleVerifyTurnstile);
 
+  app.use('/api/auth/*', blockApiKeySessionOnly);
   app.get('/api/auth/me', authRequired, handleGetMeAccess);
   app.get('/api/auth/me/access', authRequired, handleGetMeAccess);
   app.delete('/api/auth/account', authRequired, handleDeleteAccount);
@@ -245,6 +268,11 @@ export function createApp(): Hono<AppEnv> {
 
   app.use('/api/workspaces', authRequired, stdRateLimit);
   app.use('/api/workspaces/*', authRequired, stdRateLimit);
+  app.use('/api/workspaces/:workspaceId/members', blockApiKeySessionOnly);
+  app.use('/api/workspaces/:workspaceId/members/*', blockApiKeySessionOnly);
+  app.use('/api/workspaces/:workspaceId/invitations', blockApiKeySessionOnly);
+  app.use('/api/workspaces/:workspaceId/invitations/*', blockApiKeySessionOnly);
+  app.use('/api/workspaces/:workspaceId/transfer-admin', blockApiKeySessionOnly);
   app.get('/api/workspaces', handleListWorkspaces);
   app.post('/api/workspaces/provision-billing', handleProvisionBilling);
   app.get('/api/workspaces/:workspaceId/members', handleListMembers);
@@ -258,8 +286,8 @@ export function createApp(): Hono<AppEnv> {
   app.delete('/api/workspaces/:workspaceId/invitations/:inviteId', handleRevokeInvitation);
   app.get('/api/workspaces/:workspaceId/audit-logs', handleListAuditLogs);
 
-  app.use('/api/orgs', authRequired, stdRateLimit);
-  app.use('/api/orgs/*', authRequired, stdRateLimit);
+  app.use('/api/orgs', blockApiKeySessionOnly, authRequired, stdRateLimit);
+  app.use('/api/orgs/*', blockApiKeySessionOnly, authRequired, stdRateLimit);
   app.get('/api/orgs', handleListOrgsAlias);
   app.post('/api/orgs', handleCreateOrgAlias);
   app.get('/api/orgs/:id/members', handleListOrgMembersAlias);
@@ -281,9 +309,12 @@ export function createApp(): Hono<AppEnv> {
 
   app.get('/api/jobs/:jobId', authRequired, handleGetJobStatus);
 
+  app.use('/api/developer/keys', blockApiKeySessionOnly, authRequired, stdRateLimit);
+  app.use('/api/developer/keys/*', blockApiKeySessionOnly, authRequired, stdRateLimit);
   app.use('/api/developer/*', authRequired, stdRateLimit);
   app.get('/api/developer/keys', handleListDeveloperKeys);
   app.post('/api/developer/keys', handleCreateDeveloperKey);
+  app.post('/api/developer/keys/:keyId/rotate', handleRotateDeveloperKey);
   app.delete('/api/developer/keys/:keyId', handleDeleteDeveloperKey);
   app.get('/api/developer/webhooks', handleListDeveloperWebhooks);
   app.post('/api/developer/webhooks', handleCreateDeveloperWebhook);
@@ -346,7 +377,7 @@ export function createApp(): Hono<AppEnv> {
   app.post('/api/webhooks/razorpay', handleRazorpayWebhook);
   app.get('/api/webhooks/dead-letters', authRequired, handleListWebhookDeadLetters);
 
-  app.use('/api/privacy/*', authRequired, stdRateLimit);
+  app.use('/api/privacy/*', blockApiKeySessionOnly, authRequired, stdRateLimit);
   app.post('/api/privacy/exports', handleRequestPrivacyExport);
   app.get('/api/privacy/exports', handleListPrivacyExports);
   app.get('/api/privacy/exports/:exportId', handleGetPrivacyExport);

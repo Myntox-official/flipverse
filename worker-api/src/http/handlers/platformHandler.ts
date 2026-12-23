@@ -2,15 +2,16 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 import { ErrorCodes } from '../../apperr/codes';
 import { AppError, badRequest, forbidden, notFound, serviceUnavailable, validationError } from '../../apperr/error';
-import { STANDARD_DAILY_SHARE_LIMIT } from '../../domain/user';
+import { FREE_DAILY_SHARE_LIMIT, STANDARD_DAILY_SHARE_LIMIT } from '../../domain/user';
+import { deleteEdgeCacheKey, readEdgeCacheJson, writeEdgeCacheJson } from '../../platform/cache/edgeCache';
 import { requireAuthIdentity } from '../../platform/clerk/verifier';
 import { withWorkspaceTx } from '../../platform/postgres/tx';
 import { FlipbookRepo } from '../../repository/flipbookRepo';
 import { PlatformRepo } from '../../repository/platformRepo';
 import { invalidateUserAuthCache } from '../../service/authService';
-import { deleteKvKey, readKvJson, writeKvJson } from '../../service/scopeAuth';
 import { constantTimeEqual, hmacSignHex, isUUID, validateOutboundUrl } from '../../util/crypto';
-import type { AppEnv } from '../context';
+import { scheduleBackground, type AppEnv } from '../context';
+import { invalidateApiKeyCache } from '../middleware/apiKeyAuth';
 import { decodeJson } from '../httpx/decode';
 import { writeJson, writeNoContent } from '../httpx/respond';
 
@@ -72,14 +73,6 @@ const addDomainSchema = z.object({
   flipbookId: z.string().min(1)
 });
 
-function scheduleBackground(c: Context<AppEnv>, promise: Promise<unknown>): void {
-  try {
-    c.executionCtx.waitUntil(promise);
-  } catch {
-    void promise;
-  }
-}
-
 function defaultRoleForPlan(plan: string): string {
   if (plan === 'enterprise') return 'admin';
   if (plan === 'standard') return 'editor';
@@ -92,16 +85,23 @@ function buildRazorpayAuthHeader(keyId: string, keySecret: string): string {
 
 async function runWorkersAi(
   c: Context<AppEnv>,
-  messages: Array<{ role: string; content: string }>
+  messages: Array<{ role: string; content: string }>,
+  maxTokens = 512
 ): Promise<string | null> {
+  const cfg = c.get('config');
   const ai = c.env.AI;
   if (ai) {
     try {
-      const result = (await ai.run('@cf/meta/llama-3-8b-instruct', {
-        messages,
-        max_tokens: 1024,
-        temperature: 0.2
-      })) as { response?: string };
+      const options = cfg.aiGatewayId ? { gateway: { id: cfg.aiGatewayId } } : undefined;
+      const result = (await ai.run(
+        '@cf/meta/llama-3-8b-instruct',
+        {
+          messages,
+          max_tokens: maxTokens,
+          temperature: 0.2
+        },
+        options
+      )) as { response?: string };
       const text = typeof result?.response === 'string' ? result.response.trim() : '';
       return text || null;
     } catch {
@@ -109,7 +109,6 @@ async function runWorkersAi(
     }
   }
 
-  const cfg = c.get('config');
   if (!cfg.cloudflareAccountId || !cfg.cloudflareApiToken) return null;
   try {
     const endpoint = `https://api.cloudflare.com/client/v4/accounts/${cfg.cloudflareAccountId}/ai/run/@cf/meta/llama-3-8b-instruct`;
@@ -119,7 +118,7 @@ async function runWorkersAi(
         Authorization: `Bearer ${cfg.cloudflareApiToken}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ messages, max_tokens: 1024, temperature: 0.2 })
+      body: JSON.stringify({ messages, max_tokens: maxTokens, temperature: 0.2 })
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { result?: { response?: string } };
@@ -139,13 +138,21 @@ export function handleGetPlans(c: Context<AppEnv>): Response {
       priceMonthly: 0,
       priceAnnual: 0,
       flipbookLimit: 3,
-      dailyShareLimit: 0,
+      dailyShareLimit: FREE_DAILY_SHARE_LIMIT,
       storageLimitMB: 1024,
+      maxCollections: 5,
+      maxCategories: 10,
+      maxMediaAssets: 50,
+      maxLeadsPerBook: 50,
+      analyticsRetentionDays: 7,
+      dailyAiRequests: 5,
+      canEmbed: true,
+      maxEmbedOrigins: 3,
       removeWatermark: false,
-      customLogo: false,
-      passwordProtection: false,
-      analytics: false,
-      leadCapture: false,
+      customLogo: true,
+      passwordProtection: true,
+      analytics: true,
+      leadCapture: true,
       customDomain: false
     },
     standard: {
@@ -329,25 +336,41 @@ export async function handleAiSummary(c: Context<AppEnv>): Promise<Response> {
     return book;
   });
 
-  const raw = await runWorkersAi(c, [
-    {
-      role: 'system',
-      content: 'Respond ONLY with valid JSON: {"summary":"...","keyTakeaways":["..."],"readingTimeMinutes":2}'
-    },
-    { role: 'user', content: `${fb.title}\n${fb.description ?? ''}` }
-  ]);
+  const cacheKey = `${fb.id}:v${Math.max(1, fb.version)}`;
+  const cachedSummary = await readEdgeCacheJson<Record<string, unknown>>('ai_summary', cacheKey);
+  if (cachedSummary) {
+    c.header('Cache-Control', 'public, max-age=3600, stale-while-revalidate=7200');
+    return writeJson(c, 200, cachedSummary);
+  }
+
+  const raw = await runWorkersAi(
+    c,
+    [
+      {
+        role: 'system',
+        content: 'Respond ONLY with valid JSON: {"summary":"...","keyTakeaways":["..."],"readingTimeMinutes":2}'
+      },
+      { role: 'user', content: `${fb.title}\n${fb.description ?? ''}` }
+    ],
+    512
+  );
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as Record<string, unknown>;
       if (parsed && parsed.summary) {
+        scheduleBackground(c, writeEdgeCacheJson('ai_summary', cacheKey, parsed, 3600, 7200));
+        c.header('Cache-Control', 'public, max-age=3600, stale-while-revalidate=7200');
         return writeJson(c, 200, parsed);
       }
     } catch {
-      return writeJson(c, 200, {
+      const fallback = {
         summary: raw,
         keyTakeaways: ['Interactive digital flipbook', `${fb.pages.length} pages`],
         readingTimeMinutes: 1
-      });
+      };
+      scheduleBackground(c, writeEdgeCacheJson('ai_summary', cacheKey, fallback, 3600, 7200));
+      c.header('Cache-Control', 'public, max-age=3600, stale-while-revalidate=7200');
+      return writeJson(c, 200, fallback);
     }
   }
 
@@ -383,10 +406,14 @@ export async function handleAiChat(c: Context<AppEnv>): Promise<Response> {
     return book;
   });
 
-  const answer = await runWorkersAi(c, [
-    { role: 'system', content: 'Answer concisely based on the publication.' },
-    { role: 'user', content: `${fb.title}: ${question}` }
-  ]);
+  const answer = await runWorkersAi(
+    c,
+    [
+      { role: 'system', content: 'Answer concisely based on the publication.' },
+      { role: 'user', content: `${fb.title}: ${question}` }
+    ],
+    600
+  );
   if (answer) {
     return writeJson(c, 200, { answer, citations: [] });
   }
@@ -432,10 +459,26 @@ export async function handleCreateDeveloperKey(c: Context<AppEnv>): Promise<Resp
 export async function handleDeleteDeveloperKey(c: Context<AppEnv>): Promise<Response> {
   const identity = requireAuthIdentity(c.get('identity'));
   const keyId = (c.req.param('keyId') ?? '').trim();
-  await withWorkspaceTx(c.get('getSql')(), { userId: identity.clerkUserId }, (tx) =>
+  const revokedHash = await withWorkspaceTx(c.get('getSql')(), { userId: identity.clerkUserId }, (tx) =>
     platformRepo.deleteDeveloperKey(tx, identity.clerkUserId, keyId)
   );
+  if (revokedHash) {
+    await invalidateApiKeyCache(revokedHash);
+  }
   return writeNoContent(c);
+}
+
+export async function handleRotateDeveloperKey(c: Context<AppEnv>): Promise<Response> {
+  const identity = requireAuthIdentity(c.get('identity'));
+  const keyId = (c.req.param('keyId') ?? '').trim();
+  const workspaceId = (c.req.header('x-workspace-id') ?? c.req.header('x-org-id') ?? '').trim();
+  const { oldKeyHash, created } = await withWorkspaceTx(
+    c.get('getSql')(),
+    { userId: identity.clerkUserId, workspaceId: workspaceId || undefined },
+    (tx) => platformRepo.rotateDeveloperKey(tx, identity.clerkUserId, workspaceId, keyId)
+  );
+  await invalidateApiKeyCache(oldKeyHash);
+  return writeJson(c, 201, created);
 }
 
 export async function handleListDeveloperWebhooks(c: Context<AppEnv>): Promise<Response> {
@@ -491,19 +534,15 @@ export async function handleDeleteDeveloperWebhook(c: Context<AppEnv>): Promise<
 export async function handleResolveCustomDomain(c: Context<AppEnv>): Promise<Response> {
   const domain = (c.req.query('domain') ?? '').trim().toLowerCase();
   if (!domain) throw badRequest('domain query parameter is required.');
-  const kv = c.env.CACHE_KV;
-  const cacheKey = `cdom:v1:${domain}`;
-  const cached = await readKvJson<{ domain: string; flipbookId: string }>(kv, cacheKey);
+  const cached = await readEdgeCacheJson<{ domain: string; flipbookId: string }>('cdom', domain);
   if (cached) {
     c.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     return writeJson(c, 200, cached);
   }
-  const flipbookId = await withWorkspaceTx(c.get('getSql')(), { userId: '' }, (tx) =>
-    platformRepo.resolveCustomDomain(tx, domain)
-  );
+  const flipbookId = await platformRepo.resolveCustomDomain(c.get('getSql')(), domain);
   if (!flipbookId) throw notFound('Custom domain not mapped.');
   const payload = { domain, flipbookId };
-  scheduleBackground(c, writeKvJson(kv, cacheKey, payload, 60));
+  scheduleBackground(c, writeEdgeCacheJson('cdom', domain, payload, 60, 300));
   c.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
   return writeJson(c, 200, payload);
 }
@@ -520,7 +559,7 @@ export async function handleAddCustomDomain(c: Context<AppEnv>): Promise<Respons
     return platformRepo.addCustomDomain(tx, identity.clerkUserId, bookId, dom);
   });
 
-  scheduleBackground(c, deleteKvKey(c.env.CACHE_KV, `cdom:v1:${dom}`));
+  scheduleBackground(c, deleteEdgeCacheKey('cdom', dom));
   return writeJson(c, 201, rec);
 }
 
@@ -549,7 +588,7 @@ export async function handleDeleteCustomDomain(c: Context<AppEnv>): Promise<Resp
   await withWorkspaceTx(c.get('getSql')(), { userId: identity.clerkUserId }, (tx) =>
     platformRepo.deleteCustomDomain(tx, identity.clerkUserId, domain)
   );
-  scheduleBackground(c, deleteKvKey(c.env.CACHE_KV, `cdom:v1:${domain}`));
+  scheduleBackground(c, deleteEdgeCacheKey('cdom', domain));
   return writeNoContent(c);
 }
 

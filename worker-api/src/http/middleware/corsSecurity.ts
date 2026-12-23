@@ -2,7 +2,7 @@ import type { MiddlewareHandler } from 'hono';
 import type { AppConfig } from '../../config/env';
 import type { AppEnv } from '../context';
 
-function buildAllowedOrigins(cfg: AppConfig): Set<string> {
+export function buildAllowedOrigins(cfg: AppConfig): Set<string> {
   const allowed = new Set<string>();
   if (cfg.env !== 'production') {
     allowed.add('http://localhost:5173');
@@ -34,31 +34,36 @@ export const corsSecurityMiddleware: MiddlewareHandler<AppEnv> = async (c, next)
   if (
     c.req.header('authorization') ||
     path.startsWith('/api/auth') ||
+    path.startsWith('/api/v1/auth') ||
     path.startsWith('/api/workspaces') ||
+    path.startsWith('/api/orgs') ||
     path.startsWith('/api/billing') ||
     path.startsWith('/api/developer') ||
     path.startsWith('/api/privacy')
   ) {
-    c.header('Cache-Control', 'private, no-store');
+    c.header('Cache-Control', 'private, no-store, max-age=0');
+    c.header('Pragma', 'no-cache');
   }
 
-  const origin = (c.req.header('origin') ?? '').trim().replace(/\/+$/, '');
+  c.header('Vary', 'Origin');
+  const rawOrigin = (c.req.header('origin') ?? '').trim().replace(/\/+$/, '');
+  const origin = rawOrigin && rawOrigin !== 'null' && rawOrigin !== '*' ? rawOrigin : '';
   if (origin && allowed.has(origin)) {
     c.header('Access-Control-Allow-Origin', origin);
     c.header('Access-Control-Allow-Credentials', 'true');
     c.header(
       'Access-Control-Allow-Headers',
-      'Authorization, Content-Type, X-Org-Id, X-Request-ID, If-Match, Idempotency-Key'
+      'Authorization, Content-Type, X-Org-Id, X-Workspace-Id, X-API-Key, X-Request-ID, If-Match, Idempotency-Key'
     );
     c.header(
       'Access-Control-Expose-Headers',
       'ETag, X-Request-ID, Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset'
     );
     c.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    c.header('Vary', 'Origin');
   }
 
   if (c.req.method === 'OPTIONS') {
+    c.header('Access-Control-Max-Age', '86400');
     return c.body(null, 204);
   }
 

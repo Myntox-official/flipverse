@@ -12,7 +12,14 @@ import {
   type ShareResolution,
   type ShareResourceType
 } from '../domain/sharing';
-import { Plans, Roles, STANDARD_DAILY_SHARE_LIMIT, type Plan, type Role } from '../domain/user';
+import {
+  FREE_DAILY_SHARE_LIMIT,
+  Plans,
+  Roles,
+  STANDARD_DAILY_SHARE_LIMIT,
+  type Plan,
+  type Role
+} from '../domain/user';
 import { mapPostgresError } from '../platform/postgres/errorMap';
 import { toPgTextArray, type PgExecutor } from '../platform/postgres/tx';
 import { hashPasscode, isUUID, newUUIDv4, normalizeOrigin, randomHex, verifyPasscode } from '../util/crypto';
@@ -365,10 +372,10 @@ export class SharingRepo {
     if (role === Roles.Viewer) {
       throw forbidden(ErrorCodes.Forbidden, 'Viewers do not have permission to share.');
     }
-    if (plan === Plans.Free) {
+    if (plan === Plans.Free && accessMode === ShareAccessModes.InviteOnly) {
       throw forbidden(
         ErrorCodes.PlanUpgrade,
-        'External sharing requires Standard or Enterprise plan.'
+        'Invite-only sharing requires Standard or Enterprise plan.'
       );
     }
     if (accessMode === ShareAccessModes.OrgOnly && plan !== Plans.Enterprise) {
@@ -380,10 +387,10 @@ export class SharingRepo {
 
     const allowedEmails = normalizeEmailList(input.allowedEmails);
     const allowedEmbedOrigins = normalizeOriginList(input.allowedEmbedOrigins);
-    if (allowedEmbedOrigins.length > 0 && plan !== Plans.Enterprise) {
+    if (plan === Plans.Free && allowedEmbedOrigins.length > 3) {
       throw forbidden(
         ErrorCodes.PlanUpgrade,
-        'Allowed embed domain locking requires an Enterprise plan.'
+        'Free plan allows up to 3 embed origins. Upgrade to Standard or Enterprise for unlimited origins.'
       );
     }
 
@@ -402,22 +409,28 @@ export class SharingRepo {
       throw validationError('Publish this ebook before creating an external share link.');
     }
 
-    const quotaMeta = buildShareQuotaInfo(plan, STANDARD_DAILY_SHARE_LIMIT);
-    if (plan === Plans.Standard) {
+    const dailyLimit =
+      plan === Plans.Free
+        ? FREE_DAILY_SHARE_LIMIT
+        : plan === Plans.Standard
+          ? STANDARD_DAILY_SHARE_LIMIT
+          : 0;
+    const quotaMeta = buildShareQuotaInfo(plan, dailyLimit);
+    if (dailyLimit > 0) {
       const qRows = (await tx`
         INSERT INTO public.share_daily_quotas (user_id, utc_date, share_count)
         VALUES (${input.userId}, (NOW() AT TIME ZONE 'UTC')::DATE, 1)
         ON CONFLICT (user_id, utc_date) DO UPDATE
         SET share_count = public.share_daily_quotas.share_count + 1
-        WHERE public.share_daily_quotas.share_count < ${STANDARD_DAILY_SHARE_LIMIT}
+        WHERE public.share_daily_quotas.share_count < ${dailyLimit}
         RETURNING share_count
       `) as unknown as Array<{ share_count: number }>;
       if (!qRows[0]) {
         throw forbidden(
           ErrorCodes.QuotaExceeded,
-          `Daily share limit (${STANDARD_DAILY_SHARE_LIMIT}/day) reached on Standard plan.`
-        ).withMeta('limit', STANDARD_DAILY_SHARE_LIMIT)
-          .withMeta('usedToday', STANDARD_DAILY_SHARE_LIMIT)
+          `Daily share limit (${dailyLimit}/day) reached on ${plan} plan.`
+        ).withMeta('limit', dailyLimit)
+          .withMeta('usedToday', dailyLimit)
           .withMeta('resetsAtUtc', quotaMeta.resetsAtUtc);
       }
     }
@@ -434,13 +447,19 @@ export class SharingRepo {
     try {
       const inserted = (await tx`
         INSERT INTO public.share_links (
-          flipbook_id, resource_type, resource_id, created_by, organization_id,
+          flipbook_id, resource_type, resource_id, created_by, organization_id, workspace_id,
           token, label, access_mode, passcode_hash, allow_download, allow_print,
           allow_embed, allowed_embed_origins, include_subfolders, chapter_start_page,
           chapter_end_page, allowed_emails, expires_at, max_views
         ) VALUES (
           ${flipbookId}::uuid, ${input.resourceType}, ${input.resourceId}, ${input.userId},
-          NULLIF(${input.orgId}, '')::uuid, ${token}, ${label}, ${accessMode},
+          NULLIF(${input.orgId}, '')::uuid,
+          COALESCE(
+            NULLIF(${input.orgId}, '')::uuid,
+            (SELECT workspace_id FROM public.flipbooks WHERE id = ${flipbookId}::uuid LIMIT 1),
+            (SELECT id FROM public.workspaces WHERE owner_user_id = ${input.userId} AND type = 'personal' AND deleted_at IS NULL LIMIT 1)
+          ),
+          ${token}, ${label}, ${accessMode},
           NULLIF(${passHash}, ''), ${input.allowDownload}, ${input.allowPrint},
           ${input.allowEmbed}, ${toPgTextArray(allowedEmbedOrigins)}::text[], ${input.includeSubfolders},
           ${input.chapterStartPage ?? null}, ${input.chapterEndPage ?? null},
@@ -456,10 +475,10 @@ export class SharingRepo {
                   expires_at, max_views, view_count, last_accessed_at, revoked_at, created_at, updated_at
       `) as unknown as ShareLinkRow[];
       const created = mapShareLink(inserted[0]);
-      for (const email of allowedEmails) {
+      if (allowedEmails.length > 0) {
         await tx`
           INSERT INTO public.share_link_invites (share_link_id, email)
-          VALUES (${created.id}::uuid, ${email})
+          SELECT ${created.id}::uuid, unnest(${toPgTextArray(allowedEmails)}::text[])
           ON CONFLICT (share_link_id, email) DO NOTHING
         `;
       }
@@ -590,10 +609,10 @@ export class SharingRepo {
       `) as unknown as ShareLinkRow[];
       if (patch.hasAllowedEmails) {
         await tx`DELETE FROM public.share_link_invites WHERE share_link_id = ${linkId}::uuid`;
-        for (const email of allowedEmails) {
+        if (allowedEmails.length > 0) {
           await tx`
             INSERT INTO public.share_link_invites (share_link_id, email)
-            VALUES (${linkId}::uuid, ${email})
+            SELECT ${linkId}::uuid, unnest(${toPgTextArray(allowedEmails)}::text[])
             ON CONFLICT (share_link_id, email) DO NOTHING
           `;
         }
@@ -1047,8 +1066,12 @@ export class SharingRepo {
     const id = newUUIDv4();
     try {
       const rows = (await db`
-        INSERT INTO public.access_grants (id, flipbook_id, granted_by, email, role)
-        VALUES (${id}::uuid, ${flipbookId}::uuid, ${grantedBy}, ${cleanEmail}, ${role || 'viewer'})
+        INSERT INTO public.access_grants (id, flipbook_id, workspace_id, granted_by, email, role)
+        VALUES (
+          ${id}::uuid, ${flipbookId}::uuid,
+          (SELECT workspace_id FROM public.flipbooks WHERE id = ${flipbookId}::uuid LIMIT 1),
+          ${grantedBy}, ${cleanEmail}, ${role || 'viewer'}
+        )
         RETURNING created_at
       `) as unknown as Array<{ created_at: Date | string }>;
       return {

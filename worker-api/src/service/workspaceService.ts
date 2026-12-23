@@ -9,6 +9,7 @@ import { AuditRepo, type AuditEntry } from '../repository/auditRepo';
 import { WorkspaceRepo, type WorkspaceSummary } from '../repository/workspaceRepo';
 import { generateTokenPair, maskEmail, newUUIDv4, sha256Hex } from '../util/crypto';
 import { slugify } from '../util/slug';
+import { invalidateApiKeyCache, revokeCreatorKeysInWorkspace } from '../http/middleware/apiKeyAuth';
 import { invalidateUserAuthCache } from './authService';
 
 const EMAIL_SIMPLE_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -466,20 +467,29 @@ export class WorkspaceService {
     actorId: string,
     requestId?: string
   ): Promise<void> {
-    const removedUserId = await withWorkspaceTx(sql, { userId: actorId, workspaceId }, async (tx) => {
-      await this.authorize(tx, workspaceId, actorId, 'members:manage', false);
-      const uid = await this.workspaces.removeMember(tx, workspaceId, memberId);
-      await this.audits.append(tx, {
-        workspaceId,
-        actorUserId: actorId,
-        action: 'member.removed',
-        targetType: 'member',
-        targetId: uid,
-        requestId
-      });
-      return uid;
-    });
-    await invalidateUserAuthCache(kv, removedUserId, [workspaceId]);
+    const { removedUserId, revokedKeyHashes } = await withWorkspaceTx(
+      sql,
+      { userId: actorId, workspaceId },
+      async (tx) => {
+        await this.authorize(tx, workspaceId, actorId, 'members:manage', false);
+        const uid = await this.workspaces.removeMember(tx, workspaceId, memberId);
+        const hashes = await revokeCreatorKeysInWorkspace(tx, workspaceId, uid, actorId);
+        await this.audits.append(tx, {
+          workspaceId,
+          actorUserId: actorId,
+          action: 'member.removed',
+          targetType: 'member',
+          targetId: uid,
+          metadata: { revokedApiKeys: hashes.length },
+          requestId
+        });
+        return { removedUserId: uid, revokedKeyHashes: hashes };
+      }
+    );
+    await Promise.all([
+      invalidateUserAuthCache(kv, removedUserId, [workspaceId]),
+      ...revokedKeyHashes.map((h) => invalidateApiKeyCache(h))
+    ]);
   }
 
   async leaveWorkspace(

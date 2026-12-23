@@ -122,16 +122,34 @@ async function pgPatchById(table: string, id: string, body: Record<string, unkno
 }
 
 async function pgInsertBookChunks(
-  rows: Array<{ flipbook_id: string; page_number: number; content: string; embedding: string | null }>
+  rows: Array<{
+    flipbook_id: string;
+    org_id: string | null;
+    page_number: number;
+    chunk_index: number;
+    content: string;
+    embedding: string | null;
+  }>
 ): Promise<void> {
   if (!pgPool || rows.length === 0) return;
-  for (const row of rows) {
-    await pgPool.query(
-      `INSERT INTO public.book_chunks (flipbook_id, page_number, content, embedding)
-       VALUES ($1, $2, $3, $4::vector)`,
-      [row.flipbook_id, row.page_number, row.content, row.embedding]
+  const values: unknown[] = [];
+  const tuples = rows.map((row, idx) => {
+    const base = idx * 6;
+    values.push(
+      row.flipbook_id,
+      row.org_id,
+      row.page_number,
+      row.chunk_index,
+      row.content,
+      row.embedding
     );
-  }
+    return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}::vector)`;
+  });
+  await pgPool.query(
+    `INSERT INTO public.book_chunks (flipbook_id, org_id, page_number, chunk_index, content, embedding)
+     VALUES ${tuples.join(', ')}`,
+    values
+  );
 }
 
 const MAX_PDF_BYTES = 100 * 1024 * 1024;
@@ -190,15 +208,44 @@ export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
     if (contentLength > MAX_PDF_BYTES) {
       throw new Error(`Source PDF exceeds ${MAX_PDF_BYTES} byte limit`);
     }
-    const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
-    if (pdfBuf.byteLength === 0 || pdfBuf.byteLength > MAX_PDF_BYTES) {
-      throw new Error(`Downloaded PDF size invalid (${pdfBuf.byteLength} bytes)`);
-    }
-    if (pdfBuf.subarray(0, 5).toString('ascii') !== '%PDF-') {
-      throw new Error('Downloaded file is not a valid PDF document');
-    }
     const pdfPath = path.join(tmpDir, 'source.pdf');
-    await fs.promises.writeFile(pdfPath, pdfBuf);
+    if (!pdfRes.body) throw new Error('Source PDF response body is empty');
+    const reader = pdfRes.body.getReader();
+    const fileStream = fs.createWriteStream(pdfPath);
+    let totalBytes = 0;
+    let headerChecked = false;
+    let headerBuf = Buffer.alloc(0);
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = Buffer.from(value);
+        totalBytes += chunk.byteLength;
+        if (totalBytes > MAX_PDF_BYTES) {
+          throw new Error(`Source PDF exceeds ${MAX_PDF_BYTES} byte limit`);
+        }
+        if (!headerChecked) {
+          headerBuf = Buffer.concat([headerBuf, chunk]);
+          if (headerBuf.byteLength >= 5) {
+            if (headerBuf.subarray(0, 5).toString('ascii') !== '%PDF-') {
+              throw new Error('Downloaded file is not a valid PDF document');
+            }
+            headerChecked = true;
+            headerBuf = Buffer.alloc(0);
+          }
+        }
+        if (!fileStream.write(chunk)) {
+          await new Promise<void>((resolve) => fileStream.once('drain', resolve));
+        }
+      }
+      if (totalBytes === 0 || !headerChecked) {
+        throw new Error(`Downloaded PDF size invalid (${totalBytes} bytes)`);
+      }
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        fileStream.end((err?: Error | null) => (err ? reject(err) : resolve()));
+      });
+    }
 
     const pagePrefix = path.join(tmpDir, 'page');
     await execFileAsync('pdftoppm', ['-png', '-r', '150', '-f', '1', '-l', String(MAX_PDF_PAGES), pdfPath, pagePrefix], {
@@ -232,45 +279,93 @@ export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
     }> = [];
     let coverUrl = '';
 
-    for (let i = 0; i < pngFiles.length; i++) {
-      const pageNumber = i + 1;
-      const padded = String(pageNumber).padStart(3, '0');
-      const rawBuf = await fs.promises.readFile(path.join(tmpDir, pngFiles[i]));
-      const meta = await sharp(rawBuf).metadata();
+    const PAGE_CONCURRENCY = 4;
+    let completedPages = 0;
+    let lastReportedProgress = 15;
+    let pageCursor = 0;
+    const manifestSlots: Array<{ pageNumber: number; lowResUrl: string; highResUrl: string; width: number; height: number } | undefined> =
+      new Array(pngFiles.length);
+    const chunkSlots: Array<{
+      flipbook_id: string;
+      org_id: string | null;
+      page_number: number;
+      chunk_index: number;
+      content: string;
+      embedding: string | null;
+    } | undefined> = new Array(pngFiles.length);
 
-      const lowBuf = await sharp(rawBuf).resize({ width: 640, withoutEnlargement: true }).webp({ quality: 75 }).toBuffer();
-      const highBuf = await sharp(rawBuf).resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 88 }).toBuffer();
+    async function processPageWorker(): Promise<void> {
+      while (pageCursor < pngFiles.length) {
+        const i = pageCursor++;
+        const pageNumber = i + 1;
+        const padded = String(pageNumber).padStart(3, '0');
+        const rawBuf = await fs.promises.readFile(path.join(tmpDir, pngFiles[i]));
+        const baseImage = sharp(rawBuf);
+        const meta = await baseImage.metadata();
 
-      const lowUrl = await signAndPutR2(buildOrgBookKey(orgId, flipbookId, `pages/low/${padded}.webp`, effectivePrefix), lowBuf, 'image/webp');
-      const highUrl = await signAndPutR2(buildOrgBookKey(orgId, flipbookId, `pages/high/${padded}.webp`, effectivePrefix), highBuf, 'image/webp');
+        const [lowBuf, highBuf] = await Promise.all([
+          baseImage.clone().resize({ width: 640, withoutEnlargement: true }).webp({ quality: 75 }).toBuffer(),
+          baseImage.clone().resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 88 }).toBuffer()
+        ]);
 
-      if (pageNumber === 1) {
-        coverUrl = await signAndPutR2(buildOrgBookKey(orgId, flipbookId, 'cover.webp', effectivePrefix), lowBuf, 'image/webp');
+        const uploadTasks: Array<Promise<string>> = [
+          signAndPutR2(buildOrgBookKey(orgId, flipbookId, `pages/low/${padded}.webp`, effectivePrefix), lowBuf, 'image/webp'),
+          signAndPutR2(buildOrgBookKey(orgId, flipbookId, `pages/high/${padded}.webp`, effectivePrefix), highBuf, 'image/webp')
+        ];
+        if (pageNumber === 1) {
+          uploadTasks.push(
+            signAndPutR2(buildOrgBookKey(orgId, flipbookId, 'cover.webp', effectivePrefix), lowBuf, 'image/webp')
+          );
+        }
+
+        const pageText = (pageTexts[i] || '').trim();
+        const embeddingTask = pageText ? generateEmbedding(pageText) : Promise.resolve(null);
+        const [uploaded, embedding] = await Promise.all([Promise.all(uploadTasks), embeddingTask]);
+
+        const [lowUrl, highUrl, maybeCover] = uploaded;
+        if (pageNumber === 1 && maybeCover) {
+          coverUrl = maybeCover;
+        }
+
+        manifestSlots[i] = {
+          pageNumber,
+          lowResUrl: lowUrl,
+          highResUrl: highUrl,
+          width: meta.width || 800,
+          height: meta.height || 1100
+        };
+
+        if (pageText) {
+          chunkSlots[i] = {
+            flipbook_id: flipbookId,
+            org_id: orgId || null,
+            page_number: pageNumber,
+            chunk_index: 0,
+            content: pageText.slice(0, 4000),
+            embedding: embedding ? `[${embedding.join(',')}]` : null
+          };
+        }
+
+        completedPages += 1;
+        const progress = Math.round(15 + (completedPages / pngFiles.length) * 80);
+        if (progress >= lastReportedProgress + 5 || completedPages === pngFiles.length) {
+          lastReportedProgress = progress;
+          await job.updateProgress(progress);
+        }
       }
+    }
 
-      manifestPages.push({
-        pageNumber,
-        lowResUrl: lowUrl,
-        highResUrl: highUrl,
-        width: meta.width || 800,
-        height: meta.height || 1100
-      });
+    const pageWorkers = Array.from(
+      { length: Math.min(PAGE_CONCURRENCY, pngFiles.length) },
+      () => processPageWorker()
+    );
+    await Promise.all(pageWorkers);
 
-      const pageText = (pageTexts[i] || '').trim();
-      if (pageText) {
-        const embedding = await generateEmbedding(pageText);
-        chunkRows.push({
-          flipbook_id: flipbookId,
-          org_id: orgId || null,
-          page_number: pageNumber,
-          chunk_index: 0,
-          content: pageText.slice(0, 4000),
-          embedding: embedding ? `[${embedding.join(',')}]` : null
-        });
-      }
-
-      const progress = Math.round(15 + ((i + 1) / pngFiles.length) * 80);
-      await job.updateProgress(progress);
+    for (const entry of manifestSlots) {
+      if (entry) manifestPages.push(entry);
+    }
+    for (const row of chunkSlots) {
+      if (row) chunkRows.push(row);
     }
 
     if (chunkRows.length > 0) {

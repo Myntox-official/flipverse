@@ -5,13 +5,13 @@
 -- IMPORTANT RLS NOTE:
 -- Migrations 001-018 enable ROW LEVEL SECURITY across every table in public so that
 -- Supabase PostgREST roles (anon, authenticated) are fully locked out (zero privileges,
--- zero policies). Backend API code (worker-api / server-go) enforces workspace tenant
+-- zero policies). Backend API code (worker-api) enforces workspace tenant
 -- isolation and RBAC inside withWorkspaceTx transactions.
 --
 -- Because unauthenticated/public routes (guest catalog, public share resolution,
 -- analytics ingest, webhooks, custom domain resolution) query tables without an
 -- app.current_user_id session value, this backend Hyperdrive role uses BYPASSRLS
--- (matching Neon's neondb_owner behavior) while anon/authenticated remain deny-all.
+-- while anon/authenticated remain deny-all.
 
 DO $$
 BEGIN

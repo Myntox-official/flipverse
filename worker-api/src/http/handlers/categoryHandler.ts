@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireAuthIdentity } from '../../platform/clerk/verifier';
 import { withWorkspaceTx } from '../../platform/postgres/tx';
 import { CategoryRepo } from '../../repository/categoryRepo';
-import { authorizeScope, deleteKvKey, readKvJson, writeKvJson } from '../../service/scopeAuth';
+import { authorizeScope } from '../../service/scopeAuth';
 import type { AppEnv } from '../context';
 import { decodeJson } from '../httpx/decode';
 import { writeJson } from '../httpx/respond';
@@ -20,22 +20,10 @@ const updateCategorySchema = z.object({
   color: z.string().optional()
 });
 
-function categoryCacheKey(userId: string, orgId: string): string {
-  return `cache:categories:${userId}:${orgId || 'personal'}`;
-}
-
 export async function handleListCategories(c: Context<AppEnv>): Promise<Response> {
   const identity = requireAuthIdentity(c.get('identity'));
   const orgId = (c.req.header('x-org-id') ?? '').trim();
   const sql = c.get('getSql')();
-
-  const cached = await readKvJson<unknown[]>(c.env.CACHE_KV, categoryCacheKey(identity.clerkUserId, orgId));
-  if (cached) {
-    await withWorkspaceTx(sql, { userId: identity.clerkUserId, workspaceId: orgId || undefined }, async (tx) => {
-      await authorizeScope(tx, identity.clerkUserId, orgId, false);
-    });
-    return writeJson(c, 200, { categories: cached });
-  }
 
   const t0 = performance.now();
   const categories = await withWorkspaceTx(
@@ -47,7 +35,6 @@ export async function handleListCategories(c: Context<AppEnv>): Promise<Response
     }
   );
   c.get('stages').record('categories_db', performance.now() - t0);
-  await writeKvJson(c.env.CACHE_KV, categoryCacheKey(identity.clerkUserId, orgId), categories, 30);
   return writeJson(c, 200, { categories });
 }
 
@@ -67,7 +54,6 @@ export async function handleCreateCategory(c: Context<AppEnv>): Promise<Response
       return categoryRepo.create(tx, identity.clerkUserId, orgId, name, color);
     }
   );
-  await deleteKvKey(c.env.CACHE_KV, categoryCacheKey(identity.clerkUserId, orgId));
   return writeJson(c, 201, created);
 }
 
@@ -87,7 +73,6 @@ export async function handleUpdateCategory(c: Context<AppEnv>): Promise<Response
       return categoryRepo.update(tx, identity.clerkUserId, orgId, catId, patch);
     }
   );
-  await deleteKvKey(c.env.CACHE_KV, categoryCacheKey(identity.clerkUserId, orgId));
   return writeJson(c, 200, updated);
 }
 
@@ -104,6 +89,5 @@ export async function handleDeleteCategory(c: Context<AppEnv>): Promise<Response
       await categoryRepo.delete(tx, identity.clerkUserId, orgId, catId);
     }
   );
-  await deleteKvKey(c.env.CACHE_KV, categoryCacheKey(identity.clerkUserId, orgId));
   return writeJson(c, 200, { deleted: true });
 }

@@ -8,20 +8,12 @@ directory = "./frontend/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
 
-pages_build_output_dir = "frontend/dist"
-
 [[services]]
 binding = "API_WORKER"
 service = "flipverse-worker-api"
 
-[[r2_buckets]]
-binding = "FLIPBOOK_BUCKET"
-bucket_name = "flipverse"
-preview_bucket_name = "flipverse"
-
 [vars]
 ENVIRONMENT = "production"
-WORKER_API_PREFIXES = "/api/categories,/api/collections,/api/media,/api/v1/media,/api/auth,/api/v1/auth,/api/workspaces,/api/invitations,/api/shares,/api/public/shares,/api/shared,/api/read,/api/share-links,/api/security/verify-turnstile,/api/flipbooks,/api/ebooks,/api/upload,/api/uploads,/api/assets/r2,/api/jobs,/api/analytics,/api/plans,/api/billing,/api/developer,/api/custom-domains,/api/orgs,/webhooks/clerk,/api/webhooks/clerk,/webhooks/razorpay,/api/webhooks/razorpay,/api/webhooks/dead-letters,/api/privacy"
 SPA_ORIGIN = "https://flipverse-books.vercel.app"
 DEFAULT_OG_IMAGE = "https://flipverse-books.vercel.app/cover-preview.png"
 SITE_NAME = "Flipverse"
@@ -31,7 +23,6 @@ name = "flipverse-edge-router-prod"
 
 [env.production.vars]
 ENVIRONMENT = "production"
-WORKER_API_PREFIXES = "/api/categories,/api/collections,/api/media,/api/v1/media,/api/auth,/api/v1/auth,/api/workspaces,/api/invitations,/api/shares,/api/public/shares,/api/shared,/api/read,/api/share-links,/api/security/verify-turnstile,/api/flipbooks,/api/ebooks,/api/upload,/api/uploads,/api/assets/r2,/api/jobs,/api/analytics,/api/plans,/api/billing,/api/developer,/api/custom-domains,/api/orgs,/webhooks/clerk,/api/webhooks/clerk,/webhooks/razorpay,/api/webhooks/razorpay,/api/webhooks/dead-letters,/api/privacy"
 SPA_ORIGIN = "https://flipverse-books.vercel.app"
 DEFAULT_OG_IMAGE = "https://flipverse-books.vercel.app/cover-preview.png"
 SITE_NAME = "Flipverse"
@@ -40,23 +31,14 @@ SITE_NAME = "Flipverse"
 binding = "API_WORKER"
 service = "flipverse-worker-api"
 
-[[env.production.r2_buckets]]
-binding = "FLIPBOOK_BUCKET"
-bucket_name = "flipverse"
-
 [env.staging]
 name = "flipverse-edge-router-staging"
 
 [env.staging.vars]
 ENVIRONMENT = "staging"
-WORKER_API_PREFIXES = "/api/categories,/api/collections,/api/media,/api/v1/media,/api/auth,/api/v1/auth,/api/workspaces,/api/invitations,/api/shares,/api/public/shares,/api/shared,/api/read,/api/share-links,/api/security/verify-turnstile,/api/flipbooks,/api/ebooks,/api/upload,/api/uploads,/api/assets/r2,/api/jobs,/api/analytics,/api/plans,/api/billing,/api/developer,/api/custom-domains,/api/orgs,/webhooks/clerk,/api/webhooks/clerk,/webhooks/razorpay,/api/webhooks/razorpay,/api/webhooks/dead-letters,/api/privacy"
 SPA_ORIGIN = "https://flipverse-books.vercel.app"
 SITE_NAME = "Flipverse (Staging)"
 
 [[env.staging.services]]
 binding = "API_WORKER"
 service = "flipverse-worker-api-staging"
-
-[[env.staging.r2_buckets]]
-binding = "FLIPBOOK_BUCKET"
-bucket_name = "flipverse"

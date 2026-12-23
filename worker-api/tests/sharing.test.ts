@@ -48,22 +48,12 @@ describe('Unified Sharing, 200/day Quota, Turnstile & KV Lockout', () => {
       if (sql.includes('FROM public.profiles')) {
         return [{ plan_tier: 'standard', role: 'editor', is_suspended: false }];
       }
-      if (sql.includes('FROM public.flipbooks')) {
-        return [{ id: bookId, user_id: 'user_std', publish_status: 'published', visibility: 'public' }];
-      }
-      if (sql.includes('INSERT INTO public.share_daily_quotas')) {
-        if (quotaCount < STANDARD_DAILY_SHARE_LIMIT) {
-          quotaCount += 1;
-          return [{ share_count: quotaCount }];
-        }
-        return [];
-      }
       if (sql.includes('INSERT INTO public.share_links')) {
-        lastAllowedEmailsParam = values[16];
+        lastAllowedEmailsParam = values[values.length - 3];
         return [
           {
             id: linkId,
-            token: values[5],
+            token: values[8],
             resource_type: 'ebook',
             resource_id: bookId,
             organization_id: null,
@@ -87,6 +77,16 @@ describe('Unified Sharing, 200/day Quota, Turnstile & KV Lockout', () => {
             updated_at: new Date()
           }
         ];
+      }
+      if (sql.includes('FROM public.flipbooks')) {
+        return [{ id: bookId, user_id: 'user_std', publish_status: 'published', visibility: 'public' }];
+      }
+      if (sql.includes('INSERT INTO public.share_daily_quotas')) {
+        if (quotaCount < STANDARD_DAILY_SHARE_LIMIT) {
+          quotaCount += 1;
+          return [{ share_count: quotaCount }];
+        }
+        return [];
       }
       return [];
     }) as never;
@@ -166,8 +166,8 @@ describe('Unified Sharing, 200/day Quota, Turnstile & KV Lockout', () => {
         orgId: '',
         resourceType: 'ebook',
         resourceId: bookId,
-        label: 'Free share',
-        accessMode: 'public',
+        label: 'Free invite-only share',
+        accessMode: 'invite_only',
         passcode: '',
         allowDownload: true,
         allowPrint: true,

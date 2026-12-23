@@ -5,6 +5,7 @@ import { AppError, badRequest, forbidden, internalError, notFound, serviceUnavai
 import { validateAndNormalizeEditorConfig, type EditorConfig } from '../../domain/editorConfig';
 import type { Flipbook } from '../../domain/flipbook';
 import { validateVaultSpec, verifyMagicBytes } from '../../media/vault';
+import { readEdgeCacheJson, writeEdgeCacheJson } from '../../platform/cache/edgeCache';
 import { requireAuthIdentity } from '../../platform/clerk/verifier';
 import { withWorkspaceTx, type PgExecutor } from '../../platform/postgres/tx';
 import { buildTenantObjectKey, sanitizeKey } from '../../platform/r2/keys';
@@ -15,7 +16,6 @@ import {
   formatLeadsCsv,
   formatTitleFromFilename,
   getExtension,
-  getFlipbookListVersion,
   hasPdfMagicBytes,
   invalidateFlipbookCaches,
   isMatchingEtag,
@@ -24,6 +24,7 @@ import {
   PENDING_UPLOAD_TTL_SECONDS,
   purgeFlipbookR2Prefixes,
   resolveFlipbookAssetUrls,
+  resolveFlipbookListAssetUrls,
   validateHttpOrRelativeUrl,
   validateThumbnailUrl,
   verifyAssetSignature,
@@ -31,7 +32,7 @@ import {
 } from '../../service/flipbookAssets';
 import { authorizeScope, deleteKvKey, readKvJson, writeKvJson } from '../../service/scopeAuth';
 import { isUUID, newUUIDv4, randomHex, verifyPasscode, hashPasscode } from '../../util/crypto';
-import type { AppEnv } from '../context';
+import { scheduleBackground, type AppEnv } from '../context';
 import { decodeJson } from '../httpx/decode';
 import { writeJson, writeNoContent } from '../httpx/respond';
 
@@ -119,14 +120,6 @@ function isUploadedFile(entry: unknown): entry is UploadedFile {
   );
 }
 
-function scheduleBackground(c: Context<AppEnv>, promise: Promise<unknown>): void {
-  try {
-    c.executionCtx.waitUntil(promise);
-  } catch {
-    void promise;
-  }
-}
-
 async function isWorkspaceMemberDb(
   db: PgExecutor,
   workspaceId: string,
@@ -189,12 +182,10 @@ export async function handleListFlipbooks(c: Context<AppEnv>): Promise<Response>
   const paginated = c.req.query('paginated') === 'true';
   const isGuest = !userId;
 
-  const kv = c.env.CACHE_KV;
   let cacheKey = '';
-  if (isGuest && kv) {
-    const ver = await getFlipbookListVersion(kv);
-    cacheKey = `fb_list:v1:${ver}:${status}:${search}:${collectionId}:${categoryId}:${page}:${limit}`;
-    const cached = await readKvJson<{ items: Flipbook[]; total: number }>(kv, cacheKey);
+  if (isGuest) {
+    cacheKey = `${status}:${search}:${collectionId}:${categoryId}:${page}:${limit}`;
+    const cached = await readEdgeCacheJson<{ items: Flipbook[]; total: number }>('fb_list', cacheKey);
     if (cached) {
       c.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
       c.header('X-Total-Count', String(cached.total));
@@ -211,8 +202,9 @@ export async function handleListFlipbooks(c: Context<AppEnv>): Promise<Response>
   }
 
   const r2 = c.get('r2');
-  const result = await withWorkspaceTx(c.get('getSql')(), { userId }, async (tx) => {
-    const res = await flipbookRepo.list(tx, {
+  const sql = c.get('getSql')();
+  const loadList = async (db: PgExecutor) => {
+    const res = await flipbookRepo.list(db, {
       userId,
       mine,
       search,
@@ -222,20 +214,21 @@ export async function handleListFlipbooks(c: Context<AppEnv>): Promise<Response>
       page,
       limit
     });
-    for (const item of res.items) {
-      await resolveFlipbookAssetUrls(
-        tx,
-        r2,
-        item,
-        item.visibility === 'public' || item.publishStatus === 'published'
-      );
-    }
+    await resolveFlipbookListAssetUrls(
+      db,
+      r2,
+      res.items,
+      (item) => item.visibility === 'public' || item.publishStatus === 'published'
+    );
     return res;
-  });
+  };
+  const result = isGuest
+    ? await loadList(sql)
+    : await withWorkspaceTx(sql, { userId }, loadList);
 
   if (isGuest) {
     if (cacheKey) {
-      scheduleBackground(c, writeKvJson(kv, cacheKey, result, 30));
+      scheduleBackground(c, writeEdgeCacheJson('fb_list', cacheKey, result, 30, 60));
     }
     c.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
   }
@@ -260,8 +253,8 @@ export async function handleGetFlipbook(c: Context<AppEnv>): Promise<Response> {
   const passcode = c.req.header('x-flipbook-passcode') ?? '';
   const ifNoneMatch = c.req.header('if-none-match');
 
-  if (!userId && !passcode && kv) {
-    const cached = await readKvJson<Flipbook>(kv, `fb_pub:v1:${idOrSlug}`);
+  if (!userId && !passcode) {
+    const cached = await readEdgeCacheJson<Flipbook>('fb_pub', idOrSlug);
     if (cached && cached.visibility === 'public') {
       const etag = `"v${Math.max(1, cached.version)}"`;
       c.header('ETag', etag);
@@ -273,8 +266,9 @@ export async function handleGetFlipbook(c: Context<AppEnv>): Promise<Response> {
     }
   }
 
-  const fb = await withWorkspaceTx(c.get('getSql')(), { userId }, async (tx) => {
-    const loaded = await flipbookRepo.getByIdOrSlugWithSecret(tx, idOrSlug);
+  const sql = c.get('getSql')();
+  const loadFlipbook = async (db: PgExecutor) => {
+    const loaded = await flipbookRepo.getByIdOrSlugWithSecret(db, idOrSlug);
     const book = loaded.flipbook;
     if (book.visibility !== 'public' && book.userId !== userId) {
       throw notFound('Flipbook not found.');
@@ -295,19 +289,22 @@ export async function handleGetFlipbook(c: Context<AppEnv>): Promise<Response> {
           return pub;
         }
       }
-      await resolveFlipbookAssetUrls(tx, r2, pub, true);
+      await resolveFlipbookAssetUrls(db, r2, pub, true);
       return pub;
     }
-    await resolveFlipbookAssetUrls(tx, r2, book, false);
+    await resolveFlipbookAssetUrls(db, r2, book, false);
     return book;
-  });
+  };
+  const fb = userId
+    ? await withWorkspaceTx(sql, { userId }, loadFlipbook)
+    : await loadFlipbook(sql);
 
   const etag = `"v${Math.max(1, fb.version)}"`;
   c.header('ETag', etag);
-  if (!userId && fb.visibility === 'public' && !fb.passwordProtected && kv) {
-    scheduleBackground(c, writeKvJson(kv, `fb_pub:v1:${idOrSlug}`, fb, 30));
+  if (!userId && fb.visibility === 'public' && !fb.passwordProtected) {
+    scheduleBackground(c, writeEdgeCacheJson('fb_pub', idOrSlug, fb, 30, 60));
     if (fb.id !== idOrSlug) {
-      scheduleBackground(c, writeKvJson(kv, `fb_pub:v1:${fb.id}`, fb, 30));
+      scheduleBackground(c, writeEdgeCacheJson('fb_pub', fb.id, fb, 30, 60));
     }
     c.header('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
   }
@@ -319,7 +316,7 @@ export async function handleGetFlipbook(c: Context<AppEnv>): Promise<Response> {
 
 export async function handleCreateFlipbook(c: Context<AppEnv>): Promise<Response> {
   const identity = requireAuthIdentity(c.get('identity'));
-  const raw = (await decodeJson(c.req.raw, 16 * 1024 * 1024, false)) as Record<string, unknown>;
+  const raw = (await decodeJson(c.req.raw, 4 * 1024 * 1024, false)) as Record<string, unknown>;
   const title = typeof raw.title === 'string' ? raw.title.trim() : '';
   if (!title) {
     throw validationError('Title is required.', [

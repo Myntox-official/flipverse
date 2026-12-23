@@ -1,18 +1,10 @@
 import type { Context } from 'hono';
 import { requireAuthIdentity } from '../../platform/clerk/verifier';
 import { PrivacyService } from '../../service/privacyService';
-import type { AppEnv } from '../context';
+import { scheduleBackground, type AppEnv } from '../context';
 import { writeJson } from '../httpx/respond';
 
 const privacySvc = new PrivacyService();
-
-function scheduleBackground(c: Context<AppEnv>, promise: Promise<unknown>): void {
-  try {
-    c.executionCtx.waitUntil(promise);
-  } catch {
-    void promise;
-  }
-}
 
 export async function handleRequestPrivacyExport(c: Context<AppEnv>): Promise<Response> {
   const identity = requireAuthIdentity(c.get('identity'));

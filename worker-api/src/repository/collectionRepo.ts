@@ -144,8 +144,16 @@ export class CollectionRepo {
       }
 
       const rows = (await db`
-        INSERT INTO public.collections (user_id, organization_id, parent_id, name, color)
-        VALUES (${userId}, NULLIF(${orgId}, '')::uuid, ${cleanParent}::uuid, ${trimmed}, ${resolvedColor})
+        INSERT INTO public.collections (user_id, organization_id, workspace_id, parent_id, name, color)
+        VALUES (
+          ${userId},
+          NULLIF(${orgId}, '')::uuid,
+          COALESCE(
+            NULLIF(${orgId}, '')::uuid,
+            (SELECT id FROM public.workspaces WHERE owner_user_id = ${userId} AND type = 'personal' AND deleted_at IS NULL LIMIT 1)
+          ),
+          ${cleanParent}::uuid, ${trimmed}, ${resolvedColor}
+        )
         RETURNING id::text AS id, user_id, organization_id::text AS organization_id,
                   parent_id::text AS parent_id, name, color, created_at, updated_at
       `) as unknown as CollectionRow[];
