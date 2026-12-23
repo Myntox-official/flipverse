@@ -1,3 +1,7 @@
+export interface ServiceBinding {
+  fetch: (request: Request | string, init?: RequestInit) => Promise<Response>;
+}
+
 export interface Env {
   FLIPBOOK_BUCKET?: {
     get: (key: string) => Promise<unknown>;
@@ -6,6 +10,12 @@ export interface Env {
   ASSETS?: {
     fetch: (request: Request | string) => Promise<Response>;
   };
+  API_WORKER?: ServiceBinding;
+  CACHE_KV?: {
+    get: (key: string) => Promise<string | null>;
+    put: (key: string, value: string, options?: { expirationTtl?: number }) => Promise<void>;
+  };
+  WORKER_API_PREFIXES?: string;
   ENVIRONMENT?: string;
   API_BACKEND_URL?: string;
   SPA_ORIGIN?: string;
@@ -38,6 +48,57 @@ export interface FlipbookMetadata {
   };
 }
 
+const DEFAULT_WORKER_API_PREFIXES = [
+  '/api/categories',
+  '/api/collections',
+  '/api/media',
+  '/api/v1/media',
+  '/api/auth',
+  '/api/v1/auth',
+  '/api/workspaces',
+  '/api/invitations',
+  '/api/shares',
+  '/api/public/shares',
+  '/api/shared',
+  '/api/read',
+  '/api/share-links',
+  '/api/security/verify-turnstile',
+  '/api/flipbooks',
+  '/api/ebooks',
+  '/api/upload',
+  '/api/uploads',
+  '/api/assets/r2',
+  '/api/jobs',
+  '/api/analytics',
+  '/api/plans',
+  '/api/billing',
+  '/api/developer',
+  '/api/custom-domains',
+  '/api/orgs',
+  '/webhooks/clerk',
+  '/api/webhooks/clerk',
+  '/webhooks/razorpay',
+  '/api/webhooks/razorpay',
+  '/api/webhooks/dead-letters',
+  '/api/privacy'
+];
+
+const FORWARDED_REQUEST_HEADERS = [
+  'authorization',
+  'cookie',
+  'x-request-id',
+  'origin',
+  'if-match',
+  'x-org-id',
+  'cf-connecting-ip',
+  'x-forwarded-for',
+  'idempotency-key',
+  'content-type',
+  'accept',
+  'user-agent',
+  'range'
+];
+
 const SOCIAL_BOT_PATTERNS: RegExp[] = [
   /WhatsApp/i,
   /facebookexternalhit/i,
@@ -52,8 +113,56 @@ const SOCIAL_BOT_PATTERNS: RegExp[] = [
   /Discordbot/i,
   /Pinterest/i,
   /SkypeUriPreview/i,
-  /redditbot/i,
+  /redditbot/i
 ];
+
+export function parseWorkerApiPrefixes(raw?: string): string[] {
+  if (raw === undefined) return DEFAULT_WORKER_API_PREFIXES;
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  if (trimmed === '*') return ['*'];
+  return trimmed
+    .split(',')
+    .map((entry) => entry.trim().replace(/\/+$/, ''))
+    .filter((entry) => entry === '*' || entry.startsWith('/'));
+}
+
+export function shouldRouteToWorkerApi(pathname: string, prefixes: string[]): boolean {
+  if (prefixes.includes('*')) {
+    return (
+      pathname.startsWith('/api/') ||
+      pathname === '/api' ||
+      pathname.startsWith('/v1/') ||
+      pathname.startsWith('/uploads/') ||
+      pathname.startsWith('/webhooks/') ||
+      pathname === '/healthz' ||
+      pathname === '/readyz'
+    );
+  }
+  for (const prefix of prefixes) {
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function buildProxyRequest(request: Request, targetUrl: string): Request {
+  const headers = new Headers(request.headers);
+  for (const name of FORWARDED_REQUEST_HEADERS) {
+    const val = request.headers.get(name);
+    if (val !== null) {
+      headers.set(name, val);
+    }
+  }
+  const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
+  return new Request(targetUrl, {
+    method: request.method,
+    headers,
+    body: hasBody ? request.body : undefined,
+    redirect: 'manual'
+  });
+}
 
 export function isSocialBot(userAgent: string | null): boolean {
   if (!userAgent) return false;
@@ -118,7 +227,7 @@ export function generateOpenGraphHtml(params: {
     <h1 style="font-size: 24px; color: #0f172a; margin-bottom: 12px;">${safeTitle}</h1>
     <p style="color: #64748b; line-height: 1.5; margin-bottom: 24px;">${safeDesc}</p>
     <a href="${safeUrl}" style="display: inline-block; background: #2563eb; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 500;">
-      Open Flipbook 📖
+      Open Flipbook
     </a>
   </div>
   <script>
@@ -133,20 +242,44 @@ export async function fetchFlipbookMetadata(
   env: Env,
   requestOrigin: string
 ): Promise<FlipbookMetadata | null> {
-  const backendBase = env.API_BACKEND_URL || requestOrigin;
-  const endpoint = `${backendBase.replace(/\/$/, '')}/api/flipbooks/${encodeURIComponent(id)}`;
+  const cacheKey = `edge_fb_meta:v1:${id}`;
+  if (env.CACHE_KV) {
+    try {
+      const hit = await env.CACHE_KV.get(cacheKey);
+      if (hit) return JSON.parse(hit) as FlipbookMetadata;
+    } catch {
+      void 0;
+    }
+  }
+
+  const endpointPath = `/api/flipbooks/${encodeURIComponent(id)}`;
+  const workerPrefixes = parseWorkerApiPrefixes(env.WORKER_API_PREFIXES);
+  const useWorker = Boolean(env.API_WORKER && shouldRouteToWorkerApi(endpointPath, workerPrefixes));
 
   try {
-    const res = await fetch(endpoint, {
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': 'Cloudflare-Edge-Worker/1.0',
-      },
-      signal: AbortSignal.timeout(5000),
-    });
+    const res = useWorker
+      ? await env.API_WORKER!.fetch(
+          new Request(`${requestOrigin}${endpointPath}`, {
+            headers: {
+              Accept: 'application/json',
+              'User-Agent': 'Cloudflare-Edge-Worker/1.0'
+            }
+          })
+        )
+      : await fetch(`${(env.API_BACKEND_URL || requestOrigin).replace(/\/$/, '')}${endpointPath}`, {
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'Cloudflare-Edge-Worker/1.0'
+          },
+          signal: AbortSignal.timeout(5000)
+        });
 
     if (res.ok) {
-      return (await res.json()) as FlipbookMetadata;
+      const meta = (await res.json()) as FlipbookMetadata;
+      if (env.CACHE_KV) {
+        await env.CACHE_KV.put(cacheKey, JSON.stringify(meta), { expirationTtl: 60 }).catch(() => undefined);
+      }
+      return meta;
     }
   } catch (err) {
     console.warn(`[Edge-Router] Metadata fetch failed for id "${id}":`, err);
@@ -158,7 +291,7 @@ export async function fetchFlipbookMetadata(
 export async function handleRequest(
   request: Request,
   env: Env,
-  ctx?: ExecutionContext
+  _ctx?: ExecutionContext
 ): Promise<Response> {
   const url = new URL(request.url);
   const flipbookId = extractFlipbookId(url.pathname);
@@ -195,7 +328,7 @@ export async function handleRequest(
       description,
       coverUrl,
       canonicalUrl,
-      siteName,
+      siteName
     });
 
     return new Response(ogHtml, {
@@ -203,17 +336,25 @@ export async function handleRequest(
       headers: {
         'Content-Type': 'text/html; charset=UTF-8',
         'Cache-Control': 'public, max-age=60, s-maxage=300',
-        'X-Robots-Tag': 'all',
-      },
+        'X-Robots-Tag': 'all'
+      }
     });
   }
 
+  const workerPrefixes = parseWorkerApiPrefixes(env.WORKER_API_PREFIXES);
+  if (env.API_WORKER && shouldRouteToWorkerApi(url.pathname, workerPrefixes)) {
+    return env.API_WORKER.fetch(buildProxyRequest(request, request.url));
+  }
+
   if (
-    (url.pathname.startsWith('/api/') || url.pathname.startsWith('/v1/') || url.pathname.startsWith('/uploads/')) &&
+    (url.pathname.startsWith('/api/') ||
+      url.pathname.startsWith('/v1/') ||
+      url.pathname.startsWith('/uploads/') ||
+      url.pathname.startsWith('/webhooks/')) &&
     env.API_BACKEND_URL
   ) {
     const targetUrl = new URL(url.pathname + url.search, env.API_BACKEND_URL);
-    return fetch(new Request(targetUrl.toString(), request));
+    return fetch(buildProxyRequest(request, targetUrl.toString()));
   }
 
   if (env.ASSETS) {
@@ -247,7 +388,14 @@ export function applySecurityHeaders(
       if (!s || /[;\s]/.test(s)) return null;
       try {
         const u = new URL(s);
-        if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password || (u.pathname && u.pathname !== '/') || u.search || u.hash) {
+        if (
+          (u.protocol !== 'https:' && u.protocol !== 'http:') ||
+          u.username ||
+          u.password ||
+          (u.pathname && u.pathname !== '/') ||
+          u.search ||
+          u.hash
+        ) {
           return null;
         }
         return u.origin;
@@ -257,7 +405,9 @@ export function applySecurityHeaders(
     })
     .filter((o): o is string => Boolean(o));
   const frameAncestors = isEmbed
-    ? (validOrigins.length > 0 ? `frame-ancestors 'self' ${validOrigins.join(' ')};` : 'frame-ancestors *;')
+    ? validOrigins.length > 0
+      ? `frame-ancestors 'self' ${validOrigins.join(' ')};`
+      : 'frame-ancestors *;'
     : "frame-ancestors 'self';";
 
   let apiConnectOrigin = '';
@@ -304,14 +454,43 @@ export async function resolveCustomDomainFlipbookId(
   env: Env,
   requestOrigin: string
 ): Promise<string | null> {
-  const backendBase = env.API_BACKEND_URL || requestOrigin;
+  const normalized = hostname.trim().toLowerCase();
+  const cacheKey = `edge_cdom:v1:${normalized}`;
+  if (env.CACHE_KV) {
+    try {
+      const hit = await env.CACHE_KV.get(cacheKey);
+      if (hit) return hit;
+    } catch {
+      void 0;
+    }
+  }
+
+  const endpointPath = `/api/custom-domains/resolve?domain=${encodeURIComponent(normalized)}`;
+  const workerPrefixes = parseWorkerApiPrefixes(env.WORKER_API_PREFIXES);
+  const useWorker = Boolean(env.API_WORKER && shouldRouteToWorkerApi('/api/custom-domains/resolve', workerPrefixes));
+
   try {
-    const res = await fetch(
-      `${backendBase.replace(/\/$/, '')}/api/custom-domains/resolve?domain=${encodeURIComponent(hostname)}`,
-      { headers: { Accept: 'application/json', 'User-Agent': 'Cloudflare-Edge-Worker/1.0' }, signal: AbortSignal.timeout(5000) }
-    );
+    const res = useWorker
+      ? await env.API_WORKER!.fetch(
+          new Request(`${requestOrigin}${endpointPath}`, {
+            headers: {
+              Accept: 'application/json',
+              'User-Agent': 'Cloudflare-Edge-Worker/1.0'
+            }
+          })
+        )
+      : await fetch(`${(env.API_BACKEND_URL || requestOrigin).replace(/\/$/, '')}${endpointPath}`, {
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'Cloudflare-Edge-Worker/1.0'
+          },
+          signal: AbortSignal.timeout(5000)
+        });
     if (!res.ok) return null;
     const data = (await res.json()) as { flipbookId?: string };
+    if (data.flipbookId && env.CACHE_KV) {
+      await env.CACHE_KV.put(cacheKey, data.flipbookId, { expirationTtl: 60 }).catch(() => undefined);
+    }
     return data.flipbookId || null;
   } catch {
     return null;
@@ -331,5 +510,5 @@ export default {
     }
 
     return applySecurityHeaders(res, url.pathname, allowedEmbedOrigins, env.API_BACKEND_URL);
-  },
+  }
 };

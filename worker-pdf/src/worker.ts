@@ -16,14 +16,24 @@ interface PdfJobPayload {
   jobId: string;
   flipbookId: string;
   orgId?: string;
+  r2_prefix?: string;
   r2SourceUrl: string;
   r2SourceKey: string;
 }
 
-function buildOrgBookKey(orgId: string | undefined, bookId: string, subPath: string): string {
+function normalizeR2Prefix(rawPrefix: string | undefined, orgId: string | undefined, bookId: string): string {
+  const trimmed = (rawPrefix || '').trim().replace(/^\/+/, '');
+  if (trimmed && !trimmed.includes('..') && /^[a-zA-Z0-9/_-]+$/.test(trimmed)) {
+    return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+  }
   const safeOrg = (orgId || 'public').replace(/[^a-zA-Z0-9_-]/g, '_');
   const safeBook = bookId.replace(/[^a-zA-Z0-9_-]/g, '_');
-  return `${safeOrg}/${safeBook}/${subPath.replace(/^\/+/, '')}`;
+  return `${safeOrg}/${safeBook}/`;
+}
+
+function buildOrgBookKey(orgId: string | undefined, bookId: string, subPath: string, r2Prefix?: string): string {
+  const prefix = normalizeR2Prefix(r2Prefix, orgId, bookId);
+  return `${prefix}${subPath.replace(/^\/+/, '')}`;
 }
 
 async function signAndPutR2(key: string, body: Buffer, contentType: string): Promise<string> {
@@ -166,7 +176,8 @@ function validatePdfSourceUrl(rawUrl: string): URL {
 }
 
 export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
-  const { jobId, flipbookId, orgId, r2SourceUrl } = job.data;
+  const { jobId, flipbookId, orgId, r2_prefix: r2Prefix, r2SourceUrl } = job.data;
+  const effectivePrefix = normalizeR2Prefix(r2Prefix, orgId, flipbookId);
   const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), `fv-${flipbookId}-`));
 
   try {
@@ -230,11 +241,11 @@ export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
       const lowBuf = await sharp(rawBuf).resize({ width: 640, withoutEnlargement: true }).webp({ quality: 75 }).toBuffer();
       const highBuf = await sharp(rawBuf).resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 88 }).toBuffer();
 
-      const lowUrl = await signAndPutR2(buildOrgBookKey(orgId, flipbookId, `pages/low/${padded}.webp`), lowBuf, 'image/webp');
-      const highUrl = await signAndPutR2(buildOrgBookKey(orgId, flipbookId, `pages/high/${padded}.webp`), highBuf, 'image/webp');
+      const lowUrl = await signAndPutR2(buildOrgBookKey(orgId, flipbookId, `pages/low/${padded}.webp`, effectivePrefix), lowBuf, 'image/webp');
+      const highUrl = await signAndPutR2(buildOrgBookKey(orgId, flipbookId, `pages/high/${padded}.webp`, effectivePrefix), highBuf, 'image/webp');
 
       if (pageNumber === 1) {
-        coverUrl = await signAndPutR2(buildOrgBookKey(orgId, flipbookId, 'cover.webp'), lowBuf, 'image/webp');
+        coverUrl = await signAndPutR2(buildOrgBookKey(orgId, flipbookId, 'cover.webp', effectivePrefix), lowBuf, 'image/webp');
       }
 
       manifestPages.push({
@@ -276,7 +287,7 @@ export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
     };
 
     const manifestUrl = await signAndPutR2(
-      buildOrgBookKey(orgId, flipbookId, 'manifest.json'),
+      buildOrgBookKey(orgId, flipbookId, 'manifest.json', effectivePrefix),
       Buffer.from(JSON.stringify(manifest), 'utf8'),
       'application/json'
     );
@@ -284,7 +295,7 @@ export async function processPdfJob(job: Job<PdfJobPayload>): Promise<void> {
     await pgPatchById('flipbooks', flipbookId, {
       manifest_url: manifestUrl,
       thumbnail_url: coverUrl,
-      r2_prefix: buildOrgBookKey(orgId, flipbookId, ''),
+      r2_prefix: effectivePrefix,
       processing_status: 'ready'
     });
     await pgPatchById('conversion_jobs', jobId, {

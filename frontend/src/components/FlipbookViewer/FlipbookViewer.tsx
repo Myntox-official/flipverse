@@ -43,7 +43,6 @@ import {
   type FlipbookManifestPayload
 } from '../../utils/lazyPageWindow';
 import { sanitizeUrl } from '../../utils/security';
-import { publicSupabase } from '../../lib/supabase';
 import { api } from '../../services/api';
 import { authFetch, rbacApi } from '../../services/rbacApi';
 import { normalizeResponseError } from '../../lib/errors/appError';
@@ -781,25 +780,6 @@ export const FlipbookViewer: React.FC<FlipbookViewerProps> = ({
     setPasswordError(null);
 
     try {
-
-      if (publicSupabase) {
-        const { data, error } = await publicSupabase.functions.invoke('verify-passcode', {
-          body: {
-            flipbookId: flipbook.id,
-            passcode: passwordInput,
-            turnstileToken
-          }
-        });
-        if (!error && data?.unlocked) {
-          if (data.signedUrl) setSignedPdfUrl(data.signedUrl);
-          setIsUnlocked(true);
-          return;
-        }
-        if (error || data?.error) {
-          throw new Error(data?.error || error?.message || 'Incorrect passcode.');
-        }
-      }
-
       const endpoint = `/api/flipbooks/${encodeURIComponent(flipbook.id)}/verify-passcode`;
       const res = await authFetch(endpoint, {
         method: 'POST',

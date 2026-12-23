@@ -233,10 +233,6 @@ export const api = {
     return plansInFlight;
   },
 
-  async upgradePlan(tier: PlanTier, billingCycle: 'monthly' | 'annual', role?: AppRole): Promise<User> {
-    return requestJson<User>(`${API_BASE}/subscription/upgrade`, jsonBody('POST', { tier, billingCycle, role }));
-  },
-
   async recordAnalytics(event: Partial<AnalyticsEvent> & { orgId?: string }): Promise<void> {
     try {
       const payload = JSON.stringify({
@@ -415,42 +411,6 @@ export const api = {
       `${API_BASE}/workspaces/${encodeURIComponent(workspaceId)}/transfer-admin`,
       jsonBody('POST', { targetUserId })
     );
-  },
-
-  async listOrgAuditLogs(
-    orgId: string,
-    limit: number = 25,
-    offset: number = 0
-  ): Promise<{
-    logs: Array<{
-      id: string;
-      orgId?: string | null;
-      actorId?: string | null;
-      actorRole?: string | null;
-      action: string;
-      targetType?: string | null;
-      targetId?: string | null;
-      metadata?: Record<string, unknown>;
-      createdAt: string;
-    }>;
-    total: number;
-  }> {
-    const res = await authFetch(`${API_BASE}/orgs/${encodeURIComponent(orgId)}/audit-logs?limit=${limit}&offset=${offset}`);
-    if (!res.ok) return { logs: [], total: 0 };
-    return (await res.json()) as {
-      logs: Array<{
-        id: string;
-        orgId?: string | null;
-        actorId?: string | null;
-        actorRole?: string | null;
-        action: string;
-        targetType?: string | null;
-        targetId?: string | null;
-        metadata?: Record<string, unknown>;
-        createdAt: string;
-      }>;
-      total: number;
-    };
   },
 
   async listApiKeys(orgId?: string): Promise<{
